@@ -1,0 +1,170 @@
+/*
+Login component.
+*/
+import { login, register } from '../../services/auth.js'
+
+export const Login = () => {
+  const container = document.createElement('div')
+  container.className = 'flex-1 flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8'
+
+  const loginCard = document.createElement('div')
+  loginCard.className = 'max-w-md w-full space-y-8 card'
+
+  const title = document.createElement('h2')
+  title.className = 'text-center text-3xl font-extrabold text-gray-900'
+  title.textContent = 'Sign in to your account'
+
+  const form = document.createElement('form')
+  form.className = 'mt-8 space-y-6'
+
+  const usernameGroup = document.createElement('div')
+  usernameGroup.innerHTML = `
+    <label class="block text-sm font-medium text-gray-700">Username</label>
+    <input type="text" id="username" required class="input-field mt-1" />
+  `
+
+  const passwordGroup = document.createElement('div')
+  passwordGroup.innerHTML = `
+    <label class="block text-sm font-medium text-gray-700">Password</label>
+    <input type="password" id="password" required class="input-field mt-1" />
+  `
+
+  const submitBtn = document.createElement('button')
+  submitBtn.type = 'submit'
+  submitBtn.className = 'w-full btn-primary'
+  submitBtn.textContent = 'Login'
+
+  const registerLink = document.createElement('p')
+  registerLink.className = 'text-center text-sm text-gray-600'
+  registerLink.innerHTML = `
+    Don't have an account? <a href="#" id="register-link" class="text-primary-600 hover:text-primary-500">Register</a>
+  `
+
+  const messageDiv = document.createElement('div')
+  messageDiv.className = 'text-center text-sm'
+
+  form.appendChild(usernameGroup)
+  form.appendChild(passwordGroup)
+  form.appendChild(submitBtn)
+  form.appendChild(messageDiv)
+
+  form.onsubmit = async (e) => {
+    e.preventDefault()
+    const username = form.querySelector('#username').value
+    const password = form.querySelector('#password').value
+
+    try {
+      await login(username, password)
+      window.location.reload()
+    } catch (error) {
+      messageDiv.className = 'text-center text-sm text-red-600'
+      messageDiv.textContent = 'Invalid credentials'
+    }
+  }
+
+  loginCard.appendChild(title)
+  loginCard.appendChild(form)
+  loginCard.appendChild(registerLink)
+
+  registerLink.querySelector('#register-link').onclick = (e) => {
+    e.preventDefault()
+    container.innerHTML = ''
+    container.appendChild(Register())
+  }
+
+  container.appendChild(loginCard)
+
+  return container
+}
+
+const Register = () => {
+  const container = document.createElement('div')
+  container.className = 'flex-1 flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8'
+
+  const registerCard = document.createElement('div')
+  registerCard.className = 'max-w-md w-full space-y-8 card'
+
+  const title = document.createElement('h2')
+  title.className = 'text-center text-3xl font-extrabold text-gray-900'
+  title.textContent = 'Rejestracja'
+
+  const form = document.createElement('form')
+  form.className = 'mt-8 space-y-6'
+
+  const usernameGroup = document.createElement('div')
+  usernameGroup.innerHTML = `
+    <label class="block text-sm font-medium text-gray-700">Nazwa użytkownika</label>
+    <input type="text" id="username" required class="input-field mt-1" />
+  `
+
+  const emailGroup = document.createElement('div')
+  emailGroup.innerHTML = `
+    <label class="block text-sm font-medium text-gray-700">Email</label>
+    <input type="email" id="email" required class="input-field mt-1" />
+  `
+
+  const passwordGroup = document.createElement('div')
+  passwordGroup.innerHTML = `
+    <label class="block text-sm font-medium text-gray-700">Hasło</label>
+    <input type="password" id="password" required class="input-field mt-1" />
+  `
+
+  const passwordConfirmGroup = document.createElement('div')
+  passwordConfirmGroup.innerHTML = `
+    <label class="block text-sm font-medium text-gray-700">Potwierdź hasło</label>
+    <input type="password" id="password_confirm" required class="input-field mt-1" />
+  `
+
+  const submitBtn = document.createElement('button')
+  submitBtn.type = 'submit'
+  submitBtn.className = 'w-full btn-primary'
+  submitBtn.textContent = 'Zarejestruj'
+
+  const messageDiv = document.createElement('div')
+  messageDiv.className = 'text-center text-sm'
+
+  form.appendChild(usernameGroup)
+  form.appendChild(emailGroup)
+  form.appendChild(passwordGroup)
+  form.appendChild(passwordConfirmGroup)
+  form.appendChild(submitBtn)
+  form.appendChild(messageDiv)
+
+  form.onsubmit = async (e) => {
+    e.preventDefault()
+    const userData = {
+      username: form.querySelector('#username').value,
+      email: form.querySelector('#email').value,
+      password: form.querySelector('#password').value,
+      password_confirm: form.querySelector('#password_confirm').value,
+    }
+
+    try {
+      await register(userData)
+      window.location.reload()
+    } catch (error) {
+      messageDiv.className = 'text-center text-sm text-red-600'
+      messageDiv.textContent = 'Błąd podczas rejestracji'
+    }
+  }
+
+  const loginLink = document.createElement('p')
+  loginLink.className = 'text-center text-sm text-gray-600'
+  loginLink.innerHTML = `
+    Masz już konto? <a href="#" id="login-link" class="text-primary-600 hover:text-primary-500">Zaloguj się</a>
+  `
+
+  loginLink.querySelector('#login-link').onclick = (e) => {
+    e.preventDefault()
+    container.innerHTML = ''
+    container.appendChild(Login())
+  }
+
+  registerCard.appendChild(title)
+  registerCard.appendChild(form)
+  registerCard.appendChild(loginLink)
+
+  container.appendChild(registerCard)
+
+  return container
+}

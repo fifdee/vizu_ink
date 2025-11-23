@@ -1,0 +1,462 @@
+/*
+ * Mockup Editor component for admin users.
+ */
+import api from '../../services/api.js'
+import { MaskEditor } from '../editor/MaskEditor.js'
+import { transformEngine } from '../../services/transformEngine.js'
+import { renderMockup } from '../../services/mockupRenderer.js'
+
+export const MockupEditor = ({ mockupId }) => {
+  const container = document.createElement('div')
+  container.className = 'max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 h-full overflow-y-auto'
+
+  // Header
+  const header = document.createElement('div')
+  header.className = 'mb-8'
+  header.innerHTML = `
+    <div class="flex items-center space-x-4 mb-4">
+        <button id="back-btn" class="text-gray-500 hover:text-gray-700 transition-colors">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+        </button>
+        <h1 class="text-2xl font-bold text-gray-900">Edit Template</h1>
+    </div>
+    <p class="text-gray-500 ml-10">Changes are saved automatically.</p>
+  `
+  header.querySelector('#back-btn').onclick = () => window.location.hash = '#admin'
+  container.appendChild(header)
+
+  const card = document.createElement('div')
+  card.className = 'bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mb-8'
+
+  const loadingDiv = document.createElement('div')
+  loadingDiv.className = 'flex justify-center py-20'
+  loadingDiv.innerHTML = '<div class="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-600"></div>'
+  card.appendChild(loadingDiv)
+
+  loadMockup(mockupId, card)
+
+  container.appendChild(card)
+  return container
+}
+
+async function loadMockup(mockupId, card) {
+  try {
+    const response = await api.get(`/admin/mockups/${mockupId}/`)
+    const mockup = response.data
+    renderEditor(card, mockup)
+  } catch (error) {
+    card.innerHTML = ''
+    const errorDiv = document.createElement('div')
+    errorDiv.className = 'p-8 text-center text-red-600'
+    errorDiv.textContent = `Error while loading mockup: ${error.message}`
+    card.appendChild(errorDiv)
+  }
+}
+
+function renderEditor(card, mockup) {
+  card.innerHTML = ''
+
+  const form = document.createElement('div') // Changed to div as we don't submit
+  form.className = 'p-6 space-y-8'
+
+  // 1. Basic Info Section
+  const basicInfo = document.createElement('div')
+  basicInfo.className = 'space-y-6'
+
+  // Format tags for display
+  const tagsString = Array.isArray(mockup.tags) ? mockup.tags.join(', ') : ''
+
+  basicInfo.innerHTML = `
+    <h2 class="text-lg font-semibold text-gray-900 border-b border-gray-100 pb-2">1. Basic Information</h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">Template Name <span class="text-red-500">*</span></label>
+            <input type="text" id="name" class="input-field" value="${mockup.name}" />
+        </div>
+        <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">Visibility</label>
+            <div class="flex items-center h-10">
+                <input type="checkbox" id="is_public" ${mockup.is_public ? 'checked' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded" />
+                <label for="is_public" class="ml-2 block text-sm text-gray-900">Public (visible to everyone)</label>
+            </div>
+        </div>
+        <div class="col-span-full">
+            <label class="block text-sm font-medium text-gray-700 mb-2">Tags (comma separated)</label>
+            <input type="text" id="tags" class="input-field" value="${tagsString}" placeholder="e.g. t-shirt, summer, cotton" />
+        </div>
+    </div>
+  `
+  form.appendChild(basicInfo)
+
+  // 2. Image Section
+  const imageSection = document.createElement('div')
+  imageSection.className = 'space-y-6'
+  imageSection.innerHTML = `
+    <h2 class="text-lg font-semibold text-gray-900 border-b border-gray-100 pb-2">2. Base Image & Mask</h2>
+    <div>
+        <label class="block text-sm font-medium text-gray-700 mb-2">Base Image</label>
+        <div class="relative group max-w-2xl mx-auto">
+            <div class="relative rounded-lg overflow-hidden border border-gray-200 bg-gray-50 aspect-video flex items-center justify-center" id="image-preview-container">
+                <img src="${mockup.base_image_url || ''}" crossorigin="anonymous" alt="${mockup.name}" class="max-h-full max-w-full object-contain object-center w-full h-full absolute inset-0 ${!mockup.base_image_url ? 'hidden' : ''}" id="current-image" />
+                <div id="empty-state" class="${mockup.base_image_url ? 'hidden' : ''} text-center p-8">
+                    <svg class="mx-auto h-12 w-12 text-gray-400" stroke="currentColor" fill="none" viewBox="0 0 48 48">
+                        <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                    <p class="mt-1 text-sm text-gray-500">Upload a base image to start</p>
+                </div>
+                <canvas id="preview-mask-overlay" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+                
+                <div class="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-40 transition-all duration-200 flex items-center justify-center space-x-4">
+                    <label for="base_image" class="cursor-pointer transform translate-y-4 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-200">
+                        <div class="bg-white text-gray-900 px-4 py-2 rounded-lg shadow-lg font-medium hover:bg-gray-50 flex items-center space-x-2">
+                            <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                            <span>Change Image</span>
+                        </div>
+                        <input id="base_image" name="base_image" type="file" class="sr-only" accept="image/*">
+                    </label>
+                    <button type="button" id="configure-mask-btn" class="cursor-pointer transform translate-y-4 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-200 delay-75 ${!mockup.base_image_url ? 'hidden' : ''}">
+                        <div class="bg-primary-600 text-white px-4 py-2 rounded-lg shadow-lg font-medium hover:bg-primary-700 flex items-center space-x-2">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                            <span>Configure Mask</span>
+                        </div>
+                    </button>
+                </div>
+            </div>
+            <div id="upload-status" class="mt-2 text-sm text-center font-medium hidden"></div>
+            <div id="mask-warning" class="mt-4 p-4 bg-yellow-50 border border-yellow-200 rounded-md flex items-start ${!mockup.base_image_url || mockup.mask_image ? 'hidden' : ''}">
+                <svg class="w-5 h-5 text-yellow-400 mt-0.5 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+                <div>
+                    <h4 class="text-sm font-medium text-yellow-800">Mask Configuration Required</h4>
+                    <p class="text-sm text-yellow-700 mt-1">This template is currently a draft. You must configure the mask area to make it available in the generator.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+  `
+  form.appendChild(imageSection)
+
+  // Submit Actions
+  const actions = document.createElement('div')
+  actions.className = 'pt-6 border-t border-gray-100 flex justify-end space-x-3'
+  actions.innerHTML = `
+    <button type="button" id="close-btn" class="btn-primary min-w-[120px]">Close</button>
+  `
+  form.appendChild(actions)
+
+  // Message Area
+  const messageDiv = document.createElement('div')
+  messageDiv.className = 'fixed bottom-4 right-4 z-50 hidden'
+  form.appendChild(messageDiv)
+
+  card.appendChild(form)
+
+  // --- MODAL ---
+  const modal = document.createElement('div')
+  modal.className = 'fixed inset-0 z-50 hidden'
+  modal.innerHTML = `
+    <div class="absolute inset-0 bg-black bg-opacity-75 backdrop-blur-sm transition-opacity"></div>
+    <div class="absolute inset-0 flex flex-col bg-white h-full w-full overflow-hidden" id="modal-editor-container">
+        <!-- MaskEditor will be injected here -->
+    </div>
+  `
+  document.body.appendChild(modal)
+
+  // --- LOGIC ---
+
+  const fileInput = form.querySelector('#base_image')
+  const currentImage = form.querySelector('#current-image')
+  const emptyState = form.querySelector('#empty-state')
+  const previewMaskOverlay = form.querySelector('#preview-mask-overlay')
+  const configureMaskBtn = form.querySelector('#configure-mask-btn')
+  const uploadStatus = form.querySelector('#upload-status')
+  const maskWarning = form.querySelector('#mask-warning')
+  const modalEditorContainer = modal.querySelector('#modal-editor-container')
+
+  let currentConfig = mockup.config_json || {}
+  let currentImageUrl = mockup.base_image_url
+  let currentMaskUrl = mockup.mask_image
+  let autoSaveTimeout
+
+  // Initial Draw
+  if (currentImageUrl) {
+    currentImage.onload = () => drawPreviewMask()
+    if (currentImage.complete) drawPreviewMask()
+  }
+
+  // Auto-Save Handlers
+  const inputs = ['#name', '#tags', '#is_public']
+  inputs.forEach(selector => {
+    const el = form.querySelector(selector)
+    el.addEventListener('input', () => {
+      clearTimeout(autoSaveTimeout)
+      autoSaveTimeout = setTimeout(() => saveChanges().catch(console.error), 1000)
+    })
+    if (selector === '#is_public') {
+      el.addEventListener('change', () => saveChanges().catch(console.error))
+    }
+  })
+
+  // Image Upload & Resize
+  fileInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0]
+    if (!file) return
+
+    uploadStatus.textContent = 'Processing image...'
+    uploadStatus.className = 'mt-2 text-sm text-center font-medium text-blue-600'
+    uploadStatus.classList.remove('hidden')
+
+    try {
+      // 1. Base Image (High Res)
+      const resizedBlob = await resizeImage(file, 2048, 2048)
+      const resizedFile = new File([resizedBlob], file.name.replace(/\.[^/.]+$/, "") + ".webp", { type: 'image/webp' })
+
+      // 2. Thumbnail (Max 512x512)
+      const thumbBlob = await resizeImage(file, 512, 512)
+      const thumbFile = new File([thumbBlob], "thumbnail.webp", { type: 'image/webp' })
+
+      uploadStatus.textContent = 'Uploading...'
+
+      await saveChanges({ base_image: resizedFile, thumbnail: thumbFile })
+
+      // Update UI
+      const objectUrl = URL.createObjectURL(resizedBlob)
+      currentImage.src = objectUrl
+      currentImageUrl = objectUrl
+      currentImage.classList.remove('hidden')
+      emptyState.classList.add('hidden')
+      configureMaskBtn.classList.remove('hidden')
+
+      // Show warning since new image means mask needs update/config
+      maskWarning.classList.remove('hidden')
+
+      uploadStatus.textContent = 'Image updated'
+      uploadStatus.className = 'mt-2 text-sm text-center font-medium text-green-600'
+      setTimeout(() => uploadStatus.classList.add('hidden'), 2000)
+
+    } catch (error) {
+      console.error(error)
+      uploadStatus.textContent = 'Error processing image'
+      uploadStatus.className = 'mt-2 text-sm text-center font-medium text-red-600'
+    }
+  })
+
+  configureMaskBtn.onclick = () => openMaskEditor()
+
+  form.querySelector('#close-btn').onclick = () => {
+    if (modal.parentNode) modal.parentNode.removeChild(modal)
+    window.location.hash = '#admin'
+  }
+
+  function openMaskEditor() {
+    modalEditorContainer.innerHTML = ''
+    const maskEditor = MaskEditor({
+      baseImageUrl: currentImageUrl,
+      maskImageUrl: currentMaskUrl,
+      configJson: JSON.stringify(currentConfig),
+      onSave: async (configStr, blob) => {
+        try {
+          currentConfig = JSON.parse(configStr)
+          currentMaskUrl = URL.createObjectURL(blob)
+
+          // Generate Preview Thumbnail using shared renderer
+          const placeholderImg = await loadImage('/images/placeholder.webp')
+
+          // Create a temporary mockup object for the renderer
+          const tempMockup = {
+            base_image_url: currentImageUrl,
+            mask_image: currentMaskUrl, // This might need to be the blob or URL
+            config_json: currentConfig
+          }
+
+          // We need to pass the mask image element or blob URL to renderer if it's not yet saved/accessible via URL
+          // renderMockup handles blob URLs fine if we pass options
+          const maskImg = await loadImage(currentMaskUrl)
+
+          const result = await renderMockup(tempMockup, placeholderImg, {
+            baseImg: currentImage,
+            maskImg: maskImg,
+            force512: true
+          })
+
+          await saveChanges({
+            mask_image: blob,
+            config_json: configStr,
+            preview_thumbnail: result.blob
+          })
+
+          drawPreviewMask()
+          modal.classList.add('hidden')
+          maskWarning.classList.add('hidden')
+          showMessage('Mask saved & preview generated', 'success')
+        } catch (e) {
+          console.error(e)
+          showMessage('Error saving mask', 'error')
+        }
+      },
+      onCancel: () => modal.classList.add('hidden')
+    })
+    modalEditorContainer.appendChild(maskEditor)
+    modal.classList.remove('hidden')
+  }
+
+  async function saveChanges(extraData = {}) {
+    const name = form.querySelector('#name').value
+    const tags = form.querySelector('#tags').value.split(',').map(t => t.trim()).filter(t => t)
+    const isPublic = form.querySelector('#is_public').checked
+
+    const formData = new FormData()
+    formData.append('name', name)
+    formData.append('tags', JSON.stringify(tags))
+    formData.append('is_public', isPublic)
+
+    if (extraData.base_image) formData.append('base_image', extraData.base_image)
+    if (extraData.thumbnail) formData.append('thumbnail', extraData.thumbnail, 'thumbnail.webp')
+    if (extraData.mask_image) formData.append('mask_image', extraData.mask_image, 'mask.png')
+    if (extraData.config_json) formData.append('config_json', extraData.config_json)
+    if (extraData.preview_thumbnail) formData.append('preview_thumbnail', extraData.preview_thumbnail, 'preview.webp')
+
+    try {
+      await api.patch(`/admin/mockups/${mockup.id}/`, formData)
+      if (!extraData.mask_image && !extraData.base_image) {
+        showMessage('Saved', 'success')
+      }
+    } catch (error) {
+      console.error(error)
+      showMessage('Save failed', 'error')
+      throw error
+    }
+  }
+
+  function showMessage(msg, type) {
+    messageDiv.innerHTML = `
+        <div class="px-4 py-2 rounded shadow-lg ${type === 'error' ? 'bg-red-600 text-white' : 'bg-gray-800 text-white'}">
+            ${msg}
+        </div>
+    `
+    messageDiv.classList.remove('hidden')
+    setTimeout(() => messageDiv.classList.add('hidden'), 2000)
+  }
+
+  function drawPreviewMask() {
+    const ctx = previewMaskOverlay.getContext('2d')
+    const width = previewMaskOverlay.offsetWidth
+    const height = previewMaskOverlay.offsetHeight
+    previewMaskOverlay.width = width
+    previewMaskOverlay.height = height
+    ctx.clearRect(0, 0, width, height)
+
+    const img = currentImage
+    if (!img.naturalWidth) return
+
+    const imgAspect = img.naturalWidth / img.naturalHeight
+    const canvasAspect = width / height
+    let renderWidth, renderHeight, offsetX, offsetY
+
+    if (canvasAspect > imgAspect) {
+      renderHeight = height
+      renderWidth = height * imgAspect
+      offsetX = (width - renderWidth) / 2
+      offsetY = 0
+    } else {
+      renderWidth = width
+      renderHeight = width / imgAspect
+      offsetX = 0
+      offsetY = (height - renderHeight) / 2
+    }
+
+    if (currentMaskUrl) {
+      const maskImg = new Image()
+      maskImg.crossOrigin = 'anonymous'
+      maskImg.onload = () => {
+        ctx.save()
+        ctx.drawImage(maskImg, offsetX, offsetY, renderWidth, renderHeight)
+        ctx.globalCompositeOperation = 'source-in'
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.5)'
+        ctx.fillRect(0, 0, width, height)
+        ctx.restore()
+        drawQuadOverlay(ctx, offsetX, offsetY, renderWidth, renderHeight)
+      }
+      maskImg.src = currentMaskUrl
+    } else {
+      drawQuadOverlay(ctx, offsetX, offsetY, renderWidth, renderHeight)
+    }
+  }
+
+  function drawQuadOverlay(ctx, offsetX, offsetY, renderWidth, renderHeight) {
+    if (currentConfig.mask && currentConfig.mask.points) {
+      const points = currentConfig.mask.points
+      const controlPoints = currentConfig.mask.controlPoints || [null, null, null, null]
+      ctx.fillStyle = 'rgba(99, 102, 241, 0.3)'
+      ctx.strokeStyle = '#6366F1'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      const mapX = (x) => offsetX + x * renderWidth
+      const mapY = (y) => offsetY + y * renderHeight
+      ctx.moveTo(mapX(points[0].x), mapY(points[0].y))
+      for (let i = 0; i < points.length; i++) {
+        const p2 = points[(i + 1) % points.length]
+        const cp = controlPoints[i]
+        if (cp) ctx.quadraticCurveTo(mapX(cp.x), mapY(cp.y), mapX(p2.x), mapY(p2.y))
+        else ctx.lineTo(mapX(p2.x), mapY(p2.y))
+      }
+      ctx.closePath()
+      ctx.stroke()
+      points.forEach(p => {
+        ctx.fillStyle = '#F59E0B'
+        ctx.beginPath()
+        ctx.arc(mapX(p.x), mapY(p.y), 4, 0, Math.PI * 2)
+        ctx.fill()
+      })
+    }
+  }
+}
+
+// --- UTILS ---
+
+function resizeImage(file, maxWidth, maxHeight) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => {
+      const canvas = document.createElement('canvas')
+      let width = img.width
+      let height = img.height
+
+      if (width > height) {
+        if (width > maxWidth) {
+          height *= maxWidth / width
+          width = maxWidth
+        }
+      } else {
+        if (height > maxHeight) {
+          width *= maxHeight / height
+          height = maxHeight
+        }
+      }
+
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(img, 0, 0, width, height)
+
+      canvas.toBlob((blob) => {
+        resolve(blob)
+      }, 'image/webp', 0.85)
+    }
+    img.onerror = reject
+    img.src = URL.createObjectURL(file)
+  })
+}
+
+
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => resolve(img)
+    img.onerror = reject
+    img.src = url
+  })
+}

@@ -1,0 +1,213 @@
+/*
+ * Mockup List component for admin users.
+ */
+import { getAllMockups, deleteMockup } from '../../services/mockupApi.js'
+import api from '../../services/api.js'
+
+export const MockupListAdmin = () => {
+  const container = document.createElement('div')
+  container.className = 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8'
+
+  // Header
+  const header = document.createElement('div')
+  header.className = 'flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4'
+
+  const titleGroup = document.createElement('div')
+  titleGroup.innerHTML = `
+    <h1 class="text-2xl font-bold text-gray-900">Mockup Management</h1>
+    <p class="text-sm text-gray-500 mt-1">Manage all system templates</p>
+  `
+
+  const createBtn = document.createElement('button')
+  createBtn.className = 'btn-primary flex items-center space-x-2'
+  createBtn.innerHTML = `
+    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+    </svg>
+    <span>Create Template</span>
+  `
+  createBtn.onclick = () => createNewMockup(createBtn)
+
+  header.appendChild(titleGroup)
+  header.appendChild(createBtn)
+
+  // Grid
+  const mockupsGrid = document.createElement('div')
+  mockupsGrid.className = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'
+
+  const loading = document.createElement('div')
+  loading.className = 'col-span-full flex justify-center py-12'
+  loading.innerHTML = `
+    <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
+  `
+  mockupsGrid.appendChild(loading)
+
+  loadMockups(mockupsGrid)
+
+  container.appendChild(header)
+  container.appendChild(mockupsGrid)
+
+  return container
+}
+
+async function loadMockups(grid) {
+  try {
+    const mockups = await getAllMockups()
+    grid.innerHTML = ''
+
+    if (mockups.results.length === 0) {
+      const emptyState = document.createElement('div')
+      emptyState.className = 'col-span-full text-center py-16 bg-white rounded-lg border border-dashed border-gray-300'
+      emptyState.innerHTML = `
+        <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+        </svg>
+        <h3 class="mt-2 text-sm font-medium text-gray-900">No templates</h3>
+        <p class="mt-1 text-sm text-gray-500">Get started by creating a new mockup template.</p>
+        <div class="mt-6">
+            <button id="empty-create-btn" class="btn-primary">
+                Create Template
+            </button>
+        </div>
+      `
+      grid.appendChild(emptyState)
+
+      const emptyCreateBtn = emptyState.querySelector('#empty-create-btn')
+      if (emptyCreateBtn) {
+        emptyCreateBtn.onclick = () => createNewMockup(emptyCreateBtn)
+      }
+      return
+    }
+
+    mockups.results.forEach(mockup => {
+      const card = createMockupCard(mockup)
+      grid.appendChild(card)
+    })
+  } catch (error) {
+    grid.innerHTML = ''
+    const errorDiv = document.createElement('div')
+    errorDiv.className = 'col-span-full bg-red-50 border border-red-200 rounded-md p-4 text-center text-red-600'
+    errorDiv.textContent = `Failed to load mockups: ${error.message}`
+    grid.appendChild(errorDiv)
+  }
+}
+
+async function createNewMockup(btnElement) {
+  const originalContent = btnElement.innerHTML
+  try {
+    btnElement.disabled = true
+    btnElement.innerHTML = `<div class="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div> Creating...`
+
+    const response = await api.post('/admin/mockups/', {
+      name: 'New Template',
+      tags: [],
+      config_json: '{}',
+      is_public: false
+    })
+
+    window.location.hash = `#admin/edit/${response.data.id}`
+  } catch (error) {
+    console.error('Failed to create template:', error)
+    alert('Failed to create template. Please try again.')
+    btnElement.disabled = false
+    btnElement.innerHTML = originalContent
+  }
+}
+
+function createMockupCard(mockup) {
+  const card = document.createElement('div')
+  card.className = 'bg-white rounded-lg border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition-all duration-200 group'
+
+  const imgContainer = document.createElement('div')
+  imgContainer.className = 'relative bg-gray-100 overflow-hidden'
+
+  const img = document.createElement('img')
+  const imgSrc = mockup.thumbnail || mockup.base_image_url
+
+  if (imgSrc) {
+    img.src = imgSrc
+    img.alt = mockup.name
+    img.className = 'w-full h-auto'
+    imgContainer.appendChild(img)
+
+    if (mockup.preview_thumbnail) {
+      const hoverImg = document.createElement('img')
+      hoverImg.src = mockup.preview_thumbnail
+      hoverImg.alt = `${mockup.name} Preview`
+      hoverImg.className = 'absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-10'
+      imgContainer.appendChild(hoverImg)
+    }
+  } else {
+    const placeholder = document.createElement('div')
+    placeholder.className = 'w-full h-full flex items-center justify-center bg-gray-50 text-gray-300'
+    placeholder.innerHTML = `<svg class="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>`
+    imgContainer.appendChild(placeholder)
+  }
+
+  const badge = document.createElement('span')
+  badge.className = `absolute top-2 right-2 px-2 py-1 text-xs font-medium rounded-full shadow-sm z-20 ${mockup.is_public ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'
+    }`
+  badge.textContent = mockup.is_public ? 'Public' : 'Private'
+
+  imgContainer.appendChild(badge)
+
+  const content = document.createElement('div')
+  content.className = 'p-4'
+
+  const header = document.createElement('div')
+  header.className = 'flex justify-between items-start mb-2'
+
+  const name = document.createElement('h3')
+  name.className = 'text-lg font-semibold text-gray-900 truncate flex-1'
+  name.textContent = mockup.name
+
+  header.appendChild(name)
+
+  const meta = document.createElement('div')
+  meta.className = 'flex items-center text-xs text-gray-500 mb-4 space-x-2'
+  meta.innerHTML = `
+    <span>By ${mockup.creator_username}</span>
+    <span>•</span>
+    <span>${new Date(mockup.created_at || Date.now()).toLocaleDateString()}</span>
+  `
+
+  const actions = document.createElement('div')
+  actions.className = 'flex space-x-2 pt-2 border-t border-gray-100'
+
+  const editBtn = document.createElement('button')
+  editBtn.className = 'flex-1 btn-secondary text-xs py-1.5 flex items-center justify-center'
+  editBtn.innerHTML = `
+    <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+    Edit
+  `
+  editBtn.onclick = () => window.location.hash = `#admin/edit/${mockup.id}`
+
+  const deleteBtn = document.createElement('button')
+  deleteBtn.className = 'flex-1 bg-white border border-red-200 text-red-600 hover:bg-red-50 text-xs py-1.5 rounded-md transition-colors flex items-center justify-center'
+  deleteBtn.innerHTML = `
+    <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+    Delete
+  `
+  deleteBtn.onclick = async () => {
+    if (confirm('Are you sure you want to delete this template? This action cannot be undone.')) {
+      try {
+        await deleteMockup(mockup.id)
+        card.remove()
+      } catch (error) {
+        alert('Deletion error: ' + error.message)
+      }
+    }
+  }
+
+  actions.appendChild(editBtn)
+  actions.appendChild(deleteBtn)
+
+  content.appendChild(header)
+  content.appendChild(meta)
+  content.appendChild(actions)
+
+  card.appendChild(imgContainer)
+  card.appendChild(content)
+
+  return card
+}

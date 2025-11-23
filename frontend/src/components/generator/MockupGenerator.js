@@ -1,0 +1,420 @@
+/*
+ * Mockup Generator - Bulk Generation Version
+ * Features:
+ * - Product-First Workflow
+ * - Split-Pane Layout
+ * - Tag Filtering
+ * - Batch Processing
+ */
+import api from '../../services/api.js'
+import { BatchProcessor } from '../../services/BatchProcessor.js'
+import { transformEngine } from '../../services/transformEngine.js'
+import { renderMockup } from '../../services/mockupRenderer.js'
+
+export const MockupGenerator = () => {
+  // Main Container
+  const container = document.createElement('div')
+  container.className = 'flex h-full w-full overflow-hidden bg-gray-50'
+
+  // State
+  let state = {
+    productImage: null,
+    productUrl: null,
+    mockups: [],
+    nextPage: null,
+    isLoading: false,
+    searchQuery: '',
+    generatedCount: 0
+  }
+
+  const batchProcessor = new BatchProcessor()
+
+  // --- SIDEBAR (Controls) ---
+  const sidebar = document.createElement('div')
+  sidebar.className = 'w-80 bg-white border-r border-gray-200 flex flex-col h-full z-10 shadow-sm flex-shrink-0'
+  sidebar.innerHTML = `
+    <div class="p-6 border-b border-gray-100">
+      <h2 class="text-lg font-bold text-gray-900 mb-1">Generator</h2>
+      <p class="text-xs text-gray-500">Bulk create mockups</p>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-6 space-y-6">
+      <!-- 1. Upload Product -->
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-2">1. Upload Graphic</label>
+        <div class="relative group">
+            <input type="file" id="product-upload" accept="image/*" 
+                class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
+            <div class="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-primary-500 transition-colors" id="drop-zone">
+                <div id="upload-placeholder">
+                    <svg class="mx-auto h-8 w-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                    <p class="mt-1 text-xs text-gray-500">Click or drag image</p>
+                </div>
+                <img id="product-preview" class="hidden max-h-32 mx-auto rounded shadow-sm object-contain" />
+            </div>
+        </div>
+      </div>
+
+      <!-- 2. Filter Mockups -->
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-2">2. Filter Templates</label>
+        <div class="relative">
+            <input type="text" id="tag-search" placeholder="Search tags (e.g. mug, shirt)..." 
+                class="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500" />
+            <svg class="absolute left-3 top-2.5 h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+        </div>
+      </div>
+
+      <!-- 3. Actions -->
+      <div class="pt-4 border-t border-gray-100">
+        <button id="generate-all-btn" disabled
+            class="w-full btn-primary flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed bg-blue-600 text-white py-2 px-4 rounded hover:bg-blue-700 transition-colors">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+            </svg>
+            <span>Generate All</span>
+        </button>
+        
+        <div id="progress-container" class="hidden mt-4">
+            <div class="flex justify-between text-xs text-gray-600 mb-1">
+                <span id="progress-text">Generating...</span>
+                <span id="progress-percent">0%</span>
+            </div>
+            <div class="w-full bg-gray-200 rounded-full h-2">
+                <div id="progress-bar" class="bg-blue-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+        </div>
+      </div>
+    </div>
+  `
+
+  // --- MAIN CONTENT (Grid) ---
+  const main = document.createElement('div')
+  main.className = 'flex-1 flex flex-col h-full overflow-hidden'
+
+  const header = document.createElement('div')
+  header.className = 'bg-white border-b border-gray-200 px-8 py-4 flex justify-between items-center flex-shrink-0'
+  header.innerHTML = `
+    <h1 class="text-xl font-semibold text-gray-800">Templates</h1>
+    <div class="text-sm text-gray-500" id="results-count">Showing 0 templates</div>
+  `
+
+  const gridContainer = document.createElement('div')
+  gridContainer.className = 'flex-1 overflow-y-auto p-8'
+  gridContainer.id = 'mockup-grid'
+
+  const grid = document.createElement('div')
+  grid.className = 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 pb-8'
+  gridContainer.appendChild(grid)
+
+  const loadMoreBtn = document.createElement('div')
+  loadMoreBtn.className = 'text-center py-8 hidden'
+  loadMoreBtn.innerHTML = `<button class="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">Load More Templates</button>`
+  gridContainer.appendChild(loadMoreBtn)
+
+  main.appendChild(header)
+  main.appendChild(gridContainer)
+
+  container.appendChild(sidebar)
+  container.appendChild(main)
+
+  // --- LOGIC ---
+
+  // 1. Product Upload
+  const fileInput = sidebar.querySelector('#product-upload')
+  const dropZone = sidebar.querySelector('#drop-zone')
+  const previewImg = sidebar.querySelector('#product-preview')
+  const placeholder = sidebar.querySelector('#upload-placeholder')
+  const generateBtn = sidebar.querySelector('#generate-all-btn')
+
+  fileInput.addEventListener('change', handleFileSelect)
+
+  function handleFileSelect(e) {
+    const file = e.target.files[0]
+    if (!file) return
+
+    if (file.size > 10 * 1024 * 1024) {
+      alert('File too large (max 10MB)')
+      return
+    }
+
+    state.productImage = file
+    state.productUrl = URL.createObjectURL(file)
+
+    previewImg.src = state.productUrl
+    previewImg.classList.remove('hidden')
+    placeholder.classList.add('hidden')
+    dropZone.classList.add('border-blue-500', 'bg-blue-50')
+
+    generateBtn.disabled = false
+  }
+
+  // 2. Search & Filter
+  const searchInput = sidebar.querySelector('#tag-search')
+  let searchTimeout
+
+  searchInput.addEventListener('input', (e) => {
+    clearTimeout(searchTimeout)
+    searchTimeout = setTimeout(() => {
+      state.searchQuery = e.target.value
+      loadMockups(true) // Reset and reload
+    }, 500)
+  })
+
+  // 3. Load Mockups
+  async function loadMockups(reset = false) {
+    if (reset) {
+      state.mockups = []
+      state.nextPage = null
+      grid.innerHTML = ''
+      state.isLoading = true
+      loadMoreBtn.classList.add('hidden')
+    }
+
+    const url = state.nextPage || `/mockups/?search=${encodeURIComponent(state.searchQuery)}`
+
+    try {
+      const response = await api.get(url)
+      const data = response.data
+
+      let newMockups = data.results || data
+
+      // Filter out drafts (incomplete mockups)
+      newMockups = newMockups.filter(m => m.base_image_url && m.mask_image)
+
+      state.mockups = [...state.mockups, ...newMockups]
+      state.nextPage = data.next
+
+      renderMockups(newMockups)
+
+      // Update counts
+      header.querySelector('#results-count').textContent = `Showing ${state.mockups.length} templates`
+
+      // Handle Load More
+      if (state.nextPage) {
+        loadMoreBtn.classList.remove('hidden')
+        state.nextPage = state.nextPage.replace('http://localhost:8000', '') // Ensure relative path if needed
+      } else {
+        loadMoreBtn.classList.add('hidden')
+      }
+
+    } catch (error) {
+      console.error('Error loading mockups:', error)
+    } finally {
+      state.isLoading = false
+    }
+  }
+
+  loadMoreBtn.querySelector('button').addEventListener('click', () => loadMockups(false))
+
+  // 4. Render Mockups
+  function renderMockups(mockups) {
+    mockups.forEach(mockup => {
+      const card = document.createElement('div')
+      card.className = 'bg-white rounded-lg border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col'
+      card.dataset.id = mockup.id
+      card.innerHTML = `
+            <div class="relative bg-gray-100 overflow-hidden group">
+                <!-- Base Image / Result Image -->
+                <img src="${mockup.thumbnail || mockup.base_image_url}" class="w-full h-auto relative z-0" id="preview-${mockup.id}" />
+                
+                <!-- Preview Thumbnail (Hover) -->
+                <img src="${mockup.preview_thumbnail || '/images/placeholder.webp'}" class="placeholder-overlay absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none z-10" />
+
+                <!-- Overlay Actions -->
+                <div class="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-2 z-20">
+                    <button class="p-2 bg-primary-600 rounded-full hover:bg-primary-700 text-white shadow-lg generate-single-btn transform hover:scale-110 transition-transform" title="Generate Mockup">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    </button>
+                    <button class="p-2 bg-white rounded-full hover:bg-gray-100 text-gray-900 shadow-lg download-btn hidden transform hover:scale-110 transition-transform" title="Download">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Status Badge -->
+                <div class="absolute top-2 right-2 status-badge hidden z-30">
+                    <span class="px-2 py-1 text-xs font-medium rounded-full bg-yellow-100 text-yellow-800">Pending</span>
+                </div>
+            </div>
+            <div class="p-4 border-t border-gray-100 relative z-30 bg-white">
+                <h3 class="font-medium text-gray-900 truncate">${mockup.name}</h3>
+                <div class="flex flex-wrap gap-1 mt-2">
+                    ${(mockup.tags || []).map(tag => `<span class="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs rounded">${tag}</span>`).join('')}
+                </div>
+            </div>
+        `
+
+      // Single Generation
+      const generateSingleBtn = card.querySelector('.generate-single-btn')
+      generateSingleBtn.addEventListener('click', async (e) => {
+        e.stopPropagation()
+        if (!state.productImage) {
+          alert('Please upload a graphic first (Step 1)')
+          return
+        }
+
+        const badge = card.querySelector('.status-badge')
+        badge.classList.remove('hidden')
+        badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-blue-100 text-blue-800">Processing</span>`
+
+        try {
+          const result = await generateMockup(mockup, state.productImage)
+          const img = card.querySelector(`#preview-${mockup.id}`)
+          img.src = result.url
+
+          // Remove placeholder so result is visible on hover
+          const placeholder = card.querySelector('.placeholder-overlay')
+          if (placeholder) placeholder.remove()
+
+          const downloadBtn = card.querySelector('.download-btn')
+          downloadBtn.classList.remove('hidden')
+
+          badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>`
+        } catch (err) {
+          console.error(err)
+          badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-red-100 text-red-800">Error</span>`
+        }
+      })
+
+      // Individual Download
+      const downloadBtn = card.querySelector('.download-btn')
+      downloadBtn.addEventListener('click', (e) => {
+        e.stopPropagation()
+        const img = card.querySelector(`#preview-${mockup.id}`)
+        const link = document.createElement('a')
+        link.download = `${mockup.name.replace(/\s+/g, '_')}_mockup.png`
+        link.href = img.src
+        link.click()
+      })
+
+      grid.appendChild(card)
+    })
+  }
+
+  // 5. Batch Generation
+  const progressBar = sidebar.querySelector('#progress-bar')
+  const progressText = sidebar.querySelector('#progress-text')
+  const progressPercent = sidebar.querySelector('#progress-percent')
+  const progressContainer = sidebar.querySelector('#progress-container')
+
+  generateBtn.addEventListener('click', startBatchGeneration)
+
+  async function startBatchGeneration() {
+    if (!state.productImage || state.mockups.length === 0) return
+
+    generateBtn.disabled = true
+    progressContainer.classList.remove('hidden')
+
+    // Filter out mockups that are already generated? No, regenerate all for now or maybe just current view?
+    // Requirement: "Generate All" usually implies all visible or all selected. 
+    // Let's generate all currently loaded mockups.
+
+    batchProcessor.addToQueue(state.mockups)
+
+    batchProcessor.onProgress = (progress) => {
+      progressBar.style.width = `${progress.percent}%`
+      progressPercent.textContent = `${progress.percent}%`
+      progressText.textContent = `Generating ${progress.current}/${progress.total}`
+    }
+
+    batchProcessor.onItemComplete = (result, index) => {
+      const mockup = state.mockups[index]
+      const card = grid.querySelector(`[data-id="${mockup.id}"]`)
+      if (card) {
+        const img = card.querySelector(`#preview-${mockup.id}`)
+        img.src = result.url
+
+        const downloadBtn = card.querySelector('.download-btn')
+        downloadBtn.classList.remove('hidden')
+
+        const badge = card.querySelector('.status-badge')
+        badge.classList.remove('hidden')
+        badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>`
+      }
+    }
+
+    batchProcessor.onError = (error, index) => {
+      console.error(`Error generating mockup ${index}:`, error)
+      const mockup = state.mockups[index]
+      const card = grid.querySelector(`[data-id="${mockup.id}"]`)
+      if (card) {
+        const badge = card.querySelector('.status-badge')
+        badge.classList.remove('hidden')
+        badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-red-100 text-red-800">Error</span>`
+      }
+    }
+
+    batchProcessor.onComplete = () => {
+      generateBtn.disabled = false
+      progressText.textContent = 'Completed!'
+      setTimeout(() => {
+        progressContainer.classList.add('hidden')
+        progressBar.style.width = '0%'
+      }, 3000)
+    }
+
+    await batchProcessor.start(async (mockup) => {
+      const card = grid.querySelector(`[data-id="${mockup.id}"]`)
+      if (card) {
+        const badge = card.querySelector('.status-badge')
+        badge.classList.remove('hidden')
+        badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-blue-100 text-blue-800">Processing</span>`
+      }
+      return await generateMockup(mockup, state.productImage)
+    })
+  }
+
+  // --- UNIVERSAL GENERATOR LOGIC (Reused) ---
+  async function generateMockup(mockup, productFile) {
+    // Fetch full details if mask_image is missing (likely due to list view optimization)
+    if (!mockup.mask_image) {
+      try {
+        let response = await api.get(`/mockups/${mockup.id}/`)
+        if (response.data.mask_image) {
+          mockup = response.data
+        } else {
+          // Fallback to admin endpoint if public one doesn't return mask (and user has permission)
+          try {
+            response = await api.get(`/admin/mockups/${mockup.id}/`)
+            if (response.data.mask_image) {
+              mockup = response.data
+            }
+          } catch (err) {
+            // Admin fetch failed, stick with what we have
+          }
+        }
+      } catch (e) {
+        console.error("Failed to fetch full mockup details", e)
+      }
+    }
+
+    const productImg = await loadImageFromFile(productFile)
+
+    // Use shared renderer
+    const result = await renderMockup(mockup, productImg)
+    return result
+  }
+
+  function loadImageFromFile(file) {
+    return new Promise((resolve, reject) => {
+      const img = new Image()
+      img.onload = () => resolve(img)
+      img.onerror = reject
+      img.src = URL.createObjectURL(file)
+    })
+  }
+
+  // Initial Load
+  loadMockups()
+
+  return container
+}

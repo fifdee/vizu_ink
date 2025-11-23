@@ -1,0 +1,27 @@
+{
+  "name": "mockup-generator-frontend",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Frontend for Vizu - Print on Demand Mockup Generator",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "echo \"No tests yet\""
+  },
+  "dependencies": {
+    "@xenova/transformers": "^2.17.2",
+    "axios": "^1.6.5",
+    "bezier-js": "^6.1.4",
+    "gl-matrix": "^3.4.4",
+    "perspectivejs": "^1.0.4",
+    "tailwindcss": "^3.4.1",
+    "zustand": "^4.4.7"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-legacy": "^5.2.0",
+    "autoprefixer": "^10.4.16",
+    "postcss": "^8.4.33",
+    "vite": "^5.0.0"
+  }
+}

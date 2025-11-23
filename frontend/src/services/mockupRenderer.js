@@ -1,0 +1,334 @@
+import { transformEngine } from './transformEngine.js'
+
+/**
+ * Renders a mockup with the given configuration and product image.
+ * Applies masking, shading, texture, and highlights.
+ * 
+ * @param {Object} mockup - The mockup object containing base_image_url, mask_image, config_json, etc.
+ * @param {HTMLImageElement} productImg - The loaded product image element.
+ * @param {Object} options - Optional parameters.
+ * @param {HTMLImageElement} [options.baseImg] - Pre-loaded base image. If not provided, it will be loaded from mockup.base_image_url.
+ * @param {HTMLImageElement} [options.maskImg] - Pre-loaded mask image. If not provided, it will be loaded from mockup.mask_image.
+ * @param {boolean} [options.force512] - If true, resizes the output to max 512x512 (maintaining aspect ratio).
+ * @returns {Promise<{blob: Blob, url: string}>} - The generated image as a Blob and Data URL.
+ */
+export async function renderMockup(mockup, productImg, options = {}) {
+    const config = typeof mockup.config_json === 'string' ? JSON.parse(mockup.config_json) : (mockup.config_json || {})
+
+    // Load images if not provided
+    const baseImg = options.baseImg || await loadImage(mockup.base_image_url)
+    let maskImg = options.maskImg
+
+    if (!maskImg && mockup.mask_image) {
+        try {
+            maskImg = await loadImage(mockup.mask_image)
+        } catch (e) {
+            console.error("Failed to load mask image", e)
+        }
+    }
+
+    // Setup Canvas
+    const imgWidth = baseImg.naturalWidth || baseImg.width
+    const imgHeight = baseImg.naturalHeight || baseImg.height
+
+    const canvas = document.createElement('canvas')
+    canvas.width = imgWidth
+    canvas.height = imgHeight
+    const ctx = canvas.getContext('2d')
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+
+    // 1. Background
+    ctx.drawImage(baseImg, 0, 0, imgWidth, imgHeight)
+
+    // 2. Product Transformation
+    const cleanProductImgCanvas = document.createElement('canvas');
+    cleanProductImgCanvas.width = productImg.width;
+    cleanProductImgCanvas.height = productImg.height;
+    const cleanCtx = cleanProductImgCanvas.getContext('2d');
+    cleanCtx.imageSmoothingEnabled = true;
+    cleanCtx.imageSmoothingQuality = 'high';
+    cleanCtx.drawImage(productImg, 0, 0);
+
+    let transformedCanvas = null;
+    const fit = config.transform?.fit || 'cover'
+    const position = config.transform?.position || 'center'
+
+    if (config.mask && config.mask.points && config.transform) {
+        const transformType = config.transform.type
+        if (transformType === 'bend' && config.transform.bendConfig) {
+            const bendConfig = config.transform.bendConfig
+            const denormalizedPoints = bendConfig.points.map(p => ({ x: p.x * imgWidth, y: p.y * imgHeight }))
+            const denormalizedControlPoints = bendConfig.controlPoints.map(cp => cp ? { x: cp.x * imgWidth, y: cp.y * imgHeight } : null)
+            transformedCanvas = await transformEngine.applyTransform(cleanProductImgCanvas, {
+                type: 'bend',
+                bendConfig: { points: denormalizedPoints, controlPoints: denormalizedControlPoints },
+                canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position
+            })
+        } else {
+            const sourcePoints = config.transform.sourcePoints || [0, 0, 1, 0, 1, 1, 0, 1]
+            const targetPointsFlat = Array.isArray(config.mask.points[0]) ? config.mask.points : config.mask.points.reduce((acc, p) => [...acc, p.x, p.y], [])
+            const denormalizedTargetPoints = targetPointsFlat.map((c, i) => (i % 2 === 0) ? c * imgWidth : c * imgHeight)
+            transformedCanvas = await transformEngine.applyTransform(cleanProductImgCanvas, {
+                type: 'perspective',
+                sourcePoints, targetPoints: denormalizedTargetPoints,
+                canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position
+            })
+        }
+    } else if (config.mask && config.mask.points) {
+        transformedCanvas = productImg
+    }
+
+    if (transformedCanvas) {
+        const productLayer = document.createElement('canvas')
+        productLayer.width = canvas.width
+        productLayer.height = canvas.height
+        const pCtx = productLayer.getContext('2d')
+
+        if (transformedCanvas.width === canvas.width) pCtx.drawImage(transformedCanvas, 0, 0)
+        else pCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
+
+        maskLayer(productLayer, maskImg, config)
+        ctx.drawImage(productLayer, 0, 0)
+    }
+
+    // 3. Shading & Blending
+    if ((config.mask && config.mask.points) || maskImg) {
+        const tempCanvas = document.createElement('canvas')
+        tempCanvas.width = canvas.width
+        tempCanvas.height = canvas.height
+        const tempCtx = tempCanvas.getContext('2d')
+        tempCtx.drawImage(baseImg, 0, 0)
+        const baseData = tempCtx.getImageData(0, 0, canvas.width, canvas.height).data
+
+        // Auto-Exposure
+        let totalLum = 0;
+        let count = 0;
+        let minX = 0, maxX = canvas.width, minY = 0, maxY = canvas.height;
+
+        if (config.mask && config.mask.points) {
+            const points = config.mask.points.map(p => ({ x: p.x * canvas.width, y: p.y * canvas.height }))
+            minX = Math.floor(Math.min(...points.map(p => p.x)))
+            maxX = Math.floor(Math.max(...points.map(p => p.x)))
+            minY = Math.floor(Math.min(...points.map(p => p.y)))
+            maxY = Math.floor(Math.max(...points.map(p => p.y)))
+        }
+
+        for (let y = minY; y < maxY; y += 10) {
+            for (let x = minX; x < maxX; x += 10) {
+                const idx = (y * canvas.width + x) * 4;
+                if (idx < baseData.length) {
+                    const lum = baseData[idx] * 0.299 + baseData[idx + 1] * 0.587 + baseData[idx + 2] * 0.114;
+                    totalLum += lum;
+                    count++;
+                }
+            }
+        }
+        const avgLuminance = count > 0 ? totalLum / count : 128;
+
+        // Volume (Shading)
+        const shadingCanvas = document.createElement('canvas')
+        shadingCanvas.width = canvas.width
+        shadingCanvas.height = canvas.height
+        const shadingCtx = shadingCanvas.getContext('2d')
+        const shadingID = shadingCtx.createImageData(canvas.width, canvas.height)
+        const sData = shadingID.data
+        const contrast = 1.2;
+
+        for (let i = 0; i < baseData.length; i += 4) {
+            const gray = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+            let val = (gray - avgLuminance) * contrast + 128;
+            val = Math.max(0, Math.min(255, val));
+            sData[i] = val; sData[i + 1] = val; sData[i + 2] = val; sData[i + 3] = 255;
+        }
+        shadingCtx.putImageData(shadingID, 0, 0)
+
+        if (transformedCanvas) {
+            shadingCtx.globalCompositeOperation = 'destination-in'
+            if (transformedCanvas.width === canvas.width) shadingCtx.drawImage(transformedCanvas, 0, 0)
+            else shadingCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
+        }
+
+        maskLayer(shadingCanvas, maskImg, config)
+
+        ctx.save()
+        ctx.globalCompositeOperation = 'hard-light'
+        ctx.globalAlpha = 1.0
+        ctx.drawImage(shadingCanvas, 0, 0)
+        ctx.restore()
+
+        // Texture
+        const texCanvas = document.createElement('canvas')
+        texCanvas.width = canvas.width
+        texCanvas.height = canvas.height
+        const texCtx = texCanvas.getContext('2d')
+        const blurCanvas = document.createElement('canvas')
+        blurCanvas.width = canvas.width
+        blurCanvas.height = canvas.height
+        const blurCtx = blurCanvas.getContext('2d')
+        blurCtx.filter = 'blur(2px)'
+        blurCtx.drawImage(baseImg, 0, 0)
+        const blurData = blurCtx.getImageData(0, 0, canvas.width, canvas.height).data
+        const texID = texCtx.createImageData(canvas.width, canvas.height)
+        const tData = texID.data
+
+        for (let i = 0; i < baseData.length; i += 4) {
+            const grayOrig = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+            const grayBlur = blurData[i] * 0.299 + blurData[i + 1] * 0.587 + blurData[i + 2] * 0.114
+            let highPass = (grayOrig - grayBlur) * 2.0 + 128
+            highPass = Math.max(0, Math.min(255, highPass))
+            tData[i] = highPass; tData[i + 1] = highPass; tData[i + 2] = highPass; tData[i + 3] = 255;
+        }
+        texCtx.putImageData(texID, 0, 0)
+
+        if (transformedCanvas) {
+            texCtx.globalCompositeOperation = 'destination-in'
+            if (transformedCanvas.width === canvas.width) texCtx.drawImage(transformedCanvas, 0, 0)
+            else texCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
+        }
+
+        maskLayer(texCanvas, maskImg, config)
+
+        ctx.save()
+        ctx.globalCompositeOperation = 'hard-light'
+        ctx.globalAlpha = 0.6
+        ctx.drawImage(texCanvas, 0, 0)
+        ctx.restore()
+
+        // Highlights
+        const hlCanvas = document.createElement('canvas')
+        hlCanvas.width = canvas.width
+        hlCanvas.height = canvas.height
+        const hlCtx = hlCanvas.getContext('2d')
+        const hlID = hlCtx.createImageData(canvas.width, canvas.height)
+        const hData = hlID.data
+        const hlThreshold = Math.min(240, avgLuminance + 50);
+
+        for (let i = 0; i < baseData.length; i += 4) {
+            const gray = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+            let val = 0;
+            if (gray > hlThreshold) {
+                val = (gray - hlThreshold) * 2;
+            }
+            hData[i] = val; hData[i + 1] = val; hData[i + 2] = val; hData[i + 3] = 255;
+        }
+        hlCtx.putImageData(hlID, 0, 0)
+
+        const softHlCanvas = document.createElement('canvas')
+        softHlCanvas.width = canvas.width
+        softHlCanvas.height = canvas.height
+        const softHlCtx = softHlCanvas.getContext('2d')
+        softHlCtx.filter = 'blur(5px)'
+        softHlCtx.drawImage(hlCanvas, 0, 0)
+
+        if (transformedCanvas) {
+            softHlCtx.globalCompositeOperation = 'destination-in'
+            if (transformedCanvas.width === canvas.width) softHlCtx.drawImage(transformedCanvas, 0, 0)
+            else softHlCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
+        }
+
+        maskLayer(softHlCanvas, maskImg, config)
+
+        ctx.save()
+        ctx.globalCompositeOperation = 'screen'
+        ctx.globalAlpha = 0.4
+        ctx.drawImage(softHlCanvas, 0, 0)
+        ctx.restore()
+    }
+
+    // Resize if requested
+    let finalCanvas = canvas
+    if (options.force512) {
+        const resizedCanvas = document.createElement('canvas')
+        let width = canvas.width
+        let height = canvas.height
+        const maxSize = 512
+
+        if (width > height) {
+            if (width > maxSize) {
+                height *= maxSize / width
+                width = maxSize
+            }
+        } else {
+            if (height > maxSize) {
+                width *= maxSize / height
+                height = maxSize
+            }
+        }
+
+        resizedCanvas.width = width
+        resizedCanvas.height = height
+        const rCtx = resizedCanvas.getContext('2d')
+        rCtx.imageSmoothingEnabled = true
+        rCtx.imageSmoothingQuality = 'high'
+        rCtx.drawImage(canvas, 0, 0, width, height)
+        finalCanvas = resizedCanvas
+    }
+
+    return new Promise((resolve) => {
+        finalCanvas.toBlob((blob) => {
+            resolve({
+                blob,
+                url: finalCanvas.toDataURL('image/png')
+            })
+        }, 'image/png')
+    })
+}
+
+function maskLayer(layerCanvas, maskImg, config) {
+    const ctx = layerCanvas.getContext('2d')
+    ctx.globalCompositeOperation = 'destination-in'
+    if (maskImg) {
+        ctx.drawImage(maskImg, 0, 0, layerCanvas.width, layerCanvas.height)
+    } else if (config.mask && config.mask.points) {
+        drawSmartClipPath(ctx, config, layerCanvas.width, layerCanvas.height)
+        ctx.fill()
+    }
+    ctx.globalCompositeOperation = 'source-over'
+    return layerCanvas
+}
+
+function drawSmartClipPath(ctx, config, width, height) {
+    if (!config.mask || !config.mask.points) return
+    const transformType = config.transform?.type
+    ctx.beginPath()
+    if (transformType === 'bend' && config.transform.bendConfig) {
+        const bendConfig = config.transform.bendConfig
+        const points = bendConfig.points.map(p => ({ x: p.x * width, y: p.y * height }))
+        const controlPoints = bendConfig.controlPoints.map(cp => cp ? { x: cp.x * width, y: cp.y * height } : null)
+        ctx.moveTo(points[0].x, points[0].y)
+        for (let i = 0; i < points.length; i++) {
+            const p2 = points[(i + 1) % points.length]
+            const cp = controlPoints[i]
+            if (cp) {
+                ctx.quadraticCurveTo(cp.x, cp.y, p2.x, p2.y)
+            } else {
+                ctx.lineTo(p2.x, p2.y)
+            }
+        }
+    } else {
+        const rawPoints = Array.isArray(config.mask.points[0]) ? config.mask.points : config.mask.points
+        if (rawPoints[0].x !== undefined) {
+            ctx.moveTo(rawPoints[0].x * width, rawPoints[0].y * height)
+            for (let i = 1; i < rawPoints.length; i++) {
+                ctx.lineTo(rawPoints[i].x * width, rawPoints[i].y * height)
+            }
+        } else {
+            ctx.moveTo(rawPoints[0] * width, rawPoints[1] * height)
+            for (let i = 2; i < rawPoints.length; i += 2) {
+                ctx.lineTo(rawPoints[i] * width, rawPoints[i + 1] * height)
+            }
+        }
+    }
+    ctx.closePath()
+}
+
+function loadImage(url) {
+    return new Promise((resolve, reject) => {
+        const img = new Image()
+        img.crossOrigin = 'anonymous'
+        img.onload = () => resolve(img)
+        img.onerror = reject
+        img.src = url
+    })
+}

@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(chmod:*)",
+      "Bash(tree:*)",
+      "Bash(python -c \"from PIL import Image; print(''Pillow OK'')\")",
+      "Bash(python:*)",
+      "Bash(find:*)",
+      "Bash(npm run build)",
+      "Bash(cat:*)",
+      "Bash(node:*)",
+      "Bash(xargs:*)",
+      "Bash(curl:*)",
+      "Bash(npm search canvas transform)",
+      "Bash(npm view:*)",
+      "Bash(npm info:*)",
+      "Bash(npm install:*)",
+      "Bash(npm uninstall:*)",
+      "Bash(/dev/null)",
+      "Bash(npm run dev)",
+      "Bash(npm search webgl perspective transform)",
+      "Bash(npm search \"image warp\" \"perspective transform\")",
+      "WebFetch(domain:www.npmjs.com)",
+      "Bash(\"C:\\Users\\fifde\\Documents\\mockups_project\\frontend\")",
+      "Bash(npx tsc:*)",
+      "Bash(netstat -ano)",
+      "Bash(taskkill:*)",
+      "Bash(pkill:*)",
+      "Bash(move:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

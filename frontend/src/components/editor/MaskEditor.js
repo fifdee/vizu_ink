@@ -1,0 +1,1813 @@
+/*
+Visual Mask Editor component for defining transformation areas.
+Allows interactive manipulation of mask corners and generates JSON configuration.
+*/
+import { transformEngine } from '../../services/transformEngine.js'
+import { segmentationService } from '../../services/segmentationService.js'
+
+export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigChange, onSave, onCancel }) => {
+  const editorContainer = document.createElement('div')
+  editorContainer.className = 'flex h-full bg-white'
+
+  // --- Sidebar ---
+  const sidebar = document.createElement('div')
+  sidebar.className = 'w-80 flex-shrink-0 border-r border-gray-200 bg-white overflow-y-auto flex flex-col'
+
+  // 1. Tabs
+  const tabsContainer = document.createElement('div')
+  tabsContainer.className = 'flex border-b border-gray-200'
+
+  const createTab = (id, label, active = false) => {
+    const btn = document.createElement('button')
+    btn.className = `flex-1 py-3 text-sm font-medium text-center transition-colors ${active ? 'text-primary-600 border-b-2 border-primary-600 bg-primary-50' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`
+    btn.textContent = label
+    btn.dataset.tab = id
+    return btn
+  }
+
+  const clippingTab = createTab('clipping', 'Clipping Mask', true)
+  const transformTab = createTab('transform', 'Transformation')
+
+  tabsContainer.appendChild(clippingTab)
+  tabsContainer.appendChild(transformTab)
+  sidebar.appendChild(tabsContainer)
+
+  // Loading Overlay
+  const loadingOverlay = document.createElement('div')
+  loadingOverlay.className = 'absolute inset-0 bg-white/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center hidden'
+  loadingOverlay.innerHTML = `
+    <div class="animate-spin rounded-full h-12 w-12 border-4 border-primary-500 border-t-transparent mb-4"></div>
+    <div class="text-lg font-semibold text-gray-900">Analyzing Image...</div>
+    <div class="text-sm text-gray-500">This only happens once per image</div>
+  `
+  editorContainer.appendChild(loadingOverlay)
+
+  // Content Container
+  const contentContainer = document.createElement('div')
+  contentContainer.className = 'flex-1 p-6 space-y-6 overflow-y-auto'
+  sidebar.appendChild(contentContainer)
+
+  // --- Clipping Controls ---
+  const clippingControls = document.createElement('div')
+  clippingControls.id = 'clipping-controls'
+  clippingControls.className = 'space-y-6'
+
+  // Operation Mode (Draw/Erase)
+  const opSection = document.createElement('div')
+  opSection.className = 'mb-4'
+  opSection.innerHTML = `<h4 class="text-sm font-semibold text-gray-900 mb-2">Operation</h4>`
+
+  const opGrid = document.createElement('div')
+  opGrid.className = 'flex space-x-2'
+
+  const createOpBtn = (id, icon, label, active = false) => {
+    const btn = document.createElement('button')
+    btn.className = `flex-1 flex items-center justify-center py-2 px-3 rounded-lg border transition-all ${active ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'}`
+    btn.dataset.op = id
+    btn.innerHTML = `
+      ${icon}
+      <span class="text-sm ml-2 font-medium">${label}</span>
+    `
+    return btn
+  }
+
+  const drawOpBtn = createOpBtn('draw', '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>', 'Draw', true)
+  const eraseOpBtn = createOpBtn('erase', '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4" /></svg>', 'Erase')
+
+  opGrid.appendChild(drawOpBtn)
+  opGrid.appendChild(eraseOpBtn)
+  opSection.appendChild(opGrid)
+  clippingControls.appendChild(opSection)
+
+  // Tools
+  const toolsSection = document.createElement('div')
+  toolsSection.innerHTML = `<h4 class="text-sm font-semibold text-gray-900 mb-2">Shape Tool</h4>`
+
+  const toolsGrid = document.createElement('div')
+  toolsGrid.className = 'grid grid-cols-3 gap-2'
+
+  const createToolBtn = (id, icon, label, active = false) => {
+    const btn = document.createElement('button')
+    btn.className = `flex flex-col items-center justify-center p-2 rounded-lg border transition-all ${active ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'}`
+    btn.dataset.tool = id
+    btn.innerHTML = `
+      ${icon}
+      <span class="text-xs mt-1">${label}</span>
+    `
+    return btn
+  }
+
+  const polyBtn = createToolBtn('poly', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>', 'Polygon', true)
+  const curveBtn = createToolBtn('curve', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 12c0-4.418-3.582-8-8-8m0 0v4m0-4h4m4 4c0 4.418 3.582 8 8 8m0 0v-4m0 4h-4" /></svg>', 'Curve')
+  const brushBtn = createToolBtn('brush', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>', 'Brush')
+  const rectBtn = createToolBtn('rect', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2z" /></svg>', 'Rect')
+  const circleBtn = createToolBtn('circle', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>', 'Circle')
+  const magicBtn = createToolBtn('magic', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>', 'Magic')
+
+  toolsGrid.appendChild(magicBtn)
+  toolsGrid.appendChild(polyBtn)
+  toolsGrid.appendChild(curveBtn)
+  toolsGrid.appendChild(brushBtn)
+  toolsGrid.appendChild(rectBtn)
+  toolsGrid.appendChild(circleBtn)
+  toolsSection.appendChild(toolsGrid)
+  clippingControls.appendChild(toolsSection)
+
+  // Brush Size
+  const sizeSection = document.createElement('div')
+  sizeSection.id = 'brush-size-section'
+  // Default hidden, only shown for brush
+  sizeSection.className = 'hidden'
+  sizeSection.innerHTML = `
+    <div class="flex justify-between mb-2">
+      <label class="text-sm font-medium text-gray-700">Size</label>
+      <span class="text-sm text-gray-500" id="brush-size-val">20px</span>
+    </div>
+    <input type="range" id="brush-size" min="1" max="100" value="20" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+  `
+  clippingControls.appendChild(sizeSection)
+
+  // Threshold (Magic Wand)
+  const thresholdSection = document.createElement('div')
+  thresholdSection.id = 'threshold-section'
+  thresholdSection.className = 'hidden'
+  thresholdSection.innerHTML = `
+    <div class="flex justify-between mb-2">
+      <label class="text-sm font-medium text-gray-700">Threshold</label>
+      <span class="text-sm text-gray-500" id="threshold-val">50</span>
+    </div>
+    <input type="range" id="threshold" min="0" max="100" value="50" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+  `
+  clippingControls.appendChild(thresholdSection)
+
+  // Actions
+  const clipActions = document.createElement('div')
+  clipActions.className = 'pt-4 border-t border-gray-100'
+  const clearBtn = document.createElement('button')
+  clearBtn.className = 'btn-secondary w-full justify-center text-red-600 hover:bg-red-50 hover:border-red-200'
+  clearBtn.textContent = 'Clear Mask'
+  clipActions.appendChild(clearBtn)
+  clippingControls.appendChild(clipActions)
+
+  contentContainer.appendChild(clippingControls)
+
+  // --- Transformation Controls ---
+  const transformControls = document.createElement('div')
+  transformControls.id = 'transform-controls'
+  transformControls.className = 'space-y-6 hidden'
+
+  // Placement
+  const placementOptions = document.createElement('div')
+  placementOptions.className = 'space-y-4'
+
+  placementOptions.innerHTML = `
+    <h4 class="text-sm font-semibold text-gray-900">Placement</h4>
+    <div>
+      <label class="block text-xs font-medium text-gray-700 mb-2">Mode</label>
+      <div class="flex space-x-3">
+        <label class="flex items-center cursor-pointer">
+          <input type="radio" name="fit_mode" value="cover" checked class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300" />
+          <span class="ml-2 text-sm text-gray-700">Cover</span>
+        </label>
+        <label class="flex items-center cursor-pointer">
+          <input type="radio" name="fit_mode" value="fit" class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300" />
+          <span class="ml-2 text-sm text-gray-700">Fit</span>
+        </label>
+      </div>
+    </div>
+    <div>
+      <label class="block text-xs font-medium text-gray-700 mb-2">Position</label>
+      <select id="position_selector" class="input-field text-sm w-full">
+        <option value="center">Center</option>
+        <option value="top">Top</option>
+        <option value="bottom">Bottom</option>
+        <option value="left">Left</option>
+        <option value="right">Right</option>
+        <option value="top-left">Top Left</option>
+        <option value="top-right">Top Right</option>
+        <option value="bottom-left">Bottom Left</option>
+        <option value="bottom-right">Bottom Right</option>
+      </select>
+    </div>
+  `
+  transformControls.appendChild(placementOptions)
+
+  transformControls.appendChild(placementOptions)
+
+  // Reset Transform
+  const resetTransformBtn = document.createElement('button')
+  resetTransformBtn.className = 'btn-secondary w-full justify-center mt-4'
+  resetTransformBtn.textContent = 'Reset Perspective'
+  transformControls.appendChild(resetTransformBtn)
+
+  contentContainer.appendChild(transformControls)
+
+  // --- Global Controls (Sample Image) ---
+  const sampleSection = document.createElement('div')
+  sampleSection.className = 'pt-4 border-t border-gray-100 mt-4'
+  sampleSection.innerHTML = `
+    <label class="flex items-center cursor-pointer mb-2">
+      <input type="checkbox" id="enable_sample_image" class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded" />
+      <span class="ml-2 text-sm text-gray-700">Preview with sample image</span>
+    </label>
+    <div id="sample-upload-div" style="display: none;">
+      <input type="file" id="sample_image" accept="image/*"
+             class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4
+                    file:rounded-full file:border-0 file:text-sm file:font-semibold
+                    file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100" />
+    </div>
+  `
+  contentContainer.appendChild(sampleSection)
+  const sampleUploadDiv = contentContainer.querySelector('#sample-upload-div')
+
+  // --- Shared Controls (Zoom & Actions) ---
+  const footer = document.createElement('div')
+  footer.className = 'p-6 border-t border-gray-200 bg-gray-50 space-y-4'
+
+  // Zoom
+  const zoomControls = document.createElement('div')
+  zoomControls.className = 'flex items-center space-x-2 bg-white p-2 rounded-lg border border-gray-200'
+  zoomControls.innerHTML = `
+    <button type="button" id="zoom-out" class="p-1.5 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded" title="Zoom Out">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4" /></svg>
+    </button>
+    <span id="zoom-level" class="text-sm font-medium text-gray-700 flex-1 text-center">100%</span>
+    <button type="button" id="zoom-in" class="p-1.5 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded" title="Zoom In">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+    </button>
+`
+  footer.appendChild(zoomControls)
+
+  // Undo/Redo Controls
+  const historyControls = document.createElement('div')
+  historyControls.className = 'flex items-center space-x-2 bg-white p-2 rounded-lg border border-gray-200'
+  historyControls.innerHTML = `
+    <button type="button" id="undo-btn" class="p-1.5 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded disabled:opacity-50 disabled:cursor-not-allowed" title="Undo (Ctrl+Z)">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" /></svg>
+    </button>
+    <button type="button" id="redo-btn" class="p-1.5 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded disabled:opacity-50 disabled:cursor-not-allowed" title="Redo (Ctrl+Y)">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 10h-10a8 8 0 00-8 8v2M21 10l-6 6m6-6l-6-6" /></svg>
+    </button>
+  `
+  footer.appendChild(historyControls)
+
+  const undoBtn = historyControls.querySelector('#undo-btn')
+  const redoBtn = historyControls.querySelector('#redo-btn')
+
+  undoBtn.onclick = () => undo()
+  redoBtn.onclick = () => redo()
+
+  // Save/Cancel
+  if (onSave || onCancel) {
+    const btnGroup = document.createElement('div')
+    btnGroup.className = 'flex flex-col space-y-2'
+
+    if (onSave) {
+      const saveBtn = document.createElement('button')
+      saveBtn.className = 'btn-primary w-full justify-center'
+      saveBtn.textContent = 'Save Configuration'
+      saveBtn.onclick = async () => {
+        const configStr = generateConfig()
+        const blob = await new Promise(resolve => maskCanvas.toBlob(resolve, 'image/png'))
+        onSave(configStr, blob)
+      }
+      btnGroup.appendChild(saveBtn)
+    }
+
+    if (onCancel) {
+      const cancelBtn = document.createElement('button')
+      cancelBtn.className = 'btn-secondary w-full justify-center'
+      cancelBtn.textContent = 'Cancel'
+      cancelBtn.onclick = onCancel
+      btnGroup.appendChild(cancelBtn)
+    }
+    footer.appendChild(btnGroup)
+  }
+
+  sidebar.appendChild(footer)
+
+  editorContainer.appendChild(sidebar)
+  // --- Main Area (Canvas) ---
+  const mainArea = document.createElement('div')
+  mainArea.className = 'flex-1 relative bg-gray-100 overflow-hidden flex items-center justify-center'
+
+  const canvas = document.createElement('canvas')
+  canvas.className = 'shadow-lg bg-white'
+  mainArea.appendChild(canvas)
+  const ctx = canvas.getContext('2d')
+
+  editorContainer.appendChild(mainArea)
+
+  // Mask state
+  let mode = 'clipping' // 'clipping' | 'transform'
+  let drawMode = 'draw' // 'draw' | 'erase'
+  let drawingTool = 'magic' // Default to magic wand
+  let brushSize = 20
+  let threshold = 50
+  let isDrawing = false
+  let lastDrawPos = null
+  let shapeStartPos = null // For drag-to-create shapes
+  let polyPoints = [] // For polygon tool
+
+  // Mask Canvas (Offscreen)
+  const maskCanvas = document.createElement('canvas')
+  const maskCtx = maskCanvas.getContext('2d')
+
+  // Transform State
+  let maskQuadrilateral = []
+  let maskControlPoints = [null, null, null, null]
+  let selectedPoint = null
+  let hoveredEdge = null
+  let hoveredControlPoint = null
+  let draggedControlPoint = null
+
+  let imageLoaded = false
+  let sampleImage = null
+  let sampleImageUrl = null
+  let blendedImage = null
+  let needsPerspectiveUpdate = false
+  let perspectiveUpdateInProgress = false
+
+  // Zoom and Pan state
+  let scale = 1
+  let offset = { x: 0, y: 0 }
+  let isPanning = false
+  let isSpacePressed = false
+  let startPan = { x: 0, y: 0 }
+
+  // History State
+  const MAX_HISTORY = 20
+  let clippingHistory = []
+  let clippingHistoryIndex = -1
+  let transformHistory = []
+  let transformHistoryIndex = -1
+
+  function saveState(type = 'clipping') {
+    if (type === 'clipping') {
+      // Save mask canvas data
+      const data = maskCtx.getImageData(0, 0, maskCanvas.width, maskCanvas.height)
+
+      // Remove redo history
+      if (clippingHistoryIndex < clippingHistory.length - 1) {
+        clippingHistory = clippingHistory.slice(0, clippingHistoryIndex + 1)
+      }
+
+      clippingHistory.push(data)
+      if (clippingHistory.length > MAX_HISTORY) {
+        clippingHistory.shift()
+      } else {
+        clippingHistoryIndex++
+      }
+    } else {
+      // Save transform config
+      const state = {
+        quad: JSON.parse(JSON.stringify(maskQuadrilateral)),
+        cps: JSON.parse(JSON.stringify(maskControlPoints))
+      }
+
+      if (transformHistoryIndex < transformHistory.length - 1) {
+        transformHistory = transformHistory.slice(0, transformHistoryIndex + 1)
+      }
+
+      transformHistory.push(state)
+      if (transformHistory.length > MAX_HISTORY) {
+        transformHistory.shift()
+      } else {
+        transformHistoryIndex++
+      }
+    }
+    updateHistoryButtons()
+  }
+
+  function undo() {
+    if (mode === 'clipping') {
+      if (clippingHistoryIndex > 0) {
+        clippingHistoryIndex--
+        const data = clippingHistory[clippingHistoryIndex]
+        maskCtx.putImageData(data, 0, 0)
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+        draw()
+      }
+    } else {
+      if (transformHistoryIndex > 0) {
+        transformHistoryIndex--
+        const state = transformHistory[transformHistoryIndex]
+        maskQuadrilateral = JSON.parse(JSON.stringify(state.quad))
+        maskControlPoints = JSON.parse(JSON.stringify(state.cps))
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+        draw()
+      }
+    }
+    updateHistoryButtons()
+  }
+
+  function redo() {
+    if (mode === 'clipping') {
+      if (clippingHistoryIndex < clippingHistory.length - 1) {
+        clippingHistoryIndex++
+        const data = clippingHistory[clippingHistoryIndex]
+        maskCtx.putImageData(data, 0, 0)
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+        draw()
+      }
+    } else {
+      if (transformHistoryIndex < transformHistory.length - 1) {
+        transformHistoryIndex++
+        const state = transformHistory[transformHistoryIndex]
+        maskQuadrilateral = JSON.parse(JSON.stringify(state.quad))
+        maskControlPoints = JSON.parse(JSON.stringify(state.cps))
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+        draw()
+      }
+    }
+    updateHistoryButtons()
+  }
+
+  function updateHistoryButtons() {
+    if (mode === 'clipping') {
+      undoBtn.disabled = clippingHistoryIndex <= 0
+      redoBtn.disabled = clippingHistoryIndex >= clippingHistory.length - 1
+    } else {
+      undoBtn.disabled = transformHistoryIndex <= 0
+      redoBtn.disabled = transformHistoryIndex >= transformHistory.length - 1
+    }
+  }
+
+  // --- Event Listeners for Controls ---
+
+  // Tabs
+  clippingTab.onclick = () => switchMode('clipping')
+  transformTab.onclick = () => switchMode('transform')
+
+  function switchMode(newMode) {
+    mode = newMode
+
+    // Update Tabs
+    clippingTab.className = `flex-1 py-3 text-sm font-medium text-center transition-colors ${mode === 'clipping' ? 'text-primary-600 border-b-2 border-primary-600 bg-primary-50' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`
+    transformTab.className = `flex-1 py-3 text-sm font-medium text-center transition-colors ${mode === 'transform' ? 'text-primary-600 border-b-2 border-primary-600 bg-primary-50' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`
+
+    // Show/Hide Controls
+    if (mode === 'clipping') {
+      sidebar.querySelector('#clipping-controls').classList.remove('hidden')
+      sidebar.querySelector('#transform-controls').classList.add('hidden')
+    } else {
+      sidebar.querySelector('#clipping-controls').classList.add('hidden')
+      sidebar.querySelector('#transform-controls').classList.remove('hidden')
+
+      // Initialize transform points to bounding box of mask if needed
+      if (maskQuadrilateral.length === 0) {
+        fitTransformToMask()
+      }
+    }
+    draw()
+  }
+
+  function fitTransformToMask() {
+    // Find bounding box of non-transparent pixels in maskCanvas
+    const w = maskCanvas.width
+    const h = maskCanvas.height
+    const imgData = maskCtx.getImageData(0, 0, w, h).data
+    let minX = w, minY = h, maxX = 0, maxY = 0
+    let found = false
+
+    for (let y = 0; y < h; y += 5) { // Sample every 5 pixels for performance
+      for (let x = 0; x < w; x += 5) {
+        // Mask is drawn as black pixels (alpha 255) on transparent background (alpha 0)
+        // Or is it? Let's check initMask.
+        // initMask draws black rect. clearRect makes it transparent.
+        // So we look for alpha > 0.
+        const alpha = imgData[(y * w + x) * 4 + 3]
+        if (alpha > 0) { // Non-transparent
+          if (x < minX) minX = x
+          if (x > maxX) maxX = x
+          if (y < minY) minY = y
+          if (y > maxY) maxY = y
+          found = true
+        }
+      }
+    }
+
+    if (found) {
+      // Add some padding? No, fit tight.
+      // Ensure we don't collapse if single pixel
+      if (maxX <= minX) maxX = minX + 10
+      if (maxY <= minY) maxY = minY + 10
+
+      maskQuadrilateral = [
+        { x: minX, y: minY },
+        { x: maxX, y: minY },
+        { x: maxX, y: maxY },
+        { x: minX, y: maxY }
+      ]
+      // Reset control points
+      maskControlPoints = [null, null, null, null]
+    }
+  }
+
+  // Tools
+  const toolBtns = {
+    poly: polyBtn,
+    curve: curveBtn,
+    brush: brushBtn,
+    rect: rectBtn,
+    circle: circleBtn,
+    magic: magicBtn
+  }
+
+  Object.entries(toolBtns).forEach(([tool, btn]) => {
+    btn.onclick = () => setTool(tool)
+  })
+
+  function setTool(tool) {
+    drawingTool = tool
+    Object.values(toolBtns).forEach(b => {
+      b.className = 'flex flex-col items-center justify-center p-2 rounded-lg border border-gray-200 hover:border-gray-300 text-gray-600'
+    })
+    toolBtns[tool].className = 'flex flex-col items-center justify-center p-2 rounded-lg border border-primary-500 bg-primary-50 text-primary-700'
+
+    // Show/Hide Controls
+    const sizeSection = sidebar.querySelector('#brush-size-section')
+    const thresholdSection = sidebar.querySelector('#threshold-section')
+
+    // Reset visibility
+    sizeSection.classList.add('hidden')
+    thresholdSection.classList.add('hidden')
+
+    if (tool === 'magic') {
+      thresholdSection.classList.remove('hidden')
+    } else if (tool === 'brush') {
+      sizeSection.classList.remove('hidden')
+    }
+  }
+
+  // Initialize tool state (since we changed default to magic)
+  setTool('magic')
+
+  // Operations
+  drawOpBtn.onclick = () => setOp('draw')
+  eraseOpBtn.onclick = () => setOp('erase')
+
+  function setOp(op) {
+    drawMode = op
+    drawOpBtn.className = `flex-1 flex items-center justify-center py-2 px-3 rounded-lg border transition-all ${op === 'draw' ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'}`
+    eraseOpBtn.className = `flex-1 flex items-center justify-center py-2 px-3 rounded-lg border transition-all ${op === 'erase' ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'}`
+  }
+
+  // Brush Size
+  const sizeInput = sidebar.querySelector('#brush-size')
+  const sizeVal = sidebar.querySelector('#brush-size-val')
+  sizeInput.oninput = (e) => {
+    brushSize = parseInt(e.target.value)
+    sizeVal.textContent = `${brushSize} px`
+  }
+
+  // Threshold
+  const thresholdInput = sidebar.querySelector('#threshold')
+  const thresholdVal = sidebar.querySelector('#threshold-val')
+  thresholdInput.oninput = (e) => {
+    threshold = parseInt(e.target.value)
+    thresholdVal.textContent = threshold
+  }
+
+  // Clear Mask
+  clearBtn.onclick = () => {
+    maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height)
+    saveState('clipping')
+    draw()
+  }
+
+  // Reset Transform
+  resetTransformBtn.onclick = () => {
+    fitTransformToMask()
+    saveState('transform')
+    draw()
+  }
+
+  // Helper: Smart Clip Path (for Transform Mode preview)
+  function applySmartClipPath(ctx, quadPoints, controlPoints, width, height) {
+    if (!quadPoints || quadPoints.length === 0) return
+    ctx.beginPath()
+    const hasBend = controlPoints.some(cp => cp !== null)
+
+    if (hasBend) {
+      ctx.moveTo(quadPoints[0].x, quadPoints[0].y)
+      for (let i = 0; i < quadPoints.length; i++) {
+        const p2 = quadPoints[(i + 1) % quadPoints.length]
+        const cp = controlPoints[i]
+        if (cp) {
+          ctx.quadraticCurveTo(cp.x, cp.y, p2.x, p2.y)
+        } else {
+          ctx.lineTo(p2.x, p2.y)
+        }
+      }
+    } else {
+      ctx.moveTo(quadPoints[0].x, quadPoints[0].y)
+      for (let i = 1; i < quadPoints.length; i++) {
+        ctx.lineTo(quadPoints[i].x, quadPoints[i].y)
+      }
+    }
+    ctx.closePath()
+    // Note: In new logic, we use maskCanvas for clipping, but this is still useful for the perspective quad
+  }
+
+  // Initialize Mask (Default Rectangle)
+  function initMask() {
+    // maskCanvas.width = canvas.width // Removed, maskCanvas size is now img.naturalWidth/Height
+    // maskCanvas.height = canvas.height // Removed
+    // Clear mask
+    maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height)
+
+    // Default centered rectangle
+    const cx = maskCanvas.width / 2
+    const cy = maskCanvas.height / 2
+    const w = maskCanvas.width * 0.5
+    const h = maskCanvas.height * 0.5
+
+    maskCtx.fillStyle = 'black' // Mask color (alpha matters)
+    maskCtx.fillRect(cx - w / 2, cy - h / 2, w, h)
+
+    // Initial history state
+    if (clippingHistory.length === 0) {
+      saveState('clipping')
+    }
+
+    initTransformPoints()
+  }
+
+  function initTransformPoints() {
+    const cx = img.naturalWidth / 2
+    const cy = img.naturalHeight / 2
+    const w = img.naturalWidth * 0.5
+    const h = img.naturalHeight * 0.5
+
+    maskQuadrilateral = [
+      { x: cx - w / 2, y: cy - h / 2 },
+      { x: cx + w / 2, y: cy - h / 2 },
+      { x: cx + w / 2, y: cy + h / 2 },
+      { x: cx - w / 2, y: cy + h / 2 }
+    ]
+    maskControlPoints = [null, null, null, null]
+
+    // Initial history state
+    if (transformHistory.length === 0) {
+      saveState('transform')
+    }
+  }
+
+  // Update transformed sample image
+  async function updateTransform() {
+    if (!needsPerspectiveUpdate || perspectiveUpdateInProgress) return
+    perspectiveUpdateInProgress = true
+    needsPerspectiveUpdate = false
+
+    const enableSampleImage = sidebar.querySelector('#enable_sample_image').checked
+    if (!sampleImage || !enableSampleImage) {
+      blendedImage = null
+      perspectiveUpdateInProgress = false
+      draw()
+      return
+    }
+
+    try {
+      await generatePreview()
+      draw()
+    } catch (error) {
+      console.error('Error generating preview:', error)
+      blendedImage = null
+      draw()
+    } finally {
+      perspectiveUpdateInProgress = false
+    }
+  }
+
+  async function generatePreview() {
+    if (!sampleImage || !imageLoaded) return
+
+    const baseImg = img
+    const productImg = sampleImage
+    const config = {
+      transform: {
+        fit: sidebar.querySelector('input[name="fit_mode"]:checked').value,
+        position: sidebar.querySelector('#position_selector').value,
+        type: maskControlPoints.some(cp => cp !== null) ? 'bend' : 'perspective'
+      }
+    }
+
+    const previewCanvas = document.createElement('canvas')
+    previewCanvas.width = baseImg.naturalWidth // Use naturalWidth
+    previewCanvas.height = baseImg.naturalHeight // Use naturalHeight
+    const prevCtx = previewCanvas.getContext('2d')
+    prevCtx.imageSmoothingEnabled = true
+    prevCtx.imageSmoothingQuality = 'high'
+
+    // Draw Base
+    prevCtx.drawImage(baseImg, 0, 0, baseImg.naturalWidth, baseImg.naturalHeight) // Draw with natural dimensions
+
+    // Transform Product
+    let transformedCanvas = null
+    const fit = config.transform?.fit || 'cover'
+    const position = config.transform?.position || 'center'
+
+    // Points are already in image space
+    const scaledQuad = maskQuadrilateral
+    const scaledCPs = maskControlPoints
+
+    if (config.transform.type === 'bend') {
+      transformedCanvas = await transformEngine.applyTransform(productImg, {
+        type: 'bend',
+        bendConfig: { points: scaledQuad, controlPoints: scaledCPs },
+        canvasWidth: baseImg.naturalWidth, canvasHeight: baseImg.naturalHeight, fit, position // Use natural dimensions
+      })
+    } else {
+      const targetPoints = scaledQuad.reduce((acc, p) => [...acc, p.x, p.y], [])
+      transformedCanvas = await transformEngine.applyTransform(productImg, {
+        type: 'perspective',
+        targetPoints: targetPoints,
+        canvasWidth: baseImg.naturalWidth, canvasHeight: baseImg.naturalHeight, fit, position // Use natural dimensions
+      })
+    }
+
+    if (transformedCanvas) {
+      // Apply Clipping Mask (Raster)
+      const tempCtx = document.createElement('canvas').getContext('2d')
+      tempCtx.canvas.width = previewCanvas.width
+      tempCtx.canvas.height = previewCanvas.height
+
+      // Draw transformed product
+      tempCtx.drawImage(transformedCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+
+      // Mask with drawn mask
+      tempCtx.globalCompositeOperation = 'destination-in'
+      tempCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+
+      // Draw result to preview
+      prevCtx.drawImage(tempCtx.canvas, 0, 0)
+    }
+
+    // Shading
+    const tempCanvas = document.createElement('canvas')
+    tempCanvas.width = previewCanvas.width
+    tempCanvas.height = previewCanvas.height
+    const tempCtx = tempCanvas.getContext('2d')
+    tempCtx.drawImage(baseImg, 0, 0, previewCanvas.width, previewCanvas.height)
+    const baseData = tempCtx.getImageData(0, 0, previewCanvas.width, previewCanvas.height).data
+
+    // Simple volume shading
+    const shadingCanvas = document.createElement('canvas')
+    shadingCanvas.width = previewCanvas.width
+    shadingCanvas.height = previewCanvas.height
+    const shadingCtx = shadingCanvas.getContext('2d')
+    const shadingID = shadingCtx.createImageData(previewCanvas.width, previewCanvas.height)
+    const sData = shadingID.data
+
+    // Calculate avg luminance
+    let totalLum = 0, count = 0
+    for (let i = 0; i < baseData.length; i += 16) { // sample
+      totalLum += baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+      count++
+    }
+    const avgLum = count > 0 ? totalLum / count : 128
+
+    for (let i = 0; i < baseData.length; i += 4) {
+      const gray = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+      let val = (gray - avgLum) * 1.2 + 128
+      val = Math.max(0, Math.min(255, val))
+      sData[i] = val; sData[i + 1] = val; sData[i + 2] = val; sData[i + 3] = 255
+    }
+    shadingCtx.putImageData(shadingID, 0, 0)
+
+    // Mask shading with product
+    if (transformedCanvas) {
+      shadingCtx.globalCompositeOperation = 'destination-in'
+      shadingCtx.drawImage(transformedCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+    }
+
+    // Apply mask to shading
+    shadingCtx.globalCompositeOperation = 'destination-in'
+    shadingCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+
+    // Blend shading
+    prevCtx.save()
+    prevCtx.globalCompositeOperation = 'hard-light'
+    prevCtx.globalAlpha = 0.8
+    prevCtx.drawImage(shadingCanvas, 0, 0)
+    prevCtx.restore()
+
+    blendedImage = new Image()
+    blendedImage.src = previewCanvas.toDataURL()
+    await new Promise(resolve => {
+      blendedImage.onload = resolve
+    })
+  }
+
+  // Load and draw image
+  const img = new Image()
+  img.crossOrigin = 'anonymous'
+  img.onload = () => {
+    imageLoaded = true
+
+    // maskCanvas matches image resolution
+    maskCanvas.width = img.naturalWidth
+    maskCanvas.height = img.naturalHeight
+
+    // Initial fit
+    if (canvas.width && canvas.height) {
+      const fitScale = Math.min(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight) * 0.9
+      scale = fitScale
+      offset.x = (canvas.width - img.naturalWidth * scale) / 2
+      offset.y = (canvas.height - img.naturalHeight * scale) / 2
+    }
+
+    let configLoaded = false
+    if (configJson && configJson.trim()) {
+      try {
+        const config = JSON.parse(configJson)
+        // Load Transform Points
+        if (config.mask && config.mask.points) {
+          maskQuadrilateral = config.mask.points.map(p => ({ x: p.x * img.naturalWidth, y: p.y * img.naturalHeight }))
+          if (config.mask.controlPoints) {
+            maskControlPoints = config.mask.controlPoints.map(cp => cp ? { x: cp.x * img.naturalWidth, y: cp.y * img.naturalHeight } : null)
+          }
+          configLoaded = true
+        }
+        // Note: Mask Image loading is handled separately (passed as prop or fetched? 
+        // Currently we don't have the mask image URL in props. 
+        // We might need to fetch it if editing an existing mockup.
+        // For now, we assume starting fresh or user redraws.)
+      } catch (e) { console.error(e) }
+    }
+
+    if (!configLoaded) {
+      initMask()
+    }
+
+    // Load mask image if available
+    if (maskImageUrl) {
+      const maskImg = new Image()
+      maskImg.crossOrigin = 'anonymous'
+      maskImg.onload = () => {
+        maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height)
+        maskCtx.drawImage(maskImg, 0, 0, maskCanvas.width, maskCanvas.height)
+        // Clear history and save initial state
+        clippingHistory = []
+        clippingHistoryIndex = -1
+        saveState('clipping')
+        draw()
+      }
+      maskImg.src = maskImageUrl
+    } else if (configLoaded) {
+      // If config loaded but no mask image, we might want to init default or leave empty?
+      // For now, let's init default if it seems empty
+      // initMask() // Don't overwrite if we want to respect potential empty state, but usually we want something.
+      // Actually, if we have points, we might want to reconstruct the mask? 
+      // But we don't have a way to reconstruct raster mask from points easily without filling the quad.
+      // Let's just initMask if no maskImage to be safe.
+      if (!maskImageUrl) initMask()
+    }
+
+    draw()
+  }
+  img.src = baseImageUrl
+
+  // Draw everything
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+
+    ctx.save()
+    ctx.translate(offset.x, offset.y)
+    ctx.scale(scale, scale)
+
+    if (imageLoaded) {
+      ctx.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight)
+    }
+
+    // Draw Sample Image (if enabled) - Shared for both modes
+    const enableSampleImage = sidebar.querySelector('#enable_sample_image') ? sidebar.querySelector('#enable_sample_image').checked : false
+    if (enableSampleImage && blendedImage) {
+      ctx.drawImage(blendedImage, 0, 0, img.naturalWidth, img.naturalHeight)
+    }
+
+    // Draw Mask Overlay (Clipping Mode)
+    if (mode === 'clipping') {
+      ctx.save()
+
+      // We want to show the user what is "masked IN" (visible) vs "masked OUT" (hidden).
+      // The maskCanvas has black drawing where the image should be visible.
+      // So we want to tint everything RED, EXCEPT where the mask is black.
+
+      // 1. Draw the mask as White with 50% opacity
+      // We need to create a white version of the mask
+      const tempCanvas = document.createElement('canvas')
+      tempCanvas.width = maskCanvas.width
+      tempCanvas.height = maskCanvas.height
+      const tempCtx = tempCanvas.getContext('2d')
+
+      // Draw the mask (black)
+      tempCtx.drawImage(maskCanvas, 0, 0)
+
+      // Composite to make it blue
+      tempCtx.globalCompositeOperation = 'source-in'
+      tempCtx.fillStyle = '#3B82F6' // Blue
+      tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height)
+
+      // Draw to main canvas with opacity
+      ctx.globalAlpha = 0.5
+      ctx.drawImage(tempCanvas, 0, 0, img.naturalWidth, img.naturalHeight)
+      ctx.globalAlpha = 1.0
+
+      ctx.restore()
+
+      // Draw Brush Cursor
+
+    }
+
+    // Draw Transform Preview
+    if (mode === 'transform') {
+      // Sample image is already drawn above if enabled
+
+      if (!enableSampleImage || !blendedImage) {
+        // Draw placeholder grid distorted by perspective
+        ctx.save()
+        // Draw Perspective Quad
+        ctx.globalCompositeOperation = 'source-over'
+        ctx.strokeStyle = '#6366F1'
+        ctx.lineWidth = 2 / scale
+
+        // Draw Quad
+        ctx.beginPath()
+        ctx.moveTo(maskQuadrilateral[0].x, maskQuadrilateral[0].y)
+        for (let i = 0; i < maskQuadrilateral.length; i++) {
+          const p2 = maskQuadrilateral[(i + 1) % 4]
+          const cp = maskControlPoints[i]
+          if (cp) ctx.quadraticCurveTo(cp.x, cp.y, p2.x, p2.y)
+          else ctx.lineTo(p2.x, p2.y)
+        }
+        ctx.closePath()
+        ctx.stroke()
+
+        // Handles (Corners)
+        maskQuadrilateral.forEach((p, i) => {
+          ctx.fillStyle = selectedPoint === i ? '#F59E0B' : '#6366F1'
+          ctx.beginPath()
+          ctx.arc(p.x, p.y, 8 / scale, 0, Math.PI * 2)
+          ctx.fill()
+        })
+
+        ctx.restore()
+      }
+
+      // Draw Controls (Quad + Points) ON TOP
+      // Note: We drew the quad above in the "else" block for the placeholder.
+      // But if we have a sample image, we ALSO need to draw the controls on top.
+      // So let's move the control drawing OUT of the else block, or duplicate it.
+      // Actually, the previous code had a separate block for "Draw Controls ON TOP".
+      // Let's consolidate.
+
+      ctx.save()
+      ctx.globalCompositeOperation = 'source-over'
+      ctx.strokeStyle = '#6366F1'
+      ctx.lineWidth = 2 / scale
+
+      // Draw Quad Outline
+      ctx.beginPath()
+      ctx.moveTo(maskQuadrilateral[0].x, maskQuadrilateral[0].y)
+      for (let i = 0; i < maskQuadrilateral.length; i++) {
+        const p2 = maskQuadrilateral[(i + 1) % 4]
+        const cp = maskControlPoints[i]
+        if (cp) ctx.quadraticCurveTo(cp.x, cp.y, p2.x, p2.y)
+        else ctx.lineTo(p2.x, p2.y)
+      }
+      ctx.closePath()
+      ctx.stroke()
+
+      // Draw Corner Handles
+      maskQuadrilateral.forEach((p, i) => {
+        ctx.fillStyle = selectedPoint === i ? '#F59E0B' : '#6366F1'
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, 8 / scale, 0, Math.PI * 2)
+        ctx.fill()
+      })
+
+      // Draw Midpoint/Control Handles (Always Visible)
+      for (let i = 0; i < maskQuadrilateral.length; i++) {
+        const p1 = maskQuadrilateral[i]
+        const p2 = maskQuadrilateral[(i + 1) % maskQuadrilateral.length]
+        const cp = maskControlPoints[i]
+
+        let handlePos
+        if (cp) {
+          handlePos = cp
+        } else {
+          handlePos = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }
+        }
+
+        // Draw Handle
+        ctx.beginPath()
+        ctx.arc(handlePos.x, handlePos.y, 6 / scale, 0, Math.PI * 2)
+        ctx.fillStyle = cp ? '#F59E0B' : 'white' // Orange if active, White if neutral
+        ctx.fill()
+        ctx.strokeStyle = '#6366F1'
+        ctx.lineWidth = 2 / scale
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
+
+    ctx.restore()
+
+    // Draw Brush Cursor or Shape Preview
+    if (mode === 'clipping' && lastDrawPos) {
+      ctx.save()
+      ctx.translate(offset.x, offset.y)
+      ctx.scale(scale, scale)
+
+      ctx.strokeStyle = drawMode === 'erase' ? '#EF4444' : 'white'
+      ctx.lineWidth = 1 / scale
+      ctx.shadowColor = 'black'
+      ctx.shadowBlur = 2
+
+      if (isDrawing && shapeStartPos && (drawingTool === 'rect' || drawingTool === 'circle')) {
+        // Draw Shape Preview
+        const start = shapeStartPos
+        const current = { x: lastDrawPos.x, y: lastDrawPos.y } // Use lastDrawPos which is already local? No, lastDrawPos is global?
+        // Actually lastDrawPos is updated in mousemove.
+        // Let's use the logic from mousemove if possible, or just re-calculate.
+        // Wait, shapeStartPos is in canvas coords.
+        // We need to draw relative to offset/scale.
+        // Actually we are already translated/scaled.
+        // So we can just draw using shapeStartPos and lastDrawPos (which are in canvas coords).
+
+        const w = lastDrawPos.x - start.x
+        const h = lastDrawPos.y - start.y
+
+        ctx.beginPath()
+        if (drawingTool === 'rect') {
+          ctx.rect(start.x, start.y, w, h)
+        } else {
+          const radius = Math.sqrt(w * w + h * h)
+          ctx.arc(start.x, start.y, radius, 0, Math.PI * 2)
+        }
+        ctx.stroke()
+      } else if (drawingTool === 'brush') {
+        // Brush Cursor
+        ctx.beginPath()
+        ctx.arc(lastDrawPos.x, lastDrawPos.y, brushSize / 2, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
+
+    // Draw Polygon/Curve Preview
+    if (mode === 'clipping' && (drawingTool === 'poly' || drawingTool === 'curve') && polyPoints.length > 0) {
+      ctx.save()
+      ctx.translate(offset.x, offset.y)
+      ctx.scale(scale, scale)
+
+      ctx.strokeStyle = drawMode === 'erase' ? '#EF4444' : '#3B82F6'
+      ctx.lineWidth = 2 / scale
+      ctx.fillStyle = drawMode === 'erase' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(59, 130, 246, 0.2)'
+
+      ctx.beginPath()
+
+      if (drawingTool === 'curve' && polyPoints.length > 1) {
+        // Draw smooth curve
+        const pointsToDraw = [...polyPoints]
+        if (lastDrawPos) pointsToDraw.push(lastDrawPos)
+        drawSmoothPath(ctx, pointsToDraw)
+      } else {
+        // Draw straight lines
+        ctx.moveTo(polyPoints[0].x, polyPoints[0].y)
+        for (let i = 1; i < polyPoints.length; i++) {
+          ctx.lineTo(polyPoints[i].x, polyPoints[i].y)
+        }
+        if (lastDrawPos) {
+          ctx.lineTo(lastDrawPos.x, lastDrawPos.y)
+        }
+      }
+      ctx.stroke()
+
+      // Draw points
+      ctx.fillStyle = '#fff'
+      ctx.strokeStyle = drawMode === 'erase' ? '#EF4444' : '#3B82F6'
+      polyPoints.forEach(p => {
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, 4 / scale, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.stroke()
+      })
+
+      ctx.restore()
+    }
+  }
+
+  // Zoom handlers
+
+
+  const updateZoomDisplay = () => {
+    sidebar.querySelector('#zoom-level').textContent = `${Math.round(scale * 100)}% `
+  }
+
+  sidebar.querySelector('#zoom-in').onclick = () => {
+    scale = Math.min(scale * 1.2, 5)
+    updateZoomDisplay()
+    draw()
+  }
+
+  sidebar.querySelector('#zoom-out').onclick = () => {
+    scale = Math.max(scale / 1.2, 0.1)
+    updateZoomDisplay()
+    draw()
+  }
+
+  function getMousePos(e) {
+    const rect = canvas.getBoundingClientRect()
+    return {
+      x: (e.clientX - rect.left - offset.x) / scale,
+      y: (e.clientY - rect.top - offset.y) / scale
+    }
+  }
+
+  // Key handlers
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && !isSpacePressed) {
+      isSpacePressed = true
+      canvas.style.cursor = 'grab'
+    }
+  })
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'Space') {
+      isSpacePressed = false
+      isPanning = false
+      canvas.style.cursor = 'crosshair'
+    }
+    if (e.code === 'Escape' && (drawingTool === 'poly' || drawingTool === 'curve')) {
+      if (polyPoints.length > 2) {
+        drawPoly(polyPoints, drawingTool === 'curve')
+      }
+      polyPoints = []
+      draw()
+    }
+
+    // Undo/Redo Shortcuts
+    if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
+      e.preventDefault()
+      undo()
+    }
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.shiftKey && e.key === 'Z'))) {
+      e.preventDefault()
+      redo()
+    }
+  })
+
+  // Mouse Handlers
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.button === 1 || isSpacePressed) {
+      isPanning = true
+      startPan = { x: e.clientX - offset.x, y: e.clientY - offset.y }
+      canvas.style.cursor = 'grabbing'
+      return
+    }
+
+    const { x, y } = getMousePos(e)
+
+    if (mode === 'clipping') {
+      isDrawing = true
+      lastDrawPos = { x, y }
+
+      if (drawingTool === 'rect' || drawingTool === 'circle') {
+        shapeStartPos = { x, y }
+      } else if (drawingTool === 'poly' || drawingTool === 'curve') {
+        // Check if clicking start point to close
+        if (polyPoints.length > 2) {
+          const start = polyPoints[0]
+          const dist = Math.sqrt(Math.pow(x - start.x, 2) + Math.pow(y - start.y, 2))
+          if (dist < 10 / scale) {
+            drawPoly(polyPoints, drawingTool === 'curve')
+            polyPoints = []
+            draw()
+            return
+          }
+        }
+        polyPoints.push({ x, y })
+        draw()
+      } else if (drawingTool === 'magic') {
+        handleMagicWand(x, y)
+      } else {
+        drawOnMask(x, y)
+      }
+    } else if (mode === 'transform') {
+      // Perspective Logic
+      selectedPoint = null
+      draggedControlPoint = null
+
+      // Check controls... (Simplified for brevity, using existing logic)
+      maskControlPoints.forEach((cp, index) => {
+        if (cp && Math.sqrt((x - cp.x) ** 2 + (y - cp.y) ** 2) < 10 / scale) {
+          draggedControlPoint = index
+          canvas.style.cursor = 'grabbing'
+        }
+      })
+
+      if (draggedControlPoint === null) {
+        // Check for midpoint handles
+        for (let i = 0; i < maskQuadrilateral.length; i++) {
+          const p1 = maskQuadrilateral[i]
+          const p2 = maskQuadrilateral[(i + 1) % maskQuadrilateral.length]
+          const cp = maskControlPoints[i]
+
+          let handlePos
+          if (cp) {
+            handlePos = cp
+          } else {
+            handlePos = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }
+          }
+
+          if (Math.sqrt((x - handlePos.x) ** 2 + (y - handlePos.y) ** 2) < 10 / scale) {
+            draggedControlPoint = i
+            // If it was null (neutral), initialize it
+            if (maskControlPoints[draggedControlPoint] === null) {
+              maskControlPoints[draggedControlPoint] = handlePos
+            }
+            canvas.style.cursor = 'grabbing'
+            break
+          }
+        }
+      }
+
+      if (draggedControlPoint === null) {
+        // Check corners
+        maskQuadrilateral.forEach((p, index) => {
+          if (Math.sqrt((x - p.x) ** 2 + (y - p.y) ** 2) < 15 / scale) {
+            selectedPoint = index
+            canvas.style.cursor = 'grabbing'
+          }
+        })
+      }
+    }
+  })
+
+  canvas.addEventListener('mousemove', (e) => {
+    if (isPanning) {
+      offset.x = e.clientX - startPan.x
+      offset.y = e.clientY - startPan.y
+      draw()
+      return
+    }
+
+    const { x, y } = getMousePos(e)
+
+    if (mode === 'clipping') {
+      lastDrawPos = { x, y } // Update current mouse pos for cursor drawing
+      if (isDrawing) {
+        if (drawingTool === 'brush') {
+          drawOnMask(x, y)
+        } else if (drawingTool === 'poly' || drawingTool === 'curve') {
+          // Just redraw to show preview line
+          draw()
+        } else {
+          // For shapes, we just redraw to show the preview (handled in draw())
+          draw()
+        }
+      } else {
+        draw() // Redraw to show cursor
+      }
+    } else if (mode === 'transform') {
+      if (selectedPoint !== null) {
+        maskQuadrilateral[selectedPoint] = { x, y }
+        draw()
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+      } else if (draggedControlPoint !== null) {
+        maskControlPoints[draggedControlPoint] = { x, y }
+        draw()
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+      }
+    }
+  })
+
+  canvas.addEventListener('mouseup', (e) => {
+    const { x, y } = getMousePos(e)
+
+    if (mode === 'clipping' && isDrawing) {
+      if (drawingTool === 'rect' || drawingTool === 'circle') {
+        // Finalize shape
+        drawShape(shapeStartPos, { x, y })
+      } else if (drawingTool === 'brush') {
+        // For brush/eraser, drawing is continuous, so save state on mouseup
+        saveState('clipping')
+      }
+      // Trigger preview update for clipping mode
+      needsPerspectiveUpdate = true
+      requestAnimationFrame(updateTransform)
+    } else if (mode === 'transform' && (selectedPoint !== null || draggedControlPoint !== null)) {
+      // Save state after a transform operation is complete
+      saveState('transform')
+    }
+
+    isPanning = false
+    isDrawing = false
+    shapeStartPos = null
+    selectedPoint = null
+    draggedControlPoint = null
+    canvas.style.cursor = 'crosshair'
+  })
+
+  canvas.addEventListener('mouseleave', () => {
+    isPanning = false
+    if (isDrawing) {
+      isDrawing = false
+      if (drawingTool === 'brush') {
+        saveState('clipping')
+      }
+    }
+    if (selectedPoint !== null || hoveredEdge !== null || draggedControlPoint !== null) {
+      selectedPoint = null
+      draggedControlPoint = null
+      canvas.style.cursor = 'crosshair' // Changed from 'default' to 'crosshair' to match other resets
+      if (mouseMoveTimeout) {
+        clearTimeout(mouseMoveTimeout)
+        mouseMoveTimeout = null
+      }
+      needsPerspectiveUpdate = true
+      requestAnimationFrame(updateTransform)
+      // No generateConfig() here, as mouseleave might not mean final state
+    }
+  })
+
+  function drawOnMask(x, y) {
+    maskCtx.lineWidth = brushSize
+    maskCtx.lineCap = 'round'
+    maskCtx.lineJoin = 'round'
+
+    if (drawMode === 'erase') {
+      maskCtx.globalCompositeOperation = 'destination-out'
+    } else {
+      maskCtx.globalCompositeOperation = 'source-over'
+      maskCtx.fillStyle = 'black'
+      maskCtx.strokeStyle = 'black'
+    }
+
+    maskCtx.beginPath()
+    if (lastDrawPos) {
+      maskCtx.moveTo(lastDrawPos.x, lastDrawPos.y)
+      maskCtx.lineTo(x, y)
+      maskCtx.stroke()
+    }
+    // Also draw a dot if no movement or start
+    maskCtx.beginPath()
+    maskCtx.arc(x, y, brushSize / 2, 0, Math.PI * 2)
+    maskCtx.fill()
+
+    draw()
+  }
+
+  function drawShape(start, end) {
+    const w = end.x - start.x
+    const h = end.y - start.y
+
+    if (drawMode === 'erase') {
+      maskCtx.globalCompositeOperation = 'destination-out'
+    } else {
+      maskCtx.globalCompositeOperation = 'source-over'
+      maskCtx.fillStyle = 'black'
+    }
+
+    maskCtx.beginPath()
+    if (drawingTool === 'rect') {
+      maskCtx.rect(start.x, start.y, w, h)
+    } else if (drawingTool === 'circle') {
+      const radius = Math.sqrt(w * w + h * h)
+      maskCtx.arc(start.x, start.y, radius, 0, Math.PI * 2)
+    }
+    maskCtx.fill()
+    draw()
+    saveState('clipping')
+  }
+
+  function drawPoly(points, isCurved = false) {
+    if (drawMode === 'erase') {
+      maskCtx.globalCompositeOperation = 'destination-out'
+    } else {
+      maskCtx.globalCompositeOperation = 'source-over'
+      maskCtx.fillStyle = 'black'
+    }
+
+    maskCtx.beginPath()
+
+    if (isCurved) {
+      drawSmoothPath(maskCtx, points, true)
+    } else {
+      maskCtx.moveTo(points[0].x, points[0].y)
+      for (let i = 1; i < points.length; i++) {
+        maskCtx.lineTo(points[i].x, points[i].y)
+      }
+    }
+
+    maskCtx.closePath()
+    maskCtx.fill()
+
+    saveState('clipping')
+
+    // Trigger preview update
+    needsPerspectiveUpdate = true
+    requestAnimationFrame(updateTransform)
+  }
+
+  async function handleMagicWand(x, y) {
+    // Check if we need to show the blocking loader
+    const isCached = segmentationService.isCached(img)
+
+    // Show loading state
+    canvas.style.cursor = 'wait'
+    const originalText = magicBtn.innerHTML
+
+    if (!isCached) {
+      loadingOverlay.classList.remove('hidden')
+    } else {
+      magicBtn.innerHTML = `<div class="animate-spin rounded-full h-5 w-5 border-b-2 border-primary-600"></div>`
+    }
+
+    try {
+      // Get the mask from the segmentation service
+      // x, y are in canvas coordinates (scaled/offset removed)
+      // If offset/scale are set to fit the image, then x,y are relative to the image top-left.
+      // So they are correct image coordinates.
+
+      const maskCanvasResult = await segmentationService.segment(img, [x, y], threshold)
+
+      // Draw to main mask canvas
+      // The service now returns a full-size canvas with the mask
+      if (drawMode === 'erase') {
+        maskCtx.globalCompositeOperation = 'destination-out'
+      } else {
+        maskCtx.globalCompositeOperation = 'source-over'
+      }
+      maskCtx.drawImage(maskCanvasResult, 0, 0, maskCanvas.width, maskCanvas.height)
+
+      saveState('clipping')
+      draw()
+
+    } catch (error) {
+      console.error('Magic Wand error:', error)
+      alert('Failed to generate mask. Please try again.')
+    } finally {
+      canvas.style.cursor = 'crosshair'
+      magicBtn.innerHTML = originalText
+      loadingOverlay.classList.add('hidden')
+    }
+  }
+
+  // Helper for smooth curves (Cardinal Spline)
+  function drawSmoothPath(ctx, points, closed = false) {
+    if (points.length < 2) return
+
+    ctx.moveTo(points[0].x, points[0].y)
+
+    // If closed, we need to wrap around points to calculate control points correctly
+    // But for simplicity, we'll just draw open curve or simple closed curve
+
+    const tension = 0.5
+    const pts = closed ? [...points, points[0], points[1]] : points
+
+    // If not closed, duplicate start/end for control points
+    if (!closed) {
+      // Not fully implemented for open preview, standard lineTo is safer for preview?
+      // Actually, let's use a simple midpoint quadratic approximation for robustness
+      // It's easier and looks "smooth enough"
+
+      // Midpoint approach:
+      // Start P0
+      // Quad to Mid(P0, P1) using P0? No.
+      // Move to P0.
+      // Line to Mid(P0, P1).
+      // For i=1 to n-2: Quad to Mid(Pi, Pi+1) using Pi.
+      // Line to Pn.
+
+      // Let's try the Catmull-Rom spline logic on canvas:
+      // Actually, for preview (open), we just want it to look curved.
+      // For closed (fill), we want it to close smoothly.
+    }
+
+    // Robust implementation of Cardinal Spline
+    // Based on standard canvas implementations
+    const p = points
+    let len = p.length
+
+    if (len < 2) return
+
+    // If closed, push start points to end to wrap
+    let drawPoints = [...p]
+    if (closed) {
+      drawPoints.push(p[0])
+      drawPoints.push(p[1])
+      drawPoints.unshift(p[len - 1])
+    } else {
+      drawPoints.unshift(p[0])
+      drawPoints.push(p[len - 1])
+    }
+
+    for (let i = 1; i < drawPoints.length - 2; i++) {
+      const p0 = drawPoints[i - 1]
+      const p1 = drawPoints[i]
+      const p2 = drawPoints[i + 1]
+      const p3 = drawPoints[i + 2]
+
+      const cp1x = p1.x + (p2.x - p0.x) / 6 * tension
+      const cp1y = p1.y + (p2.y - p0.y) / 6 * tension
+
+      const cp2x = p2.x - (p3.x - p1.x) / 6 * tension
+      const cp2y = p2.y - (p3.y - p1.y) / 6 * tension
+
+      ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y)
+    }
+  }
+
+  if (selectedPoint !== null) {
+    maskQuadrilateral[selectedPoint].x = Math.max(0, Math.min(canvas.width, x))
+    maskQuadrilateral[selectedPoint].y = Math.max(0, Math.min(canvas.height, y))
+    draw()
+
+    if (mouseMoveTimeout) clearTimeout(mouseMoveTimeout)
+    mouseMoveTimeout = setTimeout(() => {
+      needsPerspectiveUpdate = true
+      requestAnimationFrame(updateTransform)
+      generateConfig()
+    }, 300)
+  } else if (draggedControlPoint !== null) {
+    maskControlPoints[draggedControlPoint] = {
+      x: Math.max(0, Math.min(canvas.width, x)),
+      y: Math.max(0, Math.min(canvas.height, y))
+    }
+    draw()
+    if (mouseMoveTimeout) clearTimeout(mouseMoveTimeout)
+    mouseMoveTimeout = setTimeout(() => {
+      needsPerspectiveUpdate = true
+      requestAnimationFrame(updateTransform)
+      generateConfig()
+    }, 50)
+  } else {
+    // Hover detection
+    let newHoveredEdge = null
+
+    for (let i = 0; i < maskQuadrilateral.length; i++) {
+      const p1 = maskQuadrilateral[i]
+      const p2 = maskQuadrilateral[(i + 1) % maskQuadrilateral.length]
+
+      const closest = getClosestPointOnLineSegment({ x, y }, p1, p2)
+      const dist = getDistance({ x, y }, closest)
+
+      // Use a fixed threshold in screen pixels, converted to image space
+      if (dist < 20 / scale) {
+        newHoveredEdge = i
+        break
+      }
+    }
+
+    let newHoveredControlPoint = null
+    maskControlPoints.forEach((cp, index) => {
+      if (cp) {
+        const distance = Math.sqrt((x - cp.x) ** 2 + (y - cp.y) ** 2)
+        if (distance < 15 / scale) {
+          newHoveredControlPoint = index
+        }
+      } else if (newHoveredEdge === index) {
+        // Show ghost control point on edge
+        // Calculate midpoint of edge
+        const p1 = maskQuadrilateral[index]
+        const p2 = maskQuadrilateral[(index + 1) % maskQuadrilateral.length]
+        const mid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }
+        const distance = Math.sqrt((x - mid.x) ** 2 + (y - mid.y) ** 2)
+        if (distance < 15 / scale) {
+          newHoveredControlPoint = index // Allow creating a control point
+        }
+      }
+    })
+
+    if (newHoveredControlPoint !== hoveredControlPoint) {
+      hoveredControlPoint = newHoveredControlPoint
+      canvas.style.cursor = hoveredControlPoint !== null ? 'move' : (hoveredEdge !== null ? 'grab' : 'crosshair')
+      draw()
+    }
+  }
+
+  canvas.addEventListener('mouseup', () => {
+    if (isPanning) {
+      isPanning = false
+      canvas.style.cursor = 'crosshair'
+      return
+    }
+
+    if (selectedPoint !== null || draggedControlPoint !== null) {
+      selectedPoint = null
+      draggedControlPoint = null
+      canvas.style.cursor = 'crosshair'
+      if (mouseMoveTimeout) {
+        clearTimeout(mouseMoveTimeout)
+        mouseMoveTimeout = null
+      }
+      needsPerspectiveUpdate = true
+      requestAnimationFrame(updateTransform)
+      generateConfig()
+    }
+  })
+
+  canvas.addEventListener('mouseleave', () => {
+    isPanning = false
+    if (isDrawing) {
+      isDrawing = false
+      if (drawingTool === 'brush' || drawingTool === 'eraser') {
+        saveState('clipping')
+      }
+    }
+    if (selectedPoint !== null || hoveredEdge !== null || draggedControlPoint !== null) {
+      selectedPoint = null
+      draggedControlPoint = null
+      canvas.style.cursor = 'crosshair'
+      if (mouseMoveTimeout) {
+        clearTimeout(mouseMoveTimeout)
+        mouseMoveTimeout = null
+      }
+      needsPerspectiveUpdate = true
+      requestAnimationFrame(updateTransform)
+      // generateConfig() // Removed as per instruction, mouseleave might not be a final state
+    }
+  })
+
+  // Zoom with wheel
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault()
+    const zoomIntensity = 0.1
+    const direction = e.deltaY > 0 ? -1 : 1
+    const factor = 1 + (zoomIntensity * direction)
+
+    const rect = canvas.getBoundingClientRect()
+    const mouseX = e.clientX - rect.left
+    const mouseY = e.clientY - rect.top
+
+    // Zoom towards mouse pointer
+    const newScale = Math.min(Math.max(scale * factor, 0.1), 5)
+
+    offset.x = mouseX - (mouseX - offset.x) * (newScale / scale)
+    offset.y = mouseY - (mouseY - offset.y) * (newScale / scale)
+
+    scale = newScale
+    updateZoomDisplay()
+    draw()
+  }, { passive: false })
+
+  // Generate JSON configuration
+  function generateConfig() {
+    if (maskQuadrilateral.length !== 4) return
+
+    const normalizedMaskQuadrilateral = maskQuadrilateral.map(point => ({
+      x: point.x / img.naturalWidth,
+      y: point.y / img.naturalHeight
+    }))
+
+    const normalizedControlPoints = maskControlPoints.map(cp =>
+      cp ? { x: cp.x / img.naturalWidth, y: cp.y / img.naturalHeight } : null
+    )
+
+    const fitMode = sidebar.querySelector('input[name="fit_mode"]:checked').value
+    const position = sidebar.querySelector('#position_selector').value
+    const enableSampleImage = sidebar.querySelector('#enable_sample_image').checked
+    const sampleImageFile = sidebar.querySelector('#sample_image').files[0]
+
+    let transformConfig
+
+    const hasBend = maskControlPoints.some(cp => cp !== null)
+    const currentTransformType = hasBend ? 'bend' : 'perspective'
+
+    if (currentTransformType === 'bend') {
+      transformConfig = {
+        type: 'bend',
+        bendConfig: {
+          points: normalizedMaskQuadrilateral,
+          controlPoints: normalizedControlPoints,
+        },
+        fit: fitMode,
+        position: position
+      }
+    } else {
+      const targetPoints = [
+        normalizedMaskQuadrilateral[0].x, normalizedMaskQuadrilateral[0].y,
+        normalizedMaskQuadrilateral[1].x, normalizedMaskQuadrilateral[1].y,
+        normalizedMaskQuadrilateral[2].x, normalizedMaskQuadrilateral[2].y,
+        normalizedMaskQuadrilateral[3].x, normalizedMaskQuadrilateral[3].y
+      ]
+      transformConfig = {
+        type: 'perspective',
+        targetPoints: targetPoints,
+        fit: fitMode,
+        position: position
+      }
+    }
+
+    const config = {
+      mask: {
+        type: 'polygon',
+        points: normalizedMaskQuadrilateral,
+        controlPoints: normalizedControlPoints,
+      },
+      transform: transformConfig,
+      sampleImage: enableSampleImage ? {
+        enabled: true,
+        fileName: sampleImageFile ? sampleImageFile.name : null
+      } : {
+        enabled: false
+      }
+    }
+
+    const configJsonString = JSON.stringify(config, null, 2)
+
+    if (onConfigChange) {
+      onConfigChange(configJsonString)
+    }
+
+    return configJsonString
+  }
+
+  // Button event handlers
+
+
+  // Load sample image function
+  function loadSampleImage(file) {
+    if (!file) return
+
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      sampleImage = img
+      sampleImageUrl = url
+      blendedImage = null
+      needsPerspectiveUpdate = true
+      draw()
+      requestAnimationFrame(updateTransform)
+      generateConfig()
+    }
+    img.src = url
+  }
+
+  // Event listeners for placement options
+  const fitModeRadios = sidebar.querySelectorAll('input[name="fit_mode"]')
+  fitModeRadios.forEach(radio => {
+    radio.addEventListener('change', () => {
+      needsPerspectiveUpdate = true
+      draw()
+      requestAnimationFrame(updateTransform)
+      generateConfig()
+    })
+  })
+
+  const positionSelector = sidebar.querySelector('#position_selector')
+  positionSelector.addEventListener('change', () => {
+    needsPerspectiveUpdate = true
+    draw()
+    requestAnimationFrame(updateTransform)
+    generateConfig()
+  })
+
+  const enableSampleCheckbox = sidebar.querySelector('#enable_sample_image')
+  const sampleUploadInput = sidebar.querySelector('#sample_image')
+
+  enableSampleCheckbox.addEventListener('change', (e) => {
+    sampleUploadDiv.style.display = e.target.checked ? 'block' : 'none'
+    needsPerspectiveUpdate = true
+    draw()
+    requestAnimationFrame(updateTransform)
+    generateConfig()
+  })
+
+  sampleUploadInput.addEventListener('change', (e) => {
+    const file = e.target.files[0]
+    if (file) {
+      loadSampleImage(file)
+    }
+  })
+
+  // Resize Observer
+  const resizeObserver = new ResizeObserver(() => {
+    if (mainArea.clientWidth && mainArea.clientHeight) {
+      canvas.width = mainArea.clientWidth
+      canvas.height = mainArea.clientHeight
+      // Recalculate offset and scale to keep image centered/visible
+      if (imageLoaded) {
+        const fitScale = Math.min(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight) * 0.9
+        scale = fitScale
+        offset.x = (canvas.width - img.naturalWidth * scale) / 2
+        offset.y = (canvas.height - img.naturalHeight * scale) / 2
+      }
+      draw()
+      updateZoomDisplay()
+    }
+  })
+  resizeObserver.observe(mainArea)
+
+  return editorContainer
+}
