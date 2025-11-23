@@ -76,6 +76,27 @@ export const Layout = (content) => {
   navDiv.appendChild(navList)
   sidebar.appendChild(navDiv)
 
+  // Update active state on hash change
+  const updateSidebar = () => {
+    const currentHash = window.location.hash || '#dashboard'
+    const links = navList.querySelectorAll('a')
+
+    links.forEach(link => {
+      const href = link.getAttribute('href')
+      const isActive = currentHash === href || (href !== '#dashboard' && currentHash.startsWith(href))
+
+      if (isActive) {
+        link.classList.remove('sidebar-link-inactive')
+        link.classList.add('sidebar-link-active')
+      } else {
+        link.classList.remove('sidebar-link-active')
+        link.classList.add('sidebar-link-inactive')
+      }
+    })
+  }
+
+  window.addEventListener('hashchange', updateSidebar)
+
   // User Profile / Logout
   const userDiv = document.createElement('div')
   userDiv.className = 'flex-shrink-0 flex border-t border-slate-200 p-4'

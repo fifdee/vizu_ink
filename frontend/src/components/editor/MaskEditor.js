@@ -197,7 +197,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   // Reset Transform
   const resetTransformBtn = document.createElement('button')
   resetTransformBtn.className = 'btn-secondary w-full justify-center mt-4'
-  resetTransformBtn.textContent = 'Reset Perspective'
+  resetTransformBtn.textContent = 'Fit to Mask'
   transformControls.appendChild(resetTransformBtn)
 
   contentContainer.appendChild(transformControls)
@@ -268,6 +268,16 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       saveBtn.textContent = 'Save Configuration'
       saveBtn.onclick = async () => {
         const configStr = generateConfig()
+        if (!configStr) {
+          alert('Please define a clipping mask and transformation mask before saving.')
+          return
+        }
+
+        if (isMaskEmpty()) {
+          alert('The clipping mask is empty. Please draw a mask before saving.')
+          return
+        }
+
         const blob = await new Promise(resolve => maskCanvas.toBlob(resolve, 'image/png'))
         onSave(configStr, blob)
       }
@@ -474,12 +484,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     let minX = w, minY = h, maxX = 0, maxY = 0
     let found = false
 
-    for (let y = 0; y < h; y += 5) { // Sample every 5 pixels for performance
-      for (let x = 0; x < w; x += 5) {
-        // Mask is drawn as black pixels (alpha 255) on transparent background (alpha 0)
-        // Or is it? Let's check initMask.
-        // initMask draws black rect. clearRect makes it transparent.
-        // So we look for alpha > 0.
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
         const alpha = imgData[(y * w + x) * 4 + 3]
         if (alpha > 0) { // Non-transparent
           if (x < minX) minX = x
@@ -491,20 +497,110 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       }
     }
 
-    if (found) {
-      // Add some padding? No, fit tight.
-      // Ensure we don't collapse if single pixel
-      if (maxX <= minX) maxX = minX + 10
-      if (maxY <= minY) maxY = minY + 10
+    if (!found) return
 
+    // Ensure we don't collapse if single pixel
+    if (maxX <= minX) maxX = minX + 10
+    if (maxY <= minY) maxY = minY + 10
+
+    const maskBB = { minX, maxX, minY, maxY }
+
+    // If empty or reset requested (we can pass a flag, but for now assume if empty)
+    if (maskQuadrilateral.length === 0) {
       maskQuadrilateral = [
         { x: minX, y: minY },
         { x: maxX, y: minY },
         { x: maxX, y: maxY },
         { x: minX, y: maxY }
       ]
-      // Reset control points
       maskControlPoints = [null, null, null, null]
+    } else {
+      // Smart Expand: Ensure current shape covers maskBB
+      const shapeBB = getShapeBoundingBox()
+
+      const diffLeft = maskBB.minX - shapeBB.minX
+      const diffRight = maskBB.maxX - shapeBB.maxX
+      const diffTop = maskBB.minY - shapeBB.minY
+      const diffBottom = maskBB.maxY - shapeBB.maxY
+
+      // Apply expansion if needed (only expand, never shrink)
+      if (diffLeft < 0) {
+        // Move left side (p0, p3) and cp3 (left edge) left
+        maskQuadrilateral[0].x += diffLeft
+        maskQuadrilateral[3].x += diffLeft
+        if (maskControlPoints[3]) maskControlPoints[3].x += diffLeft
+        // Also adjust adjacent CPs slightly? Let's keep it simple first.
+      }
+      if (diffRight > 0) {
+        // Move right side (p1, p2) and cp1 (right edge) right
+        maskQuadrilateral[1].x += diffRight
+        maskQuadrilateral[2].x += diffRight
+        if (maskControlPoints[1]) maskControlPoints[1].x += diffRight
+      }
+      if (diffTop < 0) {
+        // Move top side (p0, p1) and cp0 (top edge) up
+        maskQuadrilateral[0].y += diffTop
+        maskQuadrilateral[1].y += diffTop
+        if (maskControlPoints[0]) maskControlPoints[0].y += diffTop
+      }
+      if (diffBottom > 0) {
+        // Move bottom side (p2, p3) and cp2 (bottom edge) down
+        maskQuadrilateral[2].y += diffBottom
+        maskQuadrilateral[3].y += diffBottom
+        if (maskControlPoints[2]) maskControlPoints[2].y += diffBottom
+      }
+    }
+  }
+
+  function getShapeBoundingBox() {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+
+    for (let i = 0; i < 4; i++) {
+      const p1 = maskQuadrilateral[i]
+      const p2 = maskQuadrilateral[(i + 1) % 4]
+      const cp = maskControlPoints[i]
+
+      if (cp) {
+        // Bezier extrema
+        const extrema = getBezierExtrema(p1, p2, cp)
+        minX = Math.min(minX, extrema.minX)
+        maxX = Math.max(maxX, extrema.maxX)
+        minY = Math.min(minY, extrema.minY)
+        maxY = Math.max(maxY, extrema.maxY)
+      } else {
+        // Line segment
+        minX = Math.min(minX, p1.x, p2.x)
+        maxX = Math.max(maxX, p1.x, p2.x)
+        minY = Math.min(minY, p1.y, p2.y)
+        maxY = Math.max(maxY, p1.y, p2.y)
+      }
+    }
+    return { minX, maxX, minY, maxY }
+  }
+
+  function getBezierExtrema(p0, p2, p1) { // Note: p1 is control point in my helper logic usually, but here passed as arg
+    // Quadratic Bezier: B(t) = (1-t)^2 P0 + 2(1-t)t P1 + t^2 P2
+    // Derivative roots for extrema
+    const tX = (p0.x - p1.x) / (p0.x - 2 * p1.x + p2.x)
+    const tY = (p0.y - p1.y) / (p0.y - 2 * p1.y + p2.y)
+
+    const xValues = [p0.x, p2.x]
+    const yValues = [p0.y, p2.y]
+
+    if (tX > 0 && tX < 1) {
+      const x = (1 - tX) ** 2 * p0.x + 2 * (1 - tX) * tX * p1.x + tX ** 2 * p2.x
+      xValues.push(x)
+    }
+    if (tY > 0 && tY < 1) {
+      const y = (1 - tY) ** 2 * p0.y + 2 * (1 - tY) * tY * p1.y + tY ** 2 * p2.y
+      yValues.push(y)
+    }
+
+    return {
+      minX: Math.min(...xValues),
+      maxX: Math.max(...xValues),
+      minY: Math.min(...yValues),
+      maxY: Math.max(...yValues)
     }
   }
 
@@ -621,14 +717,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     // Clear mask
     maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height)
 
-    // Default centered rectangle
-    const cx = maskCanvas.width / 2
-    const cy = maskCanvas.height / 2
-    const w = maskCanvas.width * 0.5
-    const h = maskCanvas.height * 0.5
-
-    maskCtx.fillStyle = 'black' // Mask color (alpha matters)
-    maskCtx.fillRect(cx - w / 2, cy - h / 2, w, h)
+    // Default: Empty mask
+    // maskCtx.fillStyle = 'black' 
+    // maskCtx.fillRect(cx - w / 2, cy - h / 2, w, h)
 
     // Initial history state
     if (clippingHistory.length === 0) {
@@ -639,17 +730,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   }
 
   function initTransformPoints() {
-    const cx = img.naturalWidth / 2
-    const cy = img.naturalHeight / 2
-    const w = img.naturalWidth * 0.5
-    const h = img.naturalHeight * 0.5
-
-    maskQuadrilateral = [
-      { x: cx - w / 2, y: cy - h / 2 },
-      { x: cx + w / 2, y: cy - h / 2 },
-      { x: cx + w / 2, y: cy + h / 2 },
-      { x: cx - w / 2, y: cy + h / 2 }
-    ]
+    // Default: Empty transform
+    maskQuadrilateral = []
     maskControlPoints = [null, null, null, null]
 
     // Initial history state
@@ -938,16 +1020,18 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         ctx.lineWidth = 2 / scale
 
         // Draw Quad
-        ctx.beginPath()
-        ctx.moveTo(maskQuadrilateral[0].x, maskQuadrilateral[0].y)
-        for (let i = 0; i < maskQuadrilateral.length; i++) {
-          const p2 = maskQuadrilateral[(i + 1) % 4]
-          const cp = maskControlPoints[i]
-          if (cp) ctx.quadraticCurveTo(cp.x, cp.y, p2.x, p2.y)
-          else ctx.lineTo(p2.x, p2.y)
+        if (maskQuadrilateral.length > 0) {
+          ctx.beginPath()
+          ctx.moveTo(maskQuadrilateral[0].x, maskQuadrilateral[0].y)
+          for (let i = 0; i < maskQuadrilateral.length; i++) {
+            const p2 = maskQuadrilateral[(i + 1) % 4]
+            const cp = maskControlPoints[i]
+            if (cp) ctx.quadraticCurveTo(cp.x, cp.y, p2.x, p2.y)
+            else ctx.lineTo(p2.x, p2.y)
+          }
+          ctx.closePath()
+          ctx.stroke()
         }
-        ctx.closePath()
-        ctx.stroke()
 
         // Handles (Corners)
         maskQuadrilateral.forEach((p, i) => {
@@ -973,16 +1057,18 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       ctx.lineWidth = 2 / scale
 
       // Draw Quad Outline
-      ctx.beginPath()
-      ctx.moveTo(maskQuadrilateral[0].x, maskQuadrilateral[0].y)
-      for (let i = 0; i < maskQuadrilateral.length; i++) {
-        const p2 = maskQuadrilateral[(i + 1) % 4]
-        const cp = maskControlPoints[i]
-        if (cp) ctx.quadraticCurveTo(cp.x, cp.y, p2.x, p2.y)
-        else ctx.lineTo(p2.x, p2.y)
+      if (maskQuadrilateral.length > 0) {
+        ctx.beginPath()
+        ctx.moveTo(maskQuadrilateral[0].x, maskQuadrilateral[0].y)
+        for (let i = 0; i < maskQuadrilateral.length; i++) {
+          const p2 = maskQuadrilateral[(i + 1) % 4]
+          const cp = maskControlPoints[i]
+          if (cp) ctx.quadraticCurveTo(cp.x, cp.y, p2.x, p2.y)
+          else ctx.lineTo(p2.x, p2.y)
+        }
+        ctx.closePath()
+        ctx.stroke()
       }
-      ctx.closePath()
-      ctx.stroke()
 
       // Draw Corner Handles
       maskQuadrilateral.forEach((p, i) => {
@@ -1731,6 +1817,17 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     }
 
     return configJsonString
+  }
+
+  function isMaskEmpty() {
+    const pixelData = maskCtx.getImageData(0, 0, maskCanvas.width, maskCanvas.height).data
+    // Check alpha channel (every 4th byte)
+    for (let i = 3; i < pixelData.length; i += 4) {
+      if (pixelData[i] > 0) {
+        return false // Found a non-transparent pixel
+      }
+    }
+    return true
   }
 
   // Button event handlers

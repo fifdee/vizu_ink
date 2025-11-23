@@ -6,7 +6,7 @@ import api from '../../services/api.js'
 
 export const MockupListAdmin = () => {
   const container = document.createElement('div')
-  container.className = 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8'
+  container.className = 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 h-full overflow-y-auto'
 
   // Header
   const header = document.createElement('div')
