@@ -48,13 +48,14 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   toast.textContent = 'Transformation area cannot be smaller than the clipping mask.'
   editorContainer.appendChild(toast)
 
-  let toastTimeout
-  function showConstraintWarning() {
-    toast.classList.remove('opacity-0')
-    if (toastTimeout) clearTimeout(toastTimeout)
-    toastTimeout = setTimeout(() => {
+  let isCollisionActive = false
+
+  function showConstraintWarning(show) {
+    if (show) {
+      toast.classList.remove('opacity-0')
+    } else {
       toast.classList.add('opacity-0')
-    }, 3000)
+    }
   }
 
   // Content Container
@@ -1124,6 +1125,19 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         ctx.stroke()
       }
       ctx.restore()
+
+      // Draw Collision Indicator (Red dots for boundary points)
+      if (isCollisionActive && boundaryPoints.length > 0) {
+        ctx.save()
+        // Already transformed by outer block
+        ctx.fillStyle = '#EF4444' // Red
+        boundaryPoints.forEach(p => {
+          ctx.beginPath()
+          ctx.arc(p.x, p.y, 2 / scale, 0, Math.PI * 2)
+          ctx.fill()
+        })
+        ctx.restore()
+      }
     }
 
     ctx.restore()
@@ -1386,33 +1400,37 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         draw() // Redraw to show cursor
       }
     } else if (mode === 'transform') {
-      // Apply constraints
+      // Apply constraints (Soft constraint with warning)
       if (selectedPoint !== null) {
-        // Propose new state
-        const newQuad = [...maskQuadrilateral]
-        newQuad[selectedPoint] = { x, y }
+        maskQuadrilateral[selectedPoint] = { x, y }
 
-        if (checkMaskCoverage(newQuad, maskControlPoints)) {
-          maskQuadrilateral[selectedPoint] = { x, y }
-          draw()
-          needsPerspectiveUpdate = true
-          requestAnimationFrame(updateTransform)
+        const isCovered = checkMaskCoverage(maskQuadrilateral, maskControlPoints)
+        if (!isCovered) {
+          isCollisionActive = true
+          showConstraintWarning(true)
         } else {
-          showConstraintWarning()
+          isCollisionActive = false
+          showConstraintWarning(false)
         }
+
+        draw()
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
       } else if (draggedControlPoint !== null) {
-        // Propose new state
-        const newCPs = [...maskControlPoints]
-        newCPs[draggedControlPoint] = { x, y }
+        maskControlPoints[draggedControlPoint] = { x, y }
 
-        if (checkMaskCoverage(maskQuadrilateral, newCPs)) {
-          maskControlPoints[draggedControlPoint] = { x, y }
-          draw()
-          needsPerspectiveUpdate = true
-          requestAnimationFrame(updateTransform)
+        const isCovered = checkMaskCoverage(maskQuadrilateral, maskControlPoints)
+        if (!isCovered) {
+          isCollisionActive = true
+          showConstraintWarning(true)
         } else {
-          showConstraintWarning()
+          isCollisionActive = false
+          showConstraintWarning(false)
         }
+
+        draw()
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
       }
     }
   })
@@ -1442,6 +1460,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     selectedPoint = null
     draggedControlPoint = null
     canvas.style.cursor = 'crosshair'
+
+    // Keep warning if collision is active
+    // showConstraintWarning(false)
   })
 
   canvas.addEventListener('mouseleave', () => {
