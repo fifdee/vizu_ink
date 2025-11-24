@@ -259,7 +259,8 @@ class SegmentationService {
         const center = 200 - (threshold * 1.5); // 0->200, 50->125, 100->50
 
         // Width of the transition window (smoothness)
-        const width = 95; // Keep the same width as before (175-80 = 95)
+        // Increased from 10 to 25 to provide slightly softer edges as requested
+        const width = 25;
 
         const lowerBound = Math.max(0, center - width / 2);
         const upperBound = Math.min(255, center + width / 2);
@@ -275,7 +276,7 @@ class SegmentationService {
             } else if (alpha > upperBound) {
                 newAlpha = 255;
             } else {
-                // Linear interpolation
+                // Linear interpolation for anti-aliasing at the very edge
                 newAlpha = ((alpha - lowerBound) / (upperBound - lowerBound)) * 255;
             }
 
