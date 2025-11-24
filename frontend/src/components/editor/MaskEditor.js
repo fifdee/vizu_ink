@@ -172,43 +172,63 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   transformControls.id = 'transform-controls'
   transformControls.className = 'space-y-6 hidden'
 
-  // Placement
-  const placementOptions = document.createElement('div')
-  placementOptions.className = 'space-y-4'
-
-  placementOptions.innerHTML = `
-    <h4 class="text-sm font-semibold text-gray-900">Placement</h4>
-    <div>
-      <label class="block text-xs font-medium text-gray-700 mb-2">Mode</label>
-      <div class="flex space-x-3">
-        <label class="flex items-center cursor-pointer">
-          <input type="radio" name="fit_mode" value="cover" checked class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300" />
-          <span class="ml-2 text-sm text-gray-700">Cover</span>
-        </label>
-        <label class="flex items-center cursor-pointer">
-          <input type="radio" name="fit_mode" value="fit" class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300" />
-          <span class="ml-2 text-sm text-gray-700">Fit</span>
-        </label>
-      </div>
-    </div>
-    <div>
-      <label class="block text-xs font-medium text-gray-700 mb-2">Position</label>
-      <select id="position_selector" class="input-field text-sm w-full">
-        <option value="center">Center</option>
-        <option value="top">Top</option>
-        <option value="bottom">Bottom</option>
-        <option value="left">Left</option>
-        <option value="right">Right</option>
-        <option value="top-left">Top Left</option>
-        <option value="top-right">Top Right</option>
-        <option value="bottom-left">Bottom Left</option>
-        <option value="bottom-right">Bottom Right</option>
-      </select>
+  // Placement Mode (Cover/Fit)
+  const placementModeSection = document.createElement('div')
+  placementModeSection.innerHTML = `
+    <h4 class="text-sm font-semibold text-gray-900 mb-2">Placement Mode</h4>
+    <div class="flex space-x-3">
+      <label class="flex items-center cursor-pointer">
+        <input type="radio" name="fit_mode" value="cover" checked class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300" />
+        <span class="ml-2 text-sm text-gray-700">Cover</span>
+      </label>
+      <label class="flex items-center cursor-pointer">
+        <input type="radio" name="fit_mode" value="fit" class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300" />
+        <span class="ml-2 text-sm text-gray-700">Fit</span>
+      </label>
     </div>
   `
-  transformControls.appendChild(placementOptions)
+  transformControls.appendChild(placementModeSection)
 
-  transformControls.appendChild(placementOptions)
+  // Position
+  const positionSection = document.createElement('div')
+  positionSection.innerHTML = `
+    <h4 class="text-sm font-semibold text-gray-900 mb-2">Position</h4>
+    <select id="position_selector" class="input-field text-sm w-full">
+      <option value="center">Center</option>
+      <option value="top">Top</option>
+      <option value="bottom">Bottom</option>
+      <option value="left">Left</option>
+      <option value="right">Right</option>
+      <option value="top-left">Top Left</option>
+      <option value="top-right">Top Right</option>
+      <option value="bottom-left">Bottom Left</option>
+      <option value="bottom-right">Bottom Right</option>
+    </select>
+  `
+  transformControls.appendChild(positionSection)
+
+  // Print Area (New)
+  const printAreaSection = document.createElement('div')
+  printAreaSection.className = 'pt-4 border-t border-gray-200'
+  printAreaSection.innerHTML = `
+    <div class="flex items-center justify-between mb-2">
+      <h4 class="text-sm font-semibold text-gray-900">Print Area</h4>
+      <button id="toggle-print-area" class="text-xs text-primary-600 hover:text-primary-700 font-medium">
+        Define Custom Area
+      </button>
+    </div>
+    <p class="text-xs text-gray-500 mb-2">Define a specific area for "Fit" placement.</p>
+    <div id="print-area-controls" class="hidden space-y-2">
+       <button id="reset-print-area" class="w-full py-1.5 text-xs text-gray-600 bg-gray-100 hover:bg-gray-200 rounded border border-gray-200">
+         Reset to Full Area
+       </button>
+    </div>
+  `
+  transformControls.appendChild(printAreaSection)
+
+  const togglePrintAreaBtn = printAreaSection.querySelector('#toggle-print-area')
+  const printAreaControls = printAreaSection.querySelector('#print-area-controls')
+  const resetPrintAreaBtn = printAreaSection.querySelector('#reset-print-area')
 
   // Reset Transform
   const resetTransformBtn = document.createElement('button')
@@ -228,9 +248,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     </label>
     <div id="sample-upload-div" style="display: none;">
       <input type="file" id="sample_image" accept="image/*"
-             class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4
-                    file:rounded-full file:border-0 file:text-sm file:font-semibold
-                    file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100" />
+        class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4
+                      file:rounded-full file:border-0 file:text-sm file:font-semibold
+                      file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100" />
     </div>
   `
   contentContainer.appendChild(sampleSection)
@@ -251,7 +271,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     <button type="button" id="zoom-in" class="p-1.5 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded" title="Zoom In">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
     </button>
-`
+  `
   footer.appendChild(zoomControls)
 
   // Undo/Redo Controls
@@ -341,14 +361,50 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
   // Transform State
   let maskQuadrilateral = []
-  let maskControlPoints = [null, null, null, null]
+  let maskControlPoints = []
   let selectedPoint = null
   let hoveredEdge = null
+  let boundaryPoints = []
+  let cachedMaskBB = null
+
+  // Print Area State (UV coordinates: x, y, w, h in 0-1 range)
+  let printArea = null
+  let isEditingPrintArea = false
+  let selectedPrintAreaHandle = null // 'tl', 'tr', 'bl', 'br' or 'center'
+
+  // Helper to get point at UV coordinate within the quad
+  function getPointAtUV(u, v) {
+    if (maskQuadrilateral.length < 4) return { x: 0, y: 0 }
+
+    const p0 = maskQuadrilateral[0]
+    const p1 = maskQuadrilateral[1]
+    const p2 = maskQuadrilateral[2]
+    const p3 = maskQuadrilateral[3]
+
+    // Simple bilinear interpolation for now (ignoring curves for print area definition to keep it simple)
+    // If we want to follow curves, we need Coons patch logic here too.
+    // Let's stick to bilinear for the UI handles, it's usually "good enough" for defining the area visually.
+    // Actually, if the mesh is curved, the print area should probably follow it.
+    // Let's use the same Coons patch logic as in transformEngine if possible, or a simplified version.
+
+    // Linear interpolation
+    const topX = p0.x * (1 - u) + p1.x * u
+    const topY = p0.y * (1 - u) + p1.y * u
+
+    const bottomX = p3.x * (1 - u) + p2.x * u
+    const bottomY = p3.y * (1 - u) + p2.y * u
+
+    const x = topX * (1 - v) + bottomX * v
+    const y = topY * (1 - v) + bottomY * v
+
+    return { x, y }
+  }
+
+  let sampleImage = null
   let hoveredControlPoint = null
   let draggedControlPoint = null
 
   let imageLoaded = false
-  let sampleImage = null
   let sampleImageUrl = null
   let blendedImage = null
   let needsPerspectiveUpdate = false
@@ -672,8 +728,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
   function setOp(op) {
     drawMode = op
-    drawOpBtn.className = `flex-1 flex items-center justify-center py-2 px-3 rounded-lg border transition-all ${op === 'draw' ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'}`
-    eraseOpBtn.className = `flex-1 flex items-center justify-center py-2 px-3 rounded-lg border transition-all ${op === 'erase' ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'}`
+    drawOpBtn.className = `flex - 1 flex items - center justify - center py - 2 px - 3 rounded - lg border transition - all ${op === 'draw' ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'} `
+    eraseOpBtn.className = `flex - 1 flex items - center justify - center py - 2 px - 3 rounded - lg border transition - all ${op === 'erase' ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'} `
   }
 
   // Brush Size
@@ -700,11 +756,29 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     draw()
   }
 
-  // Reset Transform
-  resetTransformBtn.onclick = () => {
-    fitTransformToMask(true)
-    saveState('transform')
+  // Print Area Controls
+  togglePrintAreaBtn.onclick = () => {
+    isEditingPrintArea = !isEditingPrintArea
+    if (isEditingPrintArea) {
+      if (!printArea) {
+        printArea = { x: 0.25, y: 0.25, w: 0.5, h: 0.5 } // Default centered 50%
+      }
+      togglePrintAreaBtn.textContent = 'Done'
+      printAreaControls.classList.remove('hidden')
+    } else {
+      togglePrintAreaBtn.textContent = 'Define Custom Area'
+      printAreaControls.classList.add('hidden')
+    }
     draw()
+    needsPerspectiveUpdate = true
+    requestAnimationFrame(updateTransform)
+  }
+
+  resetPrintAreaBtn.onclick = () => {
+    printArea = { x: 0, y: 0, w: 1, h: 1 }
+    draw()
+    needsPerspectiveUpdate = true
+    requestAnimationFrame(updateTransform)
   }
 
   // Helper: Smart Clip Path (for Transform Mode preview)
@@ -822,18 +896,85 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     const scaledQuad = maskQuadrilateral
     const scaledCPs = maskControlPoints
 
+    // Handle Print Area for "Fit" mode
+    let imageToTransform = productImg
+    let transformFit = fit
+
+    if (fit === 'fit' && printArea) {
+      // Compose image into Print Area on a temp canvas
+      // We use a large enough canvas to maintain quality
+      // Let's use the base image dimensions as the "texture space"
+      const texWidth = baseImg.naturalWidth
+      const texHeight = baseImg.naturalHeight
+      const texCanvas = document.createElement('canvas')
+      texCanvas.width = texWidth
+      texCanvas.height = texHeight
+      const texCtx = texCanvas.getContext('2d')
+
+      // Calculate pixel rect for print area in texture space
+      const paX = printArea.x * texWidth
+      const paY = printArea.y * texHeight
+      const paW = printArea.w * texWidth
+      const paH = printArea.h * texHeight
+
+      // Calculate visual aspect ratio of the print area on screen (accounting for perspective)
+      // We use the helper getPointAtUV which returns points in "world/image" space
+      const pTL = getPointAtUV(printArea.x, printArea.y)
+      const pTR = getPointAtUV(printArea.x + printArea.w, printArea.y)
+      const pBL = getPointAtUV(printArea.x, printArea.y + printArea.h)
+      const pBR = getPointAtUV(printArea.x + printArea.w, printArea.y + printArea.h)
+
+      const dist = (p1, p2) => Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2))
+
+      const avgWidth = (dist(pTL, pTR) + dist(pBL, pBR)) / 2
+      const avgHeight = (dist(pTL, pBL) + dist(pTR, pBR)) / 2
+
+      // Prevent division by zero
+      const screenAspect = (avgHeight > 0) ? avgWidth / avgHeight : 1
+      const imgAspect = productImg.width / productImg.height
+
+      let drawW, drawH, drawX, drawY
+
+      if (imgAspect > screenAspect) {
+        // Image is visually wider than the print area box: fit to width
+        // drawW in texture space is full width
+        drawW = paW
+        // drawH in texture space needs to be adjusted so that visual height is correct
+        // Formula: drawH = paH * screenAspect / imgAspect
+        drawH = paH * screenAspect / imgAspect
+
+        drawX = paX
+        drawY = paY + (paH - drawH) / 2
+      } else {
+        // Image is visually taller: fit to height
+        drawH = paH
+        // Formula: drawW = paW * imgAspect / screenAspect
+        drawW = paW * imgAspect / screenAspect
+
+        drawY = paY
+        drawX = paX + (paW - drawW) / 2
+      }
+
+      // Clear canvas first (transparent)
+      texCtx.clearRect(0, 0, texWidth, texHeight)
+      texCtx.drawImage(productImg, drawX, drawY, drawW, drawH)
+
+      imageToTransform = texCanvas
+      transformFit = 'fill' // We already fitted it, so just fill the quad with this texture
+    }
+
     if (config.transform.type === 'bend') {
-      transformedCanvas = await transformEngine.applyTransform(productImg, {
+      transformedCanvas = await transformEngine.applyTransform(imageToTransform, {
         type: 'bend',
         bendConfig: { points: scaledQuad, controlPoints: scaledCPs },
-        canvasWidth: baseImg.naturalWidth, canvasHeight: baseImg.naturalHeight, fit, position // Use natural dimensions
+        canvasWidth: baseImg.naturalWidth, canvasHeight: baseImg.naturalHeight, fit: transformFit, position // Use natural dimensions
       })
     } else {
       const targetPoints = scaledQuad.reduce((acc, p) => [...acc, p.x, p.y], [])
-      transformedCanvas = await transformEngine.applyTransform(productImg, {
+      transformedCanvas = await transformEngine.applyTransform(imageToTransform, {
         type: 'perspective',
         targetPoints: targetPoints,
-        canvasWidth: baseImg.naturalWidth, canvasHeight: baseImg.naturalHeight, fit, position // Use natural dimensions
+        canvasWidth: baseImg.naturalWidth, canvasHeight: baseImg.naturalHeight, fit: transformFit, position // Use natural dimensions
       })
     }
 
@@ -979,6 +1120,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   }
   img.src = baseImageUrl
 
+  // Reusable temp canvas for drawing
+  const tempCanvas = document.createElement('canvas')
+
   // Draw everything
   function draw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -1007,10 +1151,13 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
       // 1. Draw the mask as White with 50% opacity
       // We need to create a white version of the mask
-      const tempCanvas = document.createElement('canvas')
-      tempCanvas.width = maskCanvas.width
-      tempCanvas.height = maskCanvas.height
+      if (tempCanvas.width !== maskCanvas.width || tempCanvas.height !== maskCanvas.height) {
+        tempCanvas.width = maskCanvas.width
+        tempCanvas.height = maskCanvas.height
+      }
       const tempCtx = tempCanvas.getContext('2d')
+      tempCtx.globalCompositeOperation = 'source-over' // Reset GCO
+      tempCtx.clearRect(0, 0, tempCanvas.width, tempCanvas.height)
 
       // Draw the mask (black)
       tempCtx.drawImage(maskCanvas, 0, 0)
@@ -1081,7 +1228,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       ctx.lineWidth = 2 / scale
 
       // Draw Quad Outline
-      if (maskQuadrilateral.length > 0) {
+      // Only draw if NOT editing print area
+      if (!isEditingPrintArea && maskQuadrilateral.length > 0) {
         ctx.beginPath()
         ctx.moveTo(maskQuadrilateral[0].x, maskQuadrilateral[0].y)
         for (let i = 0; i < maskQuadrilateral.length; i++) {
@@ -1095,39 +1243,46 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       }
 
       // Draw Corner Handles
-      maskQuadrilateral.forEach((p, i) => {
-        ctx.fillStyle = selectedPoint === i ? '#F59E0B' : '#6366F1'
-        ctx.beginPath()
-        ctx.arc(p.x, p.y, 8 / scale, 0, Math.PI * 2)
-        ctx.fill()
-      })
+      // Only draw if NOT editing print area
+      if (!isEditingPrintArea) {
+        maskQuadrilateral.forEach((p, i) => {
+          ctx.fillStyle = selectedPoint === i ? '#F59E0B' : '#6366F1'
+          ctx.beginPath()
+          ctx.arc(p.x, p.y, 8 / scale, 0, Math.PI * 2)
+          ctx.fill()
+        })
+      }
 
       // Draw Midpoint/Control Handles (Always Visible)
-      for (let i = 0; i < maskQuadrilateral.length; i++) {
-        const p1 = maskQuadrilateral[i]
-        const p2 = maskQuadrilateral[(i + 1) % maskQuadrilateral.length]
-        const cp = maskControlPoints[i]
+      // Only draw if NOT editing print area
+      if (!isEditingPrintArea) {
+        for (let i = 0; i < maskQuadrilateral.length; i++) {
+          const p1 = maskQuadrilateral[i]
+          const p2 = maskQuadrilateral[(i + 1) % maskQuadrilateral.length]
+          const cp = maskControlPoints[i]
 
-        let handlePos
-        if (cp) {
-          handlePos = cp
-        } else {
-          handlePos = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }
+          let handlePos
+          if (cp) {
+            handlePos = cp
+          } else {
+            handlePos = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }
+          }
+
+          // Draw Handle
+          ctx.beginPath()
+          ctx.arc(handlePos.x, handlePos.y, 6 / scale, 0, Math.PI * 2)
+          ctx.fillStyle = cp ? '#F59E0B' : 'white' // Orange if active, White if neutral
+          ctx.fill()
+          ctx.strokeStyle = '#6366F1'
+          ctx.lineWidth = 2 / scale
+          ctx.stroke()
         }
-
-        // Draw Handle
-        ctx.beginPath()
-        ctx.arc(handlePos.x, handlePos.y, 6 / scale, 0, Math.PI * 2)
-        ctx.fillStyle = cp ? '#F59E0B' : 'white' // Orange if active, White if neutral
-        ctx.fill()
-        ctx.strokeStyle = '#6366F1'
-        ctx.lineWidth = 2 / scale
-        ctx.stroke()
       }
       ctx.restore()
 
       // Draw Collision Indicator (Red dots for boundary points)
-      if (isCollisionActive && boundaryPoints.length > 0) {
+      // Only show if NOT editing print area (collision is for the mask itself)
+      if (!isEditingPrintArea && isCollisionActive && boundaryPoints.length > 0) {
         ctx.save()
         // Already transformed by outer block
         ctx.fillStyle = '#EF4444' // Red
@@ -1136,6 +1291,54 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
           ctx.arc(p.x, p.y, 2 / scale, 0, Math.PI * 2)
           ctx.fill()
         })
+        ctx.restore()
+      }
+
+      // Draw Print Area Overlay
+      if (isEditingPrintArea && printArea) {
+        ctx.save()
+        // Already transformed
+
+        // Calculate corners of print area
+        const pa = printArea
+        const pTL = getPointAtUV(pa.x, pa.y)
+        const pTR = getPointAtUV(pa.x + pa.w, pa.y)
+        const pBR = getPointAtUV(pa.x + pa.w, pa.y + pa.h)
+        const pBL = getPointAtUV(pa.x, pa.y + pa.h)
+
+        // Draw dashed box
+        ctx.beginPath()
+        ctx.moveTo(pTL.x, pTL.y)
+        ctx.lineTo(pTR.x, pTR.y)
+        ctx.lineTo(pBR.x, pBR.y)
+        ctx.lineTo(pBL.x, pBL.y)
+        ctx.closePath()
+        ctx.setLineDash([5, 5])
+        ctx.strokeStyle = '#F59E0B' // Amber-500
+        ctx.lineWidth = 2 / scale
+        ctx.stroke()
+        ctx.setLineDash([])
+
+        // Draw Handles
+        const handles = [
+          { x: pTL.x, y: pTL.y, cursor: 'nw-resize', id: 'tl' },
+          { x: pTR.x, y: pTR.y, cursor: 'ne-resize', id: 'tr' },
+          { x: pBR.x, y: pBR.y, cursor: 'se-resize', id: 'br' },
+          { x: pBL.x, y: pBL.y, cursor: 'sw-resize', id: 'bl' },
+          // Center handle for moving
+          { x: (pTL.x + pBR.x) / 2, y: (pTL.y + pBR.y) / 2, cursor: 'move', id: 'center' }
+        ]
+
+        handles.forEach(h => {
+          ctx.beginPath()
+          ctx.arc(h.x, h.y, 6 / scale, 0, Math.PI * 2)
+          ctx.fillStyle = '#F59E0B'
+          ctx.fill()
+          ctx.strokeStyle = 'white'
+          ctx.lineWidth = 2 / scale
+          ctx.stroke()
+        })
+
         ctx.restore()
       }
     }
@@ -1231,7 +1434,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
 
   const updateZoomDisplay = () => {
-    sidebar.querySelector('#zoom-level').textContent = `${Math.round(scale * 100)}% `
+    sidebar.querySelector('#zoom-level').textContent = `${Math.round(scale * 100)}%`
   }
 
   sidebar.querySelector('#zoom-in').onclick = () => {
@@ -1324,6 +1527,37 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         drawOnMask(x, y)
       }
     } else if (mode === 'transform') {
+      // Print Area Interaction
+      if (isEditingPrintArea && printArea) {
+        const pa = printArea
+        const pTL = getPointAtUV(pa.x, pa.y)
+        const pTR = getPointAtUV(pa.x + pa.w, pa.y)
+        const pBR = getPointAtUV(pa.x + pa.w, pa.y + pa.h)
+        const pBL = getPointAtUV(pa.x, pa.y + pa.h)
+        const pCenter = { x: (pTL.x + pBR.x) / 2, y: (pTL.y + pBR.y) / 2 }
+
+        const handles = [
+          { x: pTL.x, y: pTL.y, id: 'tl' },
+          { x: pTR.x, y: pTR.y, id: 'tr' },
+          { x: pBR.x, y: pBR.y, id: 'br' },
+          { x: pBL.x, y: pBL.y, id: 'bl' },
+          { x: pCenter.x, y: pCenter.y, id: 'center' }
+        ]
+
+        const hitDist = 10 / scale
+        for (const h of handles) {
+          const dx = h.x - x
+          const dy = h.y - y
+          if (dx * dx + dy * dy < hitDist * hitDist) {
+            selectedPrintAreaHandle = h.id
+            return // Stop propagation to other handles
+          }
+        }
+
+        // If editing print area, don't allow selecting other points
+        return
+      }
+
       // Perspective Logic
       selectedPoint = null
       draggedControlPoint = null
@@ -1383,6 +1617,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     }
 
     let { x, y } = getMousePos(e)
+    const enableSampleImage = sidebar.querySelector('#enable_sample_image') ? sidebar.querySelector('#enable_sample_image').checked : false
 
     if (mode === 'clipping') {
       lastDrawPos = { x, y } // Update current mouse pos for cursor drawing
@@ -1400,6 +1635,113 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         draw() // Redraw to show cursor
       }
     } else if (mode === 'transform') {
+      if (isEditingPrintArea && selectedPrintAreaHandle) {
+        // Update Print Area based on handle movement
+        // We need to inverse map the mouse position (x,y) to UV space
+        // Inverse bilinear interpolation is complex.
+        // Approximation: Map x,y relative to the bounding box of the quad? No, that's bad for perspective.
+        // Better: Project x,y onto the axes defined by the quad edges?
+        // Let's try a simple iterative approach or just relative movement for now?
+        // Actually, if we assume the quad is roughly rectangular-ish in UV space...
+        // Let's use a simplified inverse mapping:
+        // u = distance from left edge / width at that height?
+        // This is getting complicated.
+        // Let's try a simpler approach:
+        // Calculate the UV of the mouse position.
+        // How?
+        // Inverse Bilinear Interpolation.
+        // Given P(u,v) = ... find u,v for P = (x,y).
+        // It's a system of quadratic equations.
+        // Let's implement a solver.
+
+        function getUVAtPoint(px, py) {
+          // Iterative solver (Newton-Raphson)
+          let u = 0.5, v = 0.5
+          for (let i = 0; i < 5; i++) {
+            const p = getPointAtUV(u, v)
+            const resX = p.x - px
+            const resY = p.y - py
+
+            // Jacobian
+            // dP/du = (1-v)(P1-P0) + v(P2-P3)
+            // dP/dv = (1-u)(P3-P0) + u(P2-P1)
+            const p0 = maskQuadrilateral[0], p1 = maskQuadrilateral[1], p2 = maskQuadrilateral[2], p3 = maskQuadrilateral[3]
+
+            const dPduX = (1 - v) * (p1.x - p0.x) + v * (p2.x - p3.x)
+            const dPduY = (1 - v) * (p1.y - p0.y) + v * (p2.y - p3.y)
+
+            const dPdvX = (1 - u) * (p3.x - p0.x) + u * (p2.x - p1.x)
+            const dPdvY = (1 - u) * (p3.y - p0.y) + u * (p2.y - p1.y)
+
+            const det = dPduX * dPdvY - dPduY * dPdvX
+            if (Math.abs(det) < 0.0001) break // Singularity
+
+            const du = (dPdvY * resX - dPdvX * resY) / det
+            const dv = (dPduX * resY - dPduY * resX) / det
+
+            u -= du
+            v -= dv
+          }
+          return { u, v }
+        }
+
+        const { u, v } = getUVAtPoint(x, y)
+        // Clamp to 0-1
+        const cu = Math.max(0, Math.min(1, u))
+        const cv = Math.max(0, Math.min(1, v))
+
+        if (selectedPrintAreaHandle === 'tl') {
+          const right = printArea.x + printArea.w
+          const bottom = printArea.y + printArea.h
+          printArea.x = Math.min(cu, right - 0.05)
+          printArea.y = Math.min(cv, bottom - 0.05)
+          printArea.w = right - printArea.x
+          printArea.h = bottom - printArea.y
+        } else if (selectedPrintAreaHandle === 'tr') {
+          const left = printArea.x
+          const bottom = printArea.y + printArea.h
+          printArea.w = Math.max(0.05, cu - left)
+          printArea.y = Math.min(cv, bottom - 0.05)
+          printArea.h = bottom - printArea.y
+        } else if (selectedPrintAreaHandle === 'bl') {
+          const right = printArea.x + printArea.w
+          const top = printArea.y
+          printArea.x = Math.min(cu, right - 0.05)
+          printArea.h = Math.max(0.05, cv - top)
+          printArea.w = right - printArea.x
+        } else if (selectedPrintAreaHandle === 'br') {
+          const left = printArea.x
+          const top = printArea.y
+          printArea.w = Math.max(0.05, cu - left)
+          printArea.h = Math.max(0.05, cv - top)
+        } else if (selectedPrintAreaHandle === 'center') {
+          // Move
+          const centerU = printArea.x + printArea.w / 2
+          const centerV = printArea.y + printArea.h / 2
+          const du = cu - centerU
+          const dv = cv - centerV
+
+          // Clamp movement
+          let newX = printArea.x + du
+          let newY = printArea.y + dv
+
+          if (newX < 0) newX = 0
+          if (newY < 0) newY = 0
+          if (newX + printArea.w > 1) newX = 1 - printArea.w
+          if (newY + printArea.h > 1) newY = 1 - printArea.h
+
+          printArea.x = newX
+          printArea.y = newY
+        }
+
+        draw()
+        if (!enableSampleImage) {
+          needsPerspectiveUpdate = true
+          requestAnimationFrame(updateTransform)
+        }
+        return // Skip other interactions
+      }
+
       // Apply constraints (Soft constraint with warning)
       if (selectedPoint !== null) {
         maskQuadrilateral[selectedPoint] = { x, y }
@@ -1414,8 +1756,10 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         }
 
         draw()
-        needsPerspectiveUpdate = true
-        requestAnimationFrame(updateTransform)
+        if (!enableSampleImage) {
+          needsPerspectiveUpdate = true
+          requestAnimationFrame(updateTransform)
+        }
       } else if (draggedControlPoint !== null) {
         maskControlPoints[draggedControlPoint] = { x, y }
 
@@ -1429,14 +1773,17 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         }
 
         draw()
-        needsPerspectiveUpdate = true
-        requestAnimationFrame(updateTransform)
+        if (!enableSampleImage) {
+          needsPerspectiveUpdate = true
+          requestAnimationFrame(updateTransform)
+        }
       }
     }
   })
 
   canvas.addEventListener('mouseup', (e) => {
     const { x, y } = getMousePos(e)
+    const enableSampleImage = sidebar.querySelector('#enable_sample_image') ? sidebar.querySelector('#enable_sample_image').checked : false
 
     if (mode === 'clipping' && isDrawing) {
       if (drawingTool === 'rect' || drawingTool === 'circle') {
@@ -1449,9 +1796,15 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       // Trigger preview update for clipping mode
       needsPerspectiveUpdate = true
       requestAnimationFrame(updateTransform)
-    } else if (mode === 'transform' && (selectedPoint !== null || draggedControlPoint !== null)) {
+    } else if (mode === 'transform' && (selectedPoint !== null || draggedControlPoint !== null || selectedPrintAreaHandle !== null)) {
       // Save state after a transform operation is complete
       saveState('transform')
+
+      // If sample image is enabled, update transform now (deferred from mousemove)
+      if (enableSampleImage) {
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+      }
     }
 
     isPanning = false
@@ -1459,6 +1812,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     shapeStartPos = null
     selectedPoint = null
     draggedControlPoint = null
+    selectedPrintAreaHandle = null
     canvas.style.cursor = 'crosshair'
 
     // Keep warning if collision is active
@@ -1577,7 +1931,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     if (!isCached) {
       loadingOverlay.classList.remove('hidden')
     } else {
-      magicBtn.innerHTML = `<div class="animate-spin rounded-full h-5 w-5 border-b-2 border-primary-600"></div>`
+      magicBtn.innerHTML = `< div class="animate-spin rounded-full h-5 w-5 border-b-2 border-primary-600" ></div > `
     }
 
     try {
@@ -1895,8 +2249,6 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
 
   // Helper: Get Mask Bounding Box (Cached if possible, but fast enough to recalc)
-  let cachedMaskBB = null
-  let boundaryPoints = []
 
   function getMaskBoundingBox() {
     if (cachedMaskBB) return cachedMaskBB
