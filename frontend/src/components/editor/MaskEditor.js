@@ -728,8 +728,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
   function setOp(op) {
     drawMode = op
-    drawOpBtn.className = `flex - 1 flex items - center justify - center py - 2 px - 3 rounded - lg border transition - all ${op === 'draw' ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'} `
-    eraseOpBtn.className = `flex - 1 flex items - center justify - center py - 2 px - 3 rounded - lg border transition - all ${op === 'erase' ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'} `
+    drawOpBtn.className = `flex-1 flex items-center justify-center py-2 px-3 rounded-lg border transition-all ${op === 'draw' ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'}`
+    eraseOpBtn.className = `flex-1 flex items-center justify-center py-2 px-3 rounded-lg border transition-all ${op === 'erase' ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'}`
   }
 
   // Brush Size
