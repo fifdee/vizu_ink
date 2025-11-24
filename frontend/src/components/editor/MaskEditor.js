@@ -369,6 +369,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
   function saveState(type = 'clipping') {
     if (type === 'clipping') {
+      cachedMaskBB = null // Invalidate cache
       // Save mask canvas data
       const data = maskCtx.getImageData(0, 0, maskCanvas.width, maskCanvas.height)
 
@@ -410,6 +411,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         clippingHistoryIndex--
         const data = clippingHistory[clippingHistoryIndex]
         maskCtx.putImageData(data, 0, 0)
+        cachedMaskBB = null // Invalidate cache
         needsPerspectiveUpdate = true
         requestAnimationFrame(updateTransform)
         draw()
@@ -434,6 +436,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         clippingHistoryIndex++
         const data = clippingHistory[clippingHistoryIndex]
         maskCtx.putImageData(data, 0, 0)
+        cachedMaskBB = null // Invalidate cache
         needsPerspectiveUpdate = true
         requestAnimationFrame(updateTransform)
         draw()
@@ -495,7 +498,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     draw()
   }
 
-  function fitTransformToMask() {
+  function fitTransformToMask(forceReset = false) {
     // Find bounding box of non-transparent pixels in maskCanvas
     const w = maskCanvas.width
     const h = maskCanvas.height
@@ -525,7 +528,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     const maskBB = { minX, maxX, minY, maxY }
 
     // If empty or reset requested (we can pass a flag, but for now assume if empty)
-    if (maskQuadrilateral.length === 0) {
+    if (maskQuadrilateral.length === 0 || forceReset) {
       maskQuadrilateral = [
         { x: minX, y: minY },
         { x: maxX, y: minY },
@@ -691,13 +694,14 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   // Clear Mask
   clearBtn.onclick = () => {
     maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height)
+    cachedMaskBB = null
     saveState('clipping')
     draw()
   }
 
   // Reset Transform
   resetTransformBtn.onclick = () => {
-    fitTransformToMask()
+    fitTransformToMask(true)
     saveState('transform')
     draw()
   }
