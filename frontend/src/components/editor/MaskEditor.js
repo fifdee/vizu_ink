@@ -42,6 +42,21 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   `
   editorContainer.appendChild(loadingOverlay)
 
+  // Constraint Warning Toast
+  const toast = document.createElement('div')
+  toast.className = 'absolute top-4 left-1/2 transform -translate-x-1/2 bg-gray-800 text-white px-4 py-2 rounded-lg shadow-lg text-sm font-medium transition-opacity duration-300 opacity-0 pointer-events-none z-50'
+  toast.textContent = 'Transformation area cannot be smaller than the clipping mask.'
+  editorContainer.appendChild(toast)
+
+  let toastTimeout
+  function showConstraintWarning() {
+    toast.classList.remove('opacity-0')
+    if (toastTimeout) clearTimeout(toastTimeout)
+    toastTimeout = setTimeout(() => {
+      toast.classList.add('opacity-0')
+    }, 3000)
+  }
+
   // Content Container
   const contentContainer = document.createElement('div')
   contentContainer.className = 'flex-1 p-6 space-y-6 overflow-y-auto'
@@ -455,6 +470,10 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
   function switchMode(newMode) {
     mode = newMode
+    cachedMaskBB = null // Invalidate cache
+    if (mode === 'transform') {
+      calculateBoundaryPoints()
+    }
 
     // Update Tabs
     clippingTab.className = `flex-1 py-3 text-sm font-medium text-center transition-colors ${mode === 'clipping' ? 'text-primary-600 border-b-2 border-primary-600 bg-primary-50' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`
@@ -1345,7 +1364,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       return
     }
 
-    const { x, y } = getMousePos(e)
+    let { x, y } = getMousePos(e)
 
     if (mode === 'clipping') {
       lastDrawPos = { x, y } // Update current mouse pos for cursor drawing
@@ -1363,16 +1382,33 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         draw() // Redraw to show cursor
       }
     } else if (mode === 'transform') {
+      // Apply constraints
       if (selectedPoint !== null) {
-        maskQuadrilateral[selectedPoint] = { x, y }
-        draw()
-        needsPerspectiveUpdate = true
-        requestAnimationFrame(updateTransform)
+        // Propose new state
+        const newQuad = [...maskQuadrilateral]
+        newQuad[selectedPoint] = { x, y }
+
+        if (checkMaskCoverage(newQuad, maskControlPoints)) {
+          maskQuadrilateral[selectedPoint] = { x, y }
+          draw()
+          needsPerspectiveUpdate = true
+          requestAnimationFrame(updateTransform)
+        } else {
+          showConstraintWarning()
+        }
       } else if (draggedControlPoint !== null) {
-        maskControlPoints[draggedControlPoint] = { x, y }
-        draw()
-        needsPerspectiveUpdate = true
-        requestAnimationFrame(updateTransform)
+        // Propose new state
+        const newCPs = [...maskControlPoints]
+        newCPs[draggedControlPoint] = { x, y }
+
+        if (checkMaskCoverage(maskQuadrilateral, newCPs)) {
+          maskControlPoints[draggedControlPoint] = { x, y }
+          draw()
+          needsPerspectiveUpdate = true
+          requestAnimationFrame(updateTransform)
+        } else {
+          showConstraintWarning()
+        }
       }
     }
   })
@@ -1832,6 +1868,108 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
   // Button event handlers
 
+
+  // Helper: Get Mask Bounding Box (Cached if possible, but fast enough to recalc)
+  let cachedMaskBB = null
+  let boundaryPoints = []
+
+  function getMaskBoundingBox() {
+    if (cachedMaskBB) return cachedMaskBB
+
+    const w = maskCanvas.width
+    const h = maskCanvas.height
+    const data = maskCtx.getImageData(0, 0, w, h).data
+
+    let minX = w, minY = h, maxX = 0, maxY = 0
+    let found = false
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4
+        if (data[idx + 3] > 0) { // Alpha > 0
+          if (x < minX) minX = x
+          if (x > maxX) maxX = x
+          if (y < minY) minY = y
+          if (y > maxY) maxY = y
+          found = true
+        }
+      }
+    }
+
+    if (!found) return null
+
+    cachedMaskBB = { minX, maxX, minY, maxY }
+    return cachedMaskBB
+  }
+
+  function calculateBoundaryPoints() {
+    const w = maskCanvas.width
+    const h = maskCanvas.height
+    const data = maskCtx.getImageData(0, 0, w, h).data
+    const points = []
+    const step = 10 // Sample every 10 pixels
+
+    // Scan rows
+    for (let y = 0; y < h; y += step) {
+      let minX = -1, maxX = -1
+      for (let x = 0; x < w; x++) {
+        if (data[(y * w + x) * 4 + 3] > 0) {
+          if (minX === -1) minX = x
+          maxX = x
+        }
+      }
+      if (minX !== -1) {
+        points.push({ x: minX, y })
+        points.push({ x: maxX, y })
+      }
+    }
+
+    // Scan cols
+    for (let x = 0; x < w; x += step) {
+      let minY = -1, maxY = -1
+      for (let y = 0; y < h; y++) {
+        if (data[(y * w + x) * 4 + 3] > 0) {
+          if (minY === -1) minY = y
+          maxY = y
+        }
+      }
+      if (minY !== -1) {
+        points.push({ x, y: minY })
+        points.push({ x, y: maxY })
+      }
+    }
+    boundaryPoints = points
+  }
+
+  // Reusing a single path object to avoid GC churn if possible, 
+  // but Path2D constructor is cheap enough for mousemove.
+  function checkMaskCoverage(quad, cps) {
+    if (boundaryPoints.length === 0) return true
+
+    const path = new Path2D()
+    path.moveTo(quad[0].x, quad[0].y)
+
+    for (let i = 0; i < 4; i++) {
+      const p2 = quad[(i + 1) % 4]
+      const cp = cps[i]
+      if (cp) {
+        path.quadraticCurveTo(cp.x, cp.y, p2.x, p2.y)
+      } else {
+        path.lineTo(p2.x, p2.y)
+      }
+    }
+    path.closePath()
+
+    // Check if all boundary points are inside
+    // We need a context to call isPointInPath
+    // We can use maskCtx
+    for (const p of boundaryPoints) {
+      if (!maskCtx.isPointInPath(path, p.x, p.y)) {
+        return false
+      }
+    }
+    return true
+  }
 
   // Load sample image function
   function loadSampleImage(file) {
