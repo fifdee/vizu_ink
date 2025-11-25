@@ -248,7 +248,7 @@ export const transformEngine = {
       return image
     }
 
-    let { type, targetPoints, bendConfig, fit = 'cover', position = 'center', canvasWidth, canvasHeight, placement } = transformConfig
+    let { type, targetPoints, bendConfig, warpVectors = [], fit = 'cover', position = 'center', canvasWidth, canvasHeight, placement } = transformConfig
     console.log('Transform details - type:', type, 'has targetPoints:', !!targetPoints, 'fit:', fit, 'placement:', placement, 'canvas:', `${canvasWidth}x${canvasHeight}`);
 
     // Handle Auto Placement
@@ -356,15 +356,84 @@ export const transformEngine = {
 
 
 
-    // Handle Warping
-    const { warpVectors } = transformConfig
-    if (warpVectors && warpVectors.length > 0) {
-      // Pre-process image for warping if not already fitted to print area
-      if (fit !== 'fill') {
-        const tempTex = createHTMLCanvas(image.width, image.height) // Use image size for quality
-        const tCtx = tempTex.getContext('2d')
+    // Handle Warping and Bending (Canvas 2D Coons Patch)
+    // warpVectors already extracted above
+    if ((warpVectors && warpVectors.length > 0) || (type === 'bend' && bendConfig)) {
+      console.log('Starting Coons Patch / Warp transform...');
+      try {
+        // Pre-process image for warping if not already fitted to print area
+        if (fit !== 'fill') {
+          console.log('Pre-processing image for fit:', fit);
+          const tempTex = createHTMLCanvas(image.width, image.height) // Use image size for quality
+          const tCtx = tempTex.getContext('2d')
 
-        // Calculate Quad Dimensions (approximate)
+          // Calculate Quad Dimensions (approximate)
+          let points = []
+          if (type === 'perspective' && targetPoints) {
+            for (let i = 0; i < targetPoints.length; i += 2) {
+              points.push({ x: targetPoints[i], y: targetPoints[i + 1] })
+            }
+          } else if (type === 'bend' && bendConfig) {
+            points = bendConfig.points
+          } else {
+            points = [{ x: 0, y: 0 }, { x: canvasWidth, y: 0 }, { x: canvasWidth, y: canvasHeight }, { x: 0, y: canvasHeight }]
+          }
+
+          const p0 = points[0]
+          const p1 = points[1]
+          const p2 = points[2]
+          const p3 = points[3]
+
+          const topW = Math.sqrt((p1.x - p0.x) ** 2 + (p1.y - p0.y) ** 2)
+          const bottomW = Math.sqrt((p2.x - p3.x) ** 2 + (p2.y - p3.y) ** 2)
+          const leftH = Math.sqrt((p3.x - p0.x) ** 2 + (p3.y - p0.y) ** 2)
+          const rightH = Math.sqrt((p2.x - p1.x) ** 2 + (p2.y - p1.y) ** 2)
+
+          const quadW = (topW + bottomW) / 2
+          const quadH = (leftH + rightH) / 2
+          const quadAspect = quadW / quadH
+          const imgAspect = image.width / image.height
+
+          let drawW, drawH, drawX, drawY
+
+          if (fit === 'cover') {
+            if (imgAspect > quadAspect) {
+              const srcH = image.height
+              const srcW = srcH * quadAspect
+              const srcX = (image.width - srcW) / 2
+              const srcY = 0
+              tCtx.drawImage(image, srcX, srcY, srcW, srcH, 0, 0, tempTex.width, tempTex.height)
+            } else {
+              const srcW = image.width
+              const srcH = srcW / quadAspect
+              const srcX = 0
+              const srcY = (image.height - srcH) / 2
+              tCtx.drawImage(image, srcX, srcY, srcW, srcH, 0, 0, tempTex.width, tempTex.height)
+            }
+          } else { // fit (contain)
+            if (imgAspect > quadAspect) {
+              drawW = tempTex.width
+              drawH = tempTex.height * (quadAspect / imgAspect)
+              drawX = 0
+              drawY = (tempTex.height - drawH) / 2
+            } else {
+              drawH = tempTex.height
+              drawW = tempTex.width * (imgAspect / quadAspect)
+              drawY = 0
+              drawX = (tempTex.width - drawW) / 2
+            }
+            tCtx.drawImage(image, drawX, drawY, drawW, drawH)
+          }
+          imageToTransform = tempTex
+        }
+
+        const warpedCanvas = createHTMLCanvas(canvasWidth, canvasHeight)
+        const wCtx = warpedCanvas.getContext('2d')
+        const gridRes = 20
+        const gridPoints = []
+        const uvs = []
+
+        // Calculate points
         let points = []
         if (type === 'perspective' && targetPoints) {
           for (let i = 0; i < targetPoints.length; i += 2) {
@@ -376,128 +445,112 @@ export const transformEngine = {
           points = [{ x: 0, y: 0 }, { x: canvasWidth, y: 0 }, { x: canvasWidth, y: canvasHeight }, { x: 0, y: canvasHeight }]
         }
 
-        const p0 = points[0]
-        const p1 = points[1]
-        const p2 = points[2]
-        const p3 = points[3]
+        console.log('Calculating grid points...');
 
-        const topW = Math.sqrt((p1.x - p0.x) ** 2 + (p1.y - p0.y) ** 2)
-        const bottomW = Math.sqrt((p2.x - p3.x) ** 2 + (p2.y - p3.y) ** 2)
-        const leftH = Math.sqrt((p3.x - p0.x) ** 2 + (p3.y - p0.y) ** 2)
-        const rightH = Math.sqrt((p2.x - p1.x) ** 2 + (p2.y - p1.y) ** 2)
+        const getQuadraticBezierPoint = (p0, p1, p2, t) => {
+          const x = (1 - t) * (1 - t) * p0.x + 2 * (1 - t) * t * p1.x + t * t * p2.x;
+          const y = (1 - t) * (1 - t) * p0.y + 2 * (1 - t) * t * p1.y + t * t * p2.y;
+          return { x, y };
+        };
 
-        const quadW = (topW + bottomW) / 2
-        const quadH = (leftH + rightH) / 2
-        const quadAspect = quadW / quadH
-        const imgAspect = image.width / image.height
+        for (let y = 0; y <= gridRes; y++) {
+          for (let x = 0; x <= gridRes; x++) {
+            const u = x / gridRes
+            const v = y / gridRes
+            uvs.push([u, v])
 
-        let drawW, drawH, drawX, drawY
+            let p;
+            if (type === 'bend' && bendConfig && bendConfig.controlPoints) {
+              // Coons Patch Interpolation
+              const p0 = points[0];
+              const p1 = points[1];
+              const p2 = points[2];
+              const p3 = points[3];
+              const cp = bendConfig.controlPoints;
+              const cp0 = cp[0];
+              const cp1 = cp[1];
+              const cp2 = cp[2];
+              const cp3 = cp[3];
 
-        if (fit === 'cover') {
-          if (imgAspect > quadAspect) {
-            const srcH = image.height
-            const srcW = srcH * quadAspect
-            const srcX = (image.width - srcW) / 2
-            const srcY = 0
-            tCtx.drawImage(image, srcX, srcY, srcW, srcH, 0, 0, tempTex.width, tempTex.height)
-          } else {
-            const srcW = image.width
-            const srcH = srcW / quadAspect
-            const srcX = 0
-            const srcY = (image.height - srcH) / 2
-            tCtx.drawImage(image, srcX, srcY, srcW, srcH, 0, 0, tempTex.width, tempTex.height)
-          }
-        } else { // fit (contain)
-          if (imgAspect > quadAspect) {
-            drawW = tempTex.width
-            drawH = tempTex.height * (quadAspect / imgAspect)
-            drawX = 0
-            drawY = (tempTex.height - drawH) / 2
-          } else {
-            drawH = tempTex.height
-            drawW = tempTex.width * (imgAspect / quadAspect)
-            drawY = 0
-            drawX = (tempTex.width - drawW) / 2
-          }
-          tCtx.drawImage(image, drawX, drawY, drawW, drawH)
-        }
-        imageToTransform = tempTex
-      }
+              // Top/Bottom interpolations follow 'u' (0=Left, 1=Right)
+              const top_point = cp0 ? getQuadraticBezierPoint(p0, cp0, p1, u) : { x: p0.x * (1 - u) + p1.x * u, y: p0.y * (1 - u) + p1.y * u };
+              const bottom_point = cp2 ? getQuadraticBezierPoint(p3, cp2, p2, u) : { x: p3.x * (1 - u) + p2.x * u, y: p3.y * (1 - u) + p2.y * u };
 
-      const warpedCanvas = createHTMLCanvas(canvasWidth, canvasHeight)
-      const wCtx = warpedCanvas.getContext('2d')
-      const gridRes = 20
-      const gridPoints = []
-      const uvs = []
+              // Left/Right interpolations are defined Top->Bottom (p0->p3), and loop 'v' goes Top->Bottom (0->1).
+              // So t_vert should be v.
+              const t_vert = v;
+              const left_point = cp3 ? getQuadraticBezierPoint(p0, cp3, p3, t_vert) : { x: p0.x * (1 - t_vert) + p3.x * t_vert, y: p0.y * (1 - t_vert) + p3.y * t_vert };
+              const right_point = cp1 ? getQuadraticBezierPoint(p1, cp1, p2, t_vert) : { x: p1.x * (1 - t_vert) + p2.x * t_vert, y: p1.y * (1 - t_vert) + p2.y * t_vert };
 
-      // Calculate points
-      let points = []
-      if (type === 'perspective' && targetPoints) {
-        for (let i = 0; i < targetPoints.length; i += 2) {
-          points.push({ x: targetPoints[i], y: targetPoints[i + 1] })
-        }
-      } else if (type === 'bend' && bendConfig) {
-        points = bendConfig.points
-      } else {
-        points = [{ x: 0, y: 0 }, { x: canvasWidth, y: 0 }, { x: canvasWidth, y: canvasHeight }, { x: 0, y: canvasHeight }]
-      }
+              // Coons Patch interpolation
+              // P(u,v) = (1-v)P(u,0) + vP(u,1) + (1-u)P(0,v) + uP(1,v) - [ (1-u)(1-v)P(0,0) + u(1-v)P(1,0) + (1-u)vP(0,1) + uvP(1,1) ]
 
-      for (let y = 0; y <= gridRes; y++) {
-        for (let x = 0; x <= gridRes; x++) {
-          const u = x / gridRes
-          const v = y / gridRes
-          uvs.push([u, v])
+              const px = (1 - v) * top_point.x + v * bottom_point.x + (1 - u) * left_point.x + u * right_point.x
+                - ((1 - u) * (1 - v) * p0.x + u * (1 - v) * p1.x + u * v * p2.x + (1 - u) * v * p3.x);
+              const py = (1 - v) * top_point.y + v * bottom_point.y + (1 - u) * left_point.y + u * right_point.y
+                - ((1 - u) * (1 - v) * p0.y + u * (1 - v) * p1.y + u * v * p2.y + (1 - u) * v * p3.y);
 
-          const p = this.getPointAtUV(u, v, points)
-          let wx = p.x
-          let wy = p.y
-
-          warpVectors.forEach(vec => {
-            // Denormalize vectors
-            const start = { x: vec.start.x * canvasWidth, y: vec.start.y * canvasHeight }
-            const end = { x: vec.end.x * canvasWidth, y: vec.end.y * canvasHeight }
-
-            const dx = wx - start.x
-            const dy = wy - start.y
-            const dist = Math.sqrt(dx * dx + dy * dy)
-            const radius = 100 // Should match editor
-
-            if (dist < radius) {
-              const influence = (1 - dist / radius) ** 2
-              wx += (end.x - start.x) * influence
-              wy += (end.y - start.y) * influence
+              p = { x: px, y: py };
+            } else {
+              // Bilinear Interpolation
+              p = this.getPointAtUV(u, v, points)
             }
-          })
-          gridPoints.push(wx, wy)
+
+            let wx = p.x
+            let wy = p.y
+
+            warpVectors.forEach(vec => {
+              // Denormalize vectors
+              const start = { x: vec.start.x * canvasWidth, y: vec.start.y * canvasHeight }
+              const end = { x: vec.end.x * canvasWidth, y: vec.end.y * canvasHeight }
+
+              const dx = wx - start.x
+              const dy = wy - start.y
+              const dist = Math.sqrt(dx * dx + dy * dy)
+              const radius = 100 // Should match editor
+
+              if (dist < radius) {
+                const influence = (1 - dist / radius) ** 2
+                wx += (end.x - start.x) * influence
+                wy += (end.y - start.y) * influence
+              }
+            })
+            gridPoints.push(wx, wy)
+          }
         }
-      }
 
-      const texW = imageToTransform.width
-      const texH = imageToTransform.height
+        console.log('Drawing textured triangles...');
+        const texW = imageToTransform.width
+        const texH = imageToTransform.height
 
-      for (let y = 0; y < gridRes; y++) {
-        for (let x = 0; x < gridRes; x++) {
-          const i1 = y * (gridRes + 1) + x
-          const i2 = i1 + 1
-          const i3 = (y + 1) * (gridRes + 1) + x
-          const i4 = i3 + 1
+        for (let y = 0; y < gridRes; y++) {
+          for (let x = 0; x < gridRes; x++) {
+            const i1 = y * (gridRes + 1) + x
+            const i2 = i1 + 1
+            const i3 = (y + 1) * (gridRes + 1) + x
+            const i4 = i3 + 1
 
-          this.drawTexturedTriangle(
-            wCtx, imageToTransform,
-            gridPoints[i1 * 2], gridPoints[i1 * 2 + 1], uvs[i1][0] * texW, uvs[i1][1] * texH,
-            gridPoints[i2 * 2], gridPoints[i2 * 2 + 1], uvs[i2][0] * texW, uvs[i2][1] * texH,
-            gridPoints[i3 * 2], gridPoints[i3 * 2 + 1], uvs[i3][0] * texW, uvs[i3][1] * texH
-          )
+            this.drawTexturedTriangle(
+              wCtx, imageToTransform,
+              gridPoints[i1 * 2], gridPoints[i1 * 2 + 1], uvs[i1][0] * texW, uvs[i1][1] * texH,
+              gridPoints[i2 * 2], gridPoints[i2 * 2 + 1], uvs[i2][0] * texW, uvs[i2][1] * texH,
+              gridPoints[i3 * 2], gridPoints[i3 * 2 + 1], uvs[i3][0] * texW, uvs[i3][1] * texH
+            )
 
-          this.drawTexturedTriangle(
-            wCtx, imageToTransform,
-            gridPoints[i2 * 2], gridPoints[i2 * 2 + 1], uvs[i2][0] * texW, uvs[i2][1] * texH,
-            gridPoints[i4 * 2], gridPoints[i4 * 2 + 1], uvs[i4][0] * texW, uvs[i4][1] * texH,
-            gridPoints[i3 * 2], gridPoints[i3 * 2 + 1], uvs[i3][0] * texW, uvs[i3][1] * texH
-          )
+            this.drawTexturedTriangle(
+              wCtx, imageToTransform,
+              gridPoints[i2 * 2], gridPoints[i2 * 2 + 1], uvs[i2][0] * texW, uvs[i2][1] * texH,
+              gridPoints[i4 * 2], gridPoints[i4 * 2 + 1], uvs[i4][0] * texW, uvs[i4][1] * texH,
+              gridPoints[i3 * 2], gridPoints[i3 * 2 + 1], uvs[i3][0] * texW, uvs[i3][1] * texH
+            )
+          }
         }
+        console.log('Coons Patch / Warp transform completed successfully');
+        return warpedCanvas
+      } catch (e) {
+        console.error('Error in Coons Patch / Warp transform:', e);
+        throw e;
       }
-      return warpedCanvas
     }
 
     if (type === 'perspective' && targetPoints) {
@@ -515,6 +568,7 @@ export const transformEngine = {
       }
     }
 
+    /*
     if (type === 'bend' && bendConfig) {
       try {
         const configCopy = { ...transformConfig };
@@ -530,6 +584,7 @@ export const transformEngine = {
         return canvas
       }
     }
+    */
 
     return image
   },

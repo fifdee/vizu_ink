@@ -229,12 +229,19 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     return btn
   }
 
-  const warpAddBtn = createWarpToolBtn('add', 'Warp', true)
+  const warpAddBtn = createWarpToolBtn('add', 'Add warp vector', false)
   const warpRemoveBtn = createWarpToolBtn('remove', 'Remove Warp')
 
   warpToolGrid.appendChild(warpAddBtn)
   warpToolGrid.appendChild(warpRemoveBtn)
   warpingTools.appendChild(warpToolGrid)
+
+  const resetEdgesBtn = document.createElement('button')
+  resetEdgesBtn.id = 'reset-edges-bending'
+  resetEdgesBtn.className = 'w-full py-1.5 text-xs text-gray-600 bg-gray-100 hover:bg-gray-200 rounded border border-gray-200 mt-2'
+  resetEdgesBtn.textContent = 'Reset Edges Bending'
+  warpingTools.appendChild(resetEdgesBtn)
+
   warpingSection.appendChild(warpingTools)
 
   transformControls.appendChild(warpingSection)
@@ -897,6 +904,12 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       warpingBtn.textContent = 'Done'
       warpingBtn.className = 'w-full py-2 px-3 mb-2 text-sm font-medium rounded-lg border border-primary-500 bg-primary-50 text-primary-700 transition-colors'
       warpingTools.classList.remove('hidden')
+
+      // Reset tool selection - User request: "Add warp vector" should not be selected by default
+      activeWarpTool = null
+      sidebar.querySelectorAll('#warping-tools button[data-tool]').forEach(btn => {
+        btn.className = 'flex-1 py-1.5 px-2 text-xs font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded shadow-sm'
+      })
     } else {
       warpingBtn.textContent = 'Edit Warping'
       warpingBtn.className = 'w-full py-2 px-3 mb-2 text-sm font-medium rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-700 transition-colors'
@@ -1008,7 +1021,11 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   const warpBtns = sidebar.querySelectorAll('[data-warp-tool]')
   warpBtns.forEach(btn => {
     btn.onclick = () => {
-      activeWarpTool = btn.dataset.warpTool
+      if (activeWarpTool === btn.dataset.warpTool) {
+        activeWarpTool = null // Toggle off
+      } else {
+        activeWarpTool = btn.dataset.warpTool // Toggle on
+      }
       // Update UI
       warpBtns.forEach(b => {
         b.className = `flex-1 py-1.5 px-2 text-xs font-medium rounded border transition-colors ${b.dataset.warpTool === activeWarpTool ? 'bg-primary-50 border-primary-500 text-primary-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`
@@ -1134,17 +1151,43 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     }
   }
 
+
+  // Reset Edges Bending
+  const resetEdgesBending = () => {
+    maskControlPoints = [null, null, null, null]
+    draw()
+    needsPerspectiveUpdate = true
+    requestAnimationFrame(updateTransform)
+  }
+
+  // --- Event Listeners ---
+  sidebar.querySelector('#reset-edges-bending').onclick = resetEdgesBending
+
   // Update transformed sample image
+  let isUpdatingTransform = false
+
   async function updateTransform() {
-    if (!needsPerspectiveUpdate || perspectiveUpdateInProgress) return
-    perspectiveUpdateInProgress = true
+    // 1. If busy, flag that an update is needed and return (debounce/throttle logic)
+    if (isUpdatingTransform) {
+      needsPerspectiveUpdate = true
+      return
+    }
+
+    // 2. If no update needed, stop
+    if (!needsPerspectiveUpdate) return
+
+    isUpdatingTransform = true
+
+    // Consume the flag immediately so we capture new changes occurring during the async process
     needsPerspectiveUpdate = false
 
     const enableSampleImage = sidebar.querySelector('#enable_sample_image').checked
+
+    // If conditions aren't met, clear the preview and release lock
     if (!sampleImage || !enableSampleImage) {
       blendedImage = null
-      perspectiveUpdateInProgress = false
       draw()
+      isUpdatingTransform = false
       return
     }
 
@@ -1153,10 +1196,17 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       draw()
     } catch (error) {
       console.error('Error generating preview:', error)
+      if (error.stack) console.error(error.stack)
       blendedImage = null
       draw()
     } finally {
-      perspectiveUpdateInProgress = false
+      // 3. CRITICAL FIX: Unlock the correct variable
+      isUpdatingTransform = false
+
+      // 4. If a change happened while we were generating, run again immediately
+      if (needsPerspectiveUpdate) {
+        requestAnimationFrame(updateTransform)
+      }
     }
   }
 
@@ -1492,11 +1542,20 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       }
 
       transformedCanvas = warpedCanvas
+    }
 
-    } else if (config.transform.type === 'bend') {
+
+    // Normalize warp vectors
+    const normalizedWarpVectors = warpVectors.map(v => ({
+      start: { x: v.start.x / baseImg.naturalWidth, y: v.start.y / baseImg.naturalHeight },
+      end: { x: v.end.x / baseImg.naturalWidth, y: v.end.y / baseImg.naturalHeight }
+    }))
+
+    if (config.transform.type === 'bend') {
       transformedCanvas = await transformEngine.applyTransform(imageToTransform, {
         type: 'bend',
         bendConfig: { points: scaledQuad, controlPoints: scaledCPs },
+        warpVectors: normalizedWarpVectors, // Pass normalized warp vectors
         canvasWidth: baseImg.naturalWidth, canvasHeight: baseImg.naturalHeight, fit: transformFit, position // Use natural dimensions
       })
     } else {
@@ -1504,6 +1563,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       transformedCanvas = await transformEngine.applyTransform(imageToTransform, {
         type: 'perspective',
         targetPoints: targetPoints,
+        warpVectors: normalizedWarpVectors, // Pass normalized warp vectors
         canvasWidth: baseImg.naturalWidth, canvasHeight: baseImg.naturalHeight, fit: transformFit, position // Use natural dimensions
       })
     }
@@ -1714,6 +1774,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
   // Draw everything
   function draw() {
+    // Reset transform to ensure clearRect works on the full canvas and we don't accumulate transforms
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
 
     ctx.save()
@@ -1767,188 +1829,179 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
     }
 
-    // Draw Transform Preview
-    if (mode === 'transform') {
-      // Sample image is already drawn above if enabled
+    // Draw Controls ON TOP (if sample image is enabled or not)
+    ctx.save()
 
-      if (!enableSampleImage || !blendedImage) {
-        // Draw placeholder grid distorted by perspective
-        ctx.save()
-        // Draw Perspective Quad
-        ctx.globalCompositeOperation = 'source-over'
-        ctx.strokeStyle = '#6366F1'
-        ctx.lineWidth = 2 / scale
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
 
-        // Draw Quad
-        if (maskQuadrilateral.length > 0 && activeTransformMode === 'perspective') {
-          ctx.beginPath()
-          ctx.moveTo(maskQuadrilateral[0].x, maskQuadrilateral[0].y)
-          for (let i = 0; i < maskQuadrilateral.length; i++) {
-            const p2 = maskQuadrilateral[(i + 1) % 4]
-            // We no longer use maskControlPoints for bending in the new logic, but keep it for now if needed or just draw lines
-            // Actually, for perspective mode, we just draw lines.
-            ctx.lineTo(p2.x, p2.y)
-          }
-          ctx.closePath()
-          ctx.stroke()
-        }
-
-        // Handles (Corners) - Only if Perspective Mode
-        if (activeTransformMode === 'perspective') {
-          maskQuadrilateral.forEach((p, i) => {
-            ctx.fillStyle = selectedPoint === i ? '#F59E0B' : '#6366F1'
-            ctx.beginPath()
-            ctx.arc(p.x, p.y, 8 / scale, 0, Math.PI * 2)
-            ctx.fill()
-          })
-        }
-
-        ctx.restore()
-      }
-
-      // Draw Controls ON TOP (if sample image is enabled or not)
-      ctx.save()
-      ctx.globalCompositeOperation = 'source-over'
-      ctx.strokeStyle = '#6366F1'
+    // --- A. PERSPECTIVE MODE ---
+    if (activeTransformMode === 'perspective' && maskQuadrilateral.length > 0) {
       ctx.lineWidth = 2 / scale
+      ctx.strokeStyle = '#6366F1' // Indigo
 
-      // 1. Perspective Mode Visuals
-      if (activeTransformMode === 'perspective' && maskQuadrilateral.length > 0) {
-        // Draw Quad Outline
+      // Draw Quad Outline
+      ctx.beginPath()
+      ctx.moveTo(maskQuadrilateral[0].x, maskQuadrilateral[0].y)
+      for (let i = 0; i < maskQuadrilateral.length; i++) {
+        const p2 = maskQuadrilateral[(i + 1) % 4]
+        ctx.lineTo(p2.x, p2.y)
+      }
+      ctx.closePath()
+      ctx.stroke()
+
+      // Draw Corner Handles
+      maskQuadrilateral.forEach((p, i) => {
+        ctx.fillStyle = selectedPoint === i ? '#F59E0B' : '#6366F1'
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, 8 / scale, 0, Math.PI * 2)
+        ctx.fill()
+      })
+    }
+
+    // --- B. WARPING MODE ---
+    if (activeTransformMode === 'warping') {
+      if (maskQuadrilateral.length > 0) {
+        // 1. Draw Continuous Outline Path (Solid Green)
+        ctx.save()
+        ctx.strokeStyle = '#10B981' // Green
+        ctx.lineWidth = 2 / scale
+        ctx.setLineDash([]) // Solid line
+
         ctx.beginPath()
         ctx.moveTo(maskQuadrilateral[0].x, maskQuadrilateral[0].y)
-        for (let i = 0; i < maskQuadrilateral.length; i++) {
+
+        for (let i = 0; i < 4; i++) {
           const p2 = maskQuadrilateral[(i + 1) % 4]
-          ctx.lineTo(p2.x, p2.y)
+          const cp = maskControlPoints[i]
+
+          if (cp) {
+            ctx.quadraticCurveTo(cp.x, cp.y, p2.x, p2.y)
+          } else {
+            ctx.lineTo(p2.x, p2.y)
+          }
         }
         ctx.closePath()
         ctx.stroke()
+        ctx.restore()
 
-        // Draw Corner Handles
-        maskQuadrilateral.forEach((p, i) => {
-          ctx.fillStyle = selectedPoint === i ? '#F59E0B' : '#6366F1'
-          ctx.beginPath()
-          ctx.arc(p.x, p.y, 8 / scale, 0, Math.PI * 2)
-          ctx.fill()
-        })
+        // 2. Draw Handles & Scaffolding
+        for (let i = 0; i < 4; i++) {
+          const cp = maskControlPoints[i]
+          const p1 = maskQuadrilateral[i]
+          const p2 = maskQuadrilateral[(i + 1) % 4]
+
+          if (cp) {
+            // Active Bend: Scaffolding + Handle
+            ctx.save()
+            ctx.strokeStyle = '#10B981'
+            ctx.lineWidth = 1 / scale
+            ctx.setLineDash([5 / scale, 5 / scale]) // Dashed lines
+
+            ctx.beginPath()
+            ctx.moveTo(p1.x, p1.y)
+            ctx.lineTo(cp.x, cp.y)
+            ctx.lineTo(p2.x, p2.y)
+            ctx.stroke()
+            ctx.restore()
+
+            // Handle Dot
+            ctx.beginPath()
+            ctx.fillStyle = '#10B981'
+            ctx.arc(cp.x, cp.y, 6 / scale, 0, Math.PI * 2)
+            ctx.fill()
+          } else {
+            // No Bend: Midpoint Handle
+            const midX = (p1.x + p2.x) / 2
+            const midY = (p1.y + p2.y) / 2
+
+            ctx.beginPath()
+            ctx.fillStyle = 'rgba(16, 185, 129, 0.5)'
+            ctx.arc(midX, midY, 5 / scale, 0, Math.PI * 2)
+            ctx.fill()
+          }
+        }
       }
 
-      // 2. Warping Mode Visuals
-      if (activeTransformMode === 'warping') {
-        // Draw Warp Vectors
-        warpVectors.forEach(v => {
-          // Vectors are in UV/Image space (0-1 or pixels? Let's assume pixels for now based on implementation)
-          // If they are in image space, we need to transform them if the image is transformed?
-          // No, the vectors define the warp on the image.
-          // But we want to visualize them on the screen.
-          // If the image is perspective transformed, the vectors should move with it?
-          // For now, let's assume we draw them in "screen space" relative to the quad?
-          // Or better: The user draws vectors ON the transformed image.
-          // So the vectors are stored in screen space (or quad space).
-          // Let's assume screen space for simplicity of interaction first.
+      // 3. Draw Warp Vectors
+      warpVectors.forEach(v => {
+        const start = v.start
+        const end = v.end
 
-          const start = v.start
-          const end = v.end
-
-          ctx.beginPath()
-          ctx.moveTo(start.x, start.y)
-          ctx.lineTo(end.x, end.y)
-          ctx.strokeStyle = '#EF4444' // Red arrows
-          ctx.lineWidth = 2 / scale
-          ctx.stroke()
-
-          // Arrowhead
-          const angle = Math.atan2(end.y - start.y, end.x - start.x)
-          const headLen = 10 / scale
-          ctx.beginPath()
-          ctx.moveTo(end.x, end.y)
-          ctx.lineTo(end.x - headLen * Math.cos(angle - Math.PI / 6), end.y - headLen * Math.sin(angle - Math.PI / 6))
-          ctx.lineTo(end.x - headLen * Math.cos(angle + Math.PI / 6), end.y - headLen * Math.sin(angle + Math.PI / 6))
-          ctx.fillStyle = '#EF4444'
-          ctx.fill()
-        })
-      }
-
-      // 3. Print Area Mode Visuals
-      if (activeTransformMode === 'printArea' && printArea) {
-        // Calculate corners of print area (projected)
-        const pa = printArea
-        const pTL = getPointAtUV(pa.x, pa.y)
-        const pTR = getPointAtUV(pa.x + pa.w, pa.y)
-        const pBR = getPointAtUV(pa.x + pa.w, pa.y + pa.h)
-        const pBL = getPointAtUV(pa.x, pa.y + pa.h)
-
-        // Draw dashed box
         ctx.beginPath()
-        ctx.moveTo(pTL.x, pTL.y)
-        ctx.lineTo(pTR.x, pTR.y)
-        ctx.lineTo(pBR.x, pBR.y)
-        ctx.lineTo(pBL.x, pBL.y)
-        ctx.closePath()
-        ctx.setLineDash([5, 5])
-        ctx.strokeStyle = '#F59E0B' // Amber-500
+        ctx.moveTo(start.x, start.y)
+        ctx.lineTo(end.x, end.y)
+        ctx.strokeStyle = '#EF4444' // Red
+        ctx.lineWidth = 2 / scale
+        ctx.setLineDash([])
+        ctx.stroke()
+
+        // Arrowhead
+        const angle = Math.atan2(end.y - start.y, end.x - start.x)
+        const headLen = 10 / scale
+        ctx.beginPath()
+        ctx.moveTo(end.x, end.y)
+        ctx.lineTo(end.x - headLen * Math.cos(angle - Math.PI / 6), end.y - headLen * Math.sin(angle - Math.PI / 6))
+        ctx.lineTo(end.x - headLen * Math.cos(angle + Math.PI / 6), end.y - headLen * Math.sin(angle + Math.PI / 6))
+        ctx.fillStyle = '#EF4444'
+        ctx.fill()
+      })
+    }
+
+    // --- C. PRINT AREA MODE ---
+    if (activeTransformMode === 'printArea' && printArea) {
+      const pTL = getPointAtUV(printArea.x, printArea.y)
+      const pTR = getPointAtUV(printArea.x + printArea.w, printArea.y)
+      const pBR = getPointAtUV(printArea.x + printArea.w, printArea.y + printArea.h)
+      const pBL = getPointAtUV(printArea.x, printArea.y + printArea.h)
+
+      // Dashed Box
+      ctx.save()
+      ctx.setLineDash([5 / scale, 5 / scale])
+      ctx.strokeStyle = '#F59E0B' // Amber
+      ctx.lineWidth = 2 / scale
+      ctx.beginPath()
+      ctx.moveTo(pTL.x, pTL.y)
+      ctx.lineTo(pTR.x, pTR.y)
+      ctx.lineTo(pBR.x, pBR.y)
+      ctx.lineTo(pBL.x, pBL.y)
+      ctx.closePath()
+      ctx.stroke()
+      ctx.restore()
+
+      // Handles
+      const handles = [pTL, pTR, pBR, pBL, { x: (pTL.x + pBR.x) / 2, y: (pTL.y + pBR.y) / 2 }]
+      handles.forEach(h => {
+        ctx.beginPath()
+        ctx.fillStyle = '#F59E0B'
+        ctx.arc(h.x, h.y, 6 / scale, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.strokeStyle = 'white'
         ctx.lineWidth = 2 / scale
         ctx.stroke()
-        ctx.setLineDash([])
+      })
+    }
 
-        // Draw Handles
-        const handles = [
-          { x: pTL.x, y: pTL.y, cursor: 'nw-resize', id: 'tl' },
-          { x: pTR.x, y: pTR.y, cursor: 'ne-resize', id: 'tr' },
-          { x: pBR.x, y: pBR.y, cursor: 'se-resize', id: 'br' },
-          { x: pBL.x, y: pBL.y, cursor: 'sw-resize', id: 'bl' },
-          // Center handle for moving
-          { x: (pTL.x + pBR.x) / 2, y: (pTL.y + pBR.y) / 2, cursor: 'move', id: 'center' }
-        ]
+    // --- D. COLLISION WARNING ---
+    if (isCollisionActive) {
+      ctx.save()
+      // Create red mask overlay
+      const tempC = document.createElement('canvas')
+      tempC.width = maskCanvas.width
+      tempC.height = maskCanvas.height
+      const tCtx = tempC.getContext('2d')
 
-        handles.forEach(h => {
-          ctx.beginPath()
-          ctx.arc(h.x, h.y, 6 / scale, 0, Math.PI * 2)
-          ctx.fillStyle = '#F59E0B'
-          ctx.fill()
-          ctx.strokeStyle = 'white'
-          ctx.lineWidth = 2 / scale
-          ctx.stroke()
-        })
-      }
+      tCtx.drawImage(maskCanvas, 0, 0)
+      tCtx.globalCompositeOperation = 'source-in'
+      tCtx.fillStyle = '#EF4444' // Red
+      tCtx.fillRect(0, 0, tempC.width, tempC.height)
 
-      // 4. Collision Warning
-      if (isCollisionActive) {
-        // Draw Red Outline of the Mask
-        // Instead of drawing points, we draw the maskCanvas with a red tint
-        // We can reuse the tempCanvas logic from clipping mode
-
-        ctx.save()
-
-        // Create a red mask
-        const tempC = document.createElement('canvas')
-        tempC.width = maskCanvas.width
-        tempC.height = maskCanvas.height
-        const tCtx = tempC.getContext('2d')
-
-        tCtx.drawImage(maskCanvas, 0, 0)
-        tCtx.globalCompositeOperation = 'source-in'
-        tCtx.fillStyle = '#EF4444' // Red
-        tCtx.fillRect(0, 0, tempC.width, tempC.height)
-
-        // Draw it
-        ctx.drawImage(tempC, 0, 0, img.naturalWidth, img.naturalHeight)
-
-        // Optional: Draw dashed border around it? 
-        // For now, the red fill/tint is clear enough as an "error" state.
-        // Or we can just draw the boundary points if we want an outline?
-        // The user asked for "red outline".
-        // Drawing points is slow.
-        // Drawing the filled red mask is fast.
-        // Let's stick to the filled red mask for now, as it clearly indicates the area causing collision.
-
-        ctx.restore()
-      }
-
+      ctx.drawImage(tempC, 0, 0, img.naturalWidth, img.naturalHeight)
       ctx.restore()
     }
 
-    ctx.restore()
+    ctx.restore() // End of Controls ON TOP
 
     // Draw Brush Cursor or Shape Preview
     if (mode === 'clipping' && lastDrawPos) {
@@ -2134,6 +2187,33 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     } else if (mode === 'transform') {
       // Warping Logic
       if (activeTransformMode === 'warping') {
+        // Check Control Points (Edges) - Allow dragging in Warping Mode
+        draggedControlPoint = null
+        for (let i = 0; i < 4; i++) {
+          const cp = maskControlPoints[i]
+          if (cp) {
+            if (Math.sqrt((x - cp.x) ** 2 + (y - cp.y) ** 2) < 10 / scale) {
+              draggedControlPoint = i
+              canvas.style.cursor = 'grabbing'
+              return // Stop propagation (don't create warp vector if clicking handle)
+            }
+          } else {
+            // Check midpoint handle
+            const p1 = maskQuadrilateral[i]
+            const p2 = maskQuadrilateral[(i + 1) % 4]
+            const midX = (p1.x + p2.x) / 2
+            const midY = (p1.y + p2.y) / 2
+            if (Math.sqrt((x - midX) ** 2 + (y - midY) ** 2) < 10 / scale) {
+              // Create new control point at click position (midpoint)
+              maskControlPoints[i] = { x: midX, y: midY }
+              draggedControlPoint = i
+              canvas.style.cursor = 'grabbing'
+              draw()
+              return
+            }
+          }
+        }
+
         if (activeWarpTool === 'add') {
           isWarping = true
           // Start a new vector
@@ -2209,6 +2289,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         })
       }
     }
+
   })
 
   canvas.addEventListener('mousemove', (e) => {
@@ -2246,10 +2327,16 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
           currentVector.end = { x, y }
           draw()
           // We don't update transform in real-time for warping creation to avoid lag, 
-          // or maybe we do? Let's do it on mouseup for now to be safe, or throttle it.
-          // For vector drawing, we just want to see the arrow.
+          // or maybe we do? Let's do it for better feedback.
+          needsPerspectiveUpdate = true
+          requestAnimationFrame(updateTransform)
         }
-        return
+      } else if (activeTransformMode === 'warping' && draggedControlPoint !== null) {
+        // Dragging Edge Control Point
+        maskControlPoints[draggedControlPoint] = { x, y }
+        draw()
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
       }
 
       if (activeTransformMode === 'printArea' && isEditingPrintArea && selectedPrintAreaHandle) {
