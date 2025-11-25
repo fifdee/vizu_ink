@@ -867,7 +867,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     if (activeTransformMode === 'printArea') {
       isEditingPrintArea = true
       if (!printArea) {
-        printArea = { x: 0.25, y: 0.25, w: 0.5, h: 0.5 }
+        printArea = { x: 0, y: 0, w: 1, h: 1 }
       }
       printAreaBtn.textContent = 'Done'
       printAreaBtn.className = 'w-full py-2 px-3 mb-2 text-sm font-medium rounded-lg border border-primary-500 bg-primary-50 text-primary-700 transition-colors'
@@ -1604,6 +1604,12 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
           if (config.mask.controlPoints) {
             maskControlPoints = config.mask.controlPoints.map(cp => cp ? { x: cp.x * img.naturalWidth, y: cp.y * img.naturalHeight } : null)
           }
+
+          // Load Print Area
+          if (config.transform && config.transform.printArea) {
+            printArea = config.transform.printArea
+          }
+
           configLoaded = true
         }
         // Note: Mask Image loading is handled separately (passed as prop or fetched? 
@@ -2753,7 +2759,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
           controlPoints: normalizedControlPoints,
         },
         fit: fitMode,
-        position: position
+        position: position,
+        printArea: printArea
       }
     } else {
       const targetPoints = [
@@ -2766,7 +2773,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         type: 'perspective',
         targetPoints: targetPoints,
         fit: fitMode,
-        position: position
+        position: position,
+        printArea: printArea
       }
     }
 
