@@ -5,6 +5,7 @@ import api from '../../services/api.js'
 import { MaskEditor } from '../editor/MaskEditor.js'
 import { transformEngine } from '../../services/transformEngine.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
+import { aiService } from '../../services/aiService.js'
 
 export const MockupEditor = ({ mockupId }) => {
   const container = document.createElement('div')
@@ -82,7 +83,13 @@ function renderEditor(card, mockup) {
         </div>
         <div class="col-span-full">
             <label class="block text-sm font-medium text-gray-700 mb-2">Tags (comma separated)</label>
-            <input type="text" id="tags" class="input-field" value="${tagsString}" placeholder="e.g. t-shirt, summer, cotton" />
+            <div class="flex gap-2">
+                <input type="text" id="tags" class="input-field flex-1" value="${tagsString}" placeholder="e.g. t-shirt, summer, cotton" />
+                <button type="button" id="magic-tags-btn" class="px-3 py-2 bg-purple-100 text-purple-700 rounded-lg hover:bg-purple-200 transition-colors flex items-center gap-2" title="Auto-generate tags with AI">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>
+                    <span class="text-sm font-medium">Magic</span>
+                </button>
+            </div>
         </div>
     </div>
   `
@@ -163,6 +170,29 @@ function renderEditor(card, mockup) {
   `
   document.body.appendChild(modal)
 
+  // --- AI LOADING OVERLAY ---
+  const aiOverlay = document.createElement('div')
+  aiOverlay.className = 'fixed inset-0 z-[60] hidden'
+  aiOverlay.innerHTML = `
+    <div class="absolute inset-0 bg-black bg-opacity-80 backdrop-blur-sm flex flex-col items-center justify-center p-4">
+        <div class="bg-white rounded-xl p-8 max-w-md w-full text-center shadow-2xl">
+            <div class="mb-6 relative">
+                <div class="w-16 h-16 bg-purple-100 rounded-full flex items-center justify-center mx-auto animate-pulse">
+                    <svg class="w-8 h-8 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>
+                </div>
+            </div>
+            <h3 class="text-xl font-bold text-gray-900 mb-2">Analyzing Image</h3>
+            <p class="text-gray-600 mb-6" id="ai-status-text">Downloading AI model... (This only happens once)</p>
+            
+            <div class="w-full bg-gray-200 rounded-full h-2.5 mb-2 overflow-hidden">
+                <div id="ai-progress-bar" class="bg-purple-600 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+            <p class="text-xs text-gray-500 text-right" id="ai-progress-text">0%</p>
+        </div>
+    </div>
+  `
+  document.body.appendChild(aiOverlay)
+
   // --- LOGIC ---
 
   const fileInput = form.querySelector('#base_image')
@@ -173,6 +203,11 @@ function renderEditor(card, mockup) {
   const uploadStatus = form.querySelector('#upload-status')
   const maskWarning = form.querySelector('#mask-warning')
   const modalEditorContainer = modal.querySelector('#modal-editor-container')
+  const magicTagsBtn = form.querySelector('#magic-tags-btn')
+  const tagsInput = form.querySelector('#tags')
+  const aiStatusText = aiOverlay.querySelector('#ai-status-text')
+  const aiProgressBar = aiOverlay.querySelector('#ai-progress-bar')
+  const aiProgressText = aiOverlay.querySelector('#ai-progress-text')
 
   let currentConfig = mockup.config_json || {}
   let currentImageUrl = mockup.base_image_url
@@ -244,8 +279,58 @@ function renderEditor(card, mockup) {
 
   configureMaskBtn.onclick = () => openMaskEditor()
 
+  magicTagsBtn.onclick = async () => {
+    if (!currentImageUrl) {
+      showMessage('Please upload a base image first', 'error')
+      return
+    }
+
+    aiOverlay.classList.remove('hidden')
+    aiStatusText.textContent = 'Initializing AI model...'
+    aiProgressBar.style.width = '0%'
+    aiProgressText.textContent = '0%'
+
+    try {
+      const tags = await aiService.generateTags(currentImageUrl, (progress) => {
+        if (progress.status === 'progress') {
+          const percent = Math.round(progress.progress) || 0
+          aiStatusText.textContent = `Downloading AI model...`
+          aiProgressBar.style.width = `${percent}%`
+          aiProgressText.textContent = `${percent}%`
+        } else if (progress.status === 'initiate') {
+          aiStatusText.textContent = 'Preparing download...'
+        } else if (progress.status === 'done') {
+          aiStatusText.textContent = 'Model loaded. Analyzing...'
+          aiProgressBar.style.width = '100%'
+          aiProgressText.textContent = '100%'
+        }
+      })
+
+      // Add new tags to existing ones
+      const currentTags = tagsInput.value.split(',').map(t => t.trim()).filter(t => t)
+      const newTags = tags.filter(t => !currentTags.includes(t))
+
+      if (newTags.length > 0) {
+        const updatedTags = [...currentTags, ...newTags]
+        tagsInput.value = updatedTags.join(', ')
+        // Trigger save
+        saveChanges().catch(console.error)
+        showMessage(`Added ${newTags.length} tags`, 'success')
+      } else {
+        showMessage('No new relevant tags found', 'success')
+      }
+
+    } catch (error) {
+      console.error('AI Tag Error:', error)
+      showMessage('Failed to generate tags', 'error')
+    } finally {
+      aiOverlay.classList.add('hidden')
+    }
+  }
+
   form.querySelector('#close-btn').onclick = () => {
     if (modal.parentNode) modal.parentNode.removeChild(modal)
+    if (aiOverlay.parentNode) aiOverlay.parentNode.removeChild(aiOverlay)
     window.location.hash = '#admin'
   }
 
