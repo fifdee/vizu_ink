@@ -239,6 +239,46 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
   transformControls.appendChild(warpingSection)
 
+  // 2.5 Image Placement Mode Section
+  const placementSection = document.createElement('div')
+  placementSection.className = 'pb-4 border-b border-gray-200'
+  placementSection.appendChild(createSectionHeader('Image placement mode'))
+
+  const placementModeDiv = document.createElement('div')
+  placementModeDiv.className = 'space-y-2'
+
+  const createPlacementRadio = (value, label, checked = false) => {
+    const wrapper = document.createElement('label')
+    wrapper.className = 'flex items-center cursor-pointer'
+    wrapper.innerHTML = `
+      <input type="radio" name="image_placement_mode" value="${value}" ${checked ? 'checked' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300">
+      <span class="ml-2 text-sm text-gray-700">${label}</span>
+    `
+    return wrapper
+  }
+
+  const autoRadio = createPlacementRadio('auto', 'Auto', true)
+  const coverRadio = createPlacementRadio('cover', 'Cover')
+  const fitRadio = createPlacementRadio('fit', 'Fit')
+
+  // Info tooltip for Auto
+  const infoIcon = document.createElement('span')
+  infoIcon.className = 'ml-1 text-gray-400 hover:text-gray-600 cursor-help relative group'
+  infoIcon.innerHTML = `
+    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+    <div class="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 w-48 p-2 bg-gray-800 text-white text-xs rounded shadow-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50 text-center">
+      Opaque images (<5% transparency) use 'cover', others use 'fit'.
+    </div>
+  `
+  autoRadio.querySelector('span').appendChild(infoIcon)
+
+  placementModeDiv.appendChild(autoRadio)
+  placementModeDiv.appendChild(coverRadio)
+  placementModeDiv.appendChild(fitRadio)
+  placementSection.appendChild(placementModeDiv)
+
+  transformControls.appendChild(placementSection)
+
   // 3. Print Area Section
   const printAreaSection = document.createElement('div')
   printAreaSection.className = 'pb-4 border-b border-gray-200'
@@ -293,7 +333,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   // Placement Mode
   const placementDiv = document.createElement('div')
   placementDiv.innerHTML = `
-    <label class="block text-xs font-medium text-gray-700 mb-1">Placement Mode</label>
+    <label class="block text-xs font-medium text-gray-700 mb-1">Preview Placement Mode</label>
     <div class="flex space-x-3">
       <label class="flex items-center cursor-pointer">
         <input type="radio" name="fit_mode" value="cover" checked class="h-3 w-3 text-primary-600 focus:ring-primary-500 border-gray-300" />
@@ -1612,16 +1652,26 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
           // Load Warp Vectors
           if (config.transform && config.transform.warpVectors) {
-            warpVectors = config.transform.warpVectors.map(v => ({
+            const denormalizedWarpVectors = config.transform.warpVectors.map(v => ({
               start: { x: v.start.x * img.naturalWidth, y: v.start.y * img.naturalHeight },
               end: { x: v.end.x * img.naturalWidth, y: v.end.y * img.naturalHeight }
             }))
+            warpVectors = denormalizedWarpVectors
+          }
+
+          // Restore Image Placement Mode
+          if (config.transform && config.transform.placement) {
+            const placementRadio = sidebar.querySelector(`input[name="image_placement_mode"][value="${config.transform.placement}"]`)
+            if (placementRadio) placementRadio.checked = true
+          } else if (config.transform) { // Default to auto if not present (backward compatibility)
+            const autoRadio = sidebar.querySelector('input[name="image_placement_mode"][value="auto"]')
+            if (autoRadio) autoRadio.checked = true
           }
 
           configLoaded = true
         }
-        // Note: Mask Image loading is handled separately (passed as prop or fetched? 
-        // Currently we don't have the mask image URL in props. 
+        // Note: Mask Image loading is handled separately (passed as prop or fetched?
+        // Currently we don't have the mask image URL in props.
         // We might need to fetch it if editing an existing mockup.
         // For now, we assume starting fresh or user redraws.)
       } catch (e) { console.error(e) }
@@ -2755,6 +2805,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     }))
 
     const fitMode = sidebar.querySelector('input[name="fit_mode"]:checked').value
+    const placementMode = sidebar.querySelector('input[name="image_placement_mode"]:checked').value
     const position = sidebar.querySelector('#position_selector').value
     const enableSampleImage = sidebar.querySelector('#enable_sample_image').checked
     const sampleImageFile = sidebar.querySelector('#sample_image').files[0]
@@ -2772,6 +2823,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
           controlPoints: normalizedControlPoints,
         },
         fit: fitMode,
+        placement: placementMode,
         position: position,
         printArea: printArea,
         warpVectors: normalizedWarpVectors
@@ -2787,6 +2839,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         type: 'perspective',
         targetPoints: targetPoints,
         fit: fitMode,
+        placement: placementMode,
         position: position,
         printArea: printArea,
         warpVectors: normalizedWarpVectors

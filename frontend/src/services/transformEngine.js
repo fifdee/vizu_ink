@@ -169,6 +169,27 @@ export const transformEngine = {
     }
   },
 
+  detectTransparency(image) {
+    const canvas = createHTMLCanvas(image.width, image.height)
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(image, 0, 0)
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    const data = imageData.data
+    let transparentPixels = 0
+    const totalPixels = data.length / 4
+
+    for (let i = 0; i < data.length; i += 4) {
+      // Check alpha channel (4th byte)
+      // Consider semi-transparent as transparent (alpha < 255)
+      if (data[i + 3] < 255) {
+        transparentPixels++
+      }
+    }
+
+    const percentage = (transparentPixels / totalPixels) * 100
+    return percentage > 5 // Return true if > 5% transparency
+  },
+
   drawTexturedTriangle(ctx, img, x0, y0, u0, v0, x1, y1, u1, v1, x2, y2, u2, v2) {
     ctx.save()
     ctx.beginPath()
@@ -227,8 +248,18 @@ export const transformEngine = {
       return image
     }
 
-    let { type, targetPoints, bendConfig, fit = 'cover', position = 'center', canvasWidth, canvasHeight } = transformConfig
-    console.log('Transform details - type:', type, 'has targetPoints:', !!targetPoints, 'fit:', fit, 'canvas:', `${canvasWidth}x${canvasHeight}`);
+    let { type, targetPoints, bendConfig, fit = 'cover', position = 'center', canvasWidth, canvasHeight, placement } = transformConfig
+    console.log('Transform details - type:', type, 'has targetPoints:', !!targetPoints, 'fit:', fit, 'placement:', placement, 'canvas:', `${canvasWidth}x${canvasHeight}`);
+
+    // Handle Auto Placement
+    if (placement === 'auto') {
+      const hasTransparency = this.detectTransparency(image)
+      fit = hasTransparency ? 'fit' : 'cover'
+      console.log('Auto placement detected transparency:', hasTransparency, 'setting fit to:', fit)
+    } else if (placement) {
+      // Explicit placement overrides fit
+      fit = placement
+    }
 
     // Pre-process image for fit mode
     let imageToTransform = image;

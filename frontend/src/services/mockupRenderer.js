@@ -65,7 +65,8 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 bendConfig: { points: denormalizedPoints, controlPoints: denormalizedControlPoints },
                 canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position,
                 printArea: config.transform.printArea,
-                warpVectors: config.transform.warpVectors
+                warpVectors: config.transform.warpVectors,
+                placement: config.transform.placement
             })
         } else {
             const sourcePoints = config.transform.sourcePoints || [0, 0, 1, 0, 1, 1, 0, 1]
@@ -76,7 +77,8 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 sourcePoints, targetPoints: denormalizedTargetPoints,
                 canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position,
                 printArea: config.transform.printArea,
-                warpVectors: config.transform.warpVectors
+                warpVectors: config.transform.warpVectors,
+                placement: config.transform.placement
             })
         }
     } else if (config.mask && config.mask.points) {
