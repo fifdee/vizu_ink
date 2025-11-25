@@ -1610,6 +1610,14 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             printArea = config.transform.printArea
           }
 
+          // Load Warp Vectors
+          if (config.transform && config.transform.warpVectors) {
+            warpVectors = config.transform.warpVectors.map(v => ({
+              start: { x: v.start.x * img.naturalWidth, y: v.start.y * img.naturalHeight },
+              end: { x: v.end.x * img.naturalWidth, y: v.end.y * img.naturalHeight }
+            }))
+          }
+
           configLoaded = true
         }
         // Note: Mask Image loading is handled separately (passed as prop or fetched? 
@@ -2741,6 +2749,11 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       cp ? { x: cp.x / img.naturalWidth, y: cp.y / img.naturalHeight } : null
     )
 
+    const normalizedWarpVectors = warpVectors.map(v => ({
+      start: { x: v.start.x / img.naturalWidth, y: v.start.y / img.naturalHeight },
+      end: { x: v.end.x / img.naturalWidth, y: v.end.y / img.naturalHeight }
+    }))
+
     const fitMode = sidebar.querySelector('input[name="fit_mode"]:checked').value
     const position = sidebar.querySelector('#position_selector').value
     const enableSampleImage = sidebar.querySelector('#enable_sample_image').checked
@@ -2760,7 +2773,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         },
         fit: fitMode,
         position: position,
-        printArea: printArea
+        printArea: printArea,
+        warpVectors: normalizedWarpVectors
       }
     } else {
       const targetPoints = [
@@ -2774,7 +2788,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         targetPoints: targetPoints,
         fit: fitMode,
         position: position,
-        printArea: printArea
+        printArea: printArea,
+        warpVectors: normalizedWarpVectors
       }
     }
 
