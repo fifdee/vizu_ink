@@ -11,7 +11,7 @@ const createHTMLCanvas = (width, height) => {
   return canvas
 }
 
-function prepareImageForFitMode(image, quadAspect, position = 'center') {
+function prepareImageForFitMode(image, quadAspect, verticalAlign = 'center', horizontalAlign = 'center') {
   // Calculate dimensions to fit the image aspect ratio
   const imageAspect = image.width / image.height;
 
@@ -37,26 +37,16 @@ function prepareImageForFitMode(image, quadAspect, position = 'center') {
   // Note: We only override the axis where there is extra space. 
   // e.g. If image fits width perfectly, offsetX is 0 regardless of 'left'/'right'.
 
-  if (position === 'top') {
+  if (verticalAlign === 'top') {
     offsetY = 0;
-  } else if (position === 'bottom') {
+  } else if (verticalAlign === 'bottom') {
     offsetY = paddedHeight - image.height;
-  } else if (position === 'left') {
+  }
+
+  if (horizontalAlign === 'left') {
     offsetX = 0;
-  } else if (position === 'right') {
+  } else if (horizontalAlign === 'right') {
     offsetX = paddedWidth - image.width;
-  } else if (position === 'top-left') {
-    offsetX = 0;
-    offsetY = 0;
-  } else if (position === 'top-right') {
-    offsetX = paddedWidth - image.width;
-    offsetY = 0;
-  } else if (position === 'bottom-left') {
-    offsetX = 0;
-    offsetY = paddedHeight - image.height;
-  } else if (position === 'bottom-right') {
-    offsetX = paddedWidth - image.width;
-    offsetY = paddedHeight - image.height;
   }
 
   // Create padded canvas with transparent background
@@ -72,7 +62,7 @@ function prepareImageForFitMode(image, quadAspect, position = 'center') {
   return canvas;
 }
 
-function getTextureUVs(imageAspect, quadAspect, fit, position = 'center') {
+function getTextureUVs(imageAspect, quadAspect, fit, verticalAlign = 'center', horizontalAlign = 'center') {
   let uv_x = 0, uv_y = 0, uv_w = 1, uv_h = 1;
 
   if (fit === 'cover') {
@@ -83,9 +73,9 @@ function getTextureUVs(imageAspect, quadAspect, fit, position = 'center') {
       uv_w = quadAspect / imageAspect;
 
       // Calculate Horizontal Offset (Crop alignment)
-      if (position === 'left') {
+      if (horizontalAlign === 'left') {
         uv_x = 0;
-      } else if (position === 'right') {
+      } else if (horizontalAlign === 'right') {
         uv_x = 1 - uv_w;
       } else {
         // Default Center
@@ -100,9 +90,9 @@ function getTextureUVs(imageAspect, quadAspect, fit, position = 'center') {
       // Note: In Three.js/WebGL texture coordinates, (0,0) varies by convention but usually V=0 is bottom 
       // and V=1 is top. However, typically with HTML Images/Canvas, data starts at Top.
       // With flipY=false, V=0 maps to Image Top.
-      if (position === 'top') {
+      if (verticalAlign === 'top') {
         uv_y = 0; // Start at Top
-      } else if (position === 'bottom') {
+      } else if (verticalAlign === 'bottom') {
         uv_y = 1 - uv_h; // Start lower down
       } else {
         // Default Center
@@ -236,7 +226,19 @@ export const transformEngine = {
       return image
     }
 
-    let { type, targetPoints, bendConfig, warpVectors = [], fit = 'cover', position = 'center', canvasWidth, canvasHeight, placement } = transformConfig
+    let { type, targetPoints, bendConfig, warpVectors = [], fit = 'cover', position = 'center', verticalAlign, horizontalAlign, canvasWidth, canvasHeight, placement } = transformConfig
+
+    // Backward compatibility for position
+    if (!verticalAlign) {
+      if (position.includes('top')) verticalAlign = 'top'
+      else if (position.includes('bottom')) verticalAlign = 'bottom'
+      else verticalAlign = 'center'
+    }
+    if (!horizontalAlign) {
+      if (position.includes('left')) horizontalAlign = 'left'
+      else if (position.includes('right')) horizontalAlign = 'right'
+      else horizontalAlign = 'center'
+    }
 
     // Handle Auto Placement
     if (placement === 'auto') {
@@ -280,7 +282,7 @@ export const transformEngine = {
       }
 
       // Perform the padding/positioning
-      imageToTransform = prepareImageForFitMode(image, quadAspect, position);
+      imageToTransform = prepareImageForFitMode(image, quadAspect, verticalAlign, horizontalAlign);
     }
 
     // Handle Print Area (unchanged)
@@ -329,9 +331,9 @@ export const transformEngine = {
         drawH = paH * screenAspect / imgAspect
         drawX = paX
         // Vertical Alignment
-        if (position === 'top') {
+        if (verticalAlign === 'top') {
           drawY = paY
-        } else if (position === 'bottom') {
+        } else if (verticalAlign === 'bottom') {
           drawY = paY + (paH - drawH)
         } else {
           drawY = paY + (paH - drawH) / 2
@@ -341,9 +343,9 @@ export const transformEngine = {
         drawW = paW * imgAspect / screenAspect
         drawY = paY
         // Horizontal Alignment
-        if (position === 'left') {
+        if (horizontalAlign === 'left') {
           drawX = paX
-        } else if (position === 'right') {
+        } else if (horizontalAlign === 'right') {
           drawX = paX + (paW - drawW)
         } else {
           drawX = paX + (paW - drawW) / 2
@@ -357,7 +359,7 @@ export const transformEngine = {
 
     if (type === 'perspective' && targetPoints) {
       try {
-        return await applyPerspectiveTransform(imageToTransform, targetPoints, fit, canvasWidth, canvasHeight, warpVectors, position)
+        return await applyPerspectiveTransform(imageToTransform, targetPoints, fit, canvasWidth, canvasHeight, warpVectors, verticalAlign, horizontalAlign)
       } catch (error) {
         console.error('Error applying perspective transform:', error)
         return image
@@ -370,7 +372,8 @@ export const transformEngine = {
         configCopy.fit = fit;
         configCopy.canvasWidth = canvasWidth;
         configCopy.canvasHeight = canvasHeight;
-        configCopy.position = position;
+        configCopy.verticalAlign = verticalAlign;
+        configCopy.horizontalAlign = horizontalAlign;
         return await this.applyBendTransform(imageToTransform, configCopy)
       } catch (error) {
         console.error('Error applying bend transform:', error)
@@ -382,7 +385,7 @@ export const transformEngine = {
   },
 
   async applyBendTransform(image, transformConfig) {
-    const { bendConfig, warpVectors, fit = 'cover', position = 'center', canvasWidth, canvasHeight } = transformConfig;
+    const { bendConfig, warpVectors, fit = 'cover', verticalAlign = 'center', horizontalAlign = 'center', canvasWidth, canvasHeight } = transformConfig;
     const { points: maskQuadrilateral, controlPoints } = bendConfig;
 
     const width = canvasWidth;
@@ -425,7 +428,7 @@ export const transformEngine = {
     const imageAspect = image.width / image.height;
 
     // Use the position in UV calculation
-    const { uv_x, uv_y, uv_w, uv_h } = getTextureUVs(imageAspect, quadAspect, fit, position);
+    const { uv_x, uv_y, uv_w, uv_h } = getTextureUVs(imageAspect, quadAspect, fit, verticalAlign, horizontalAlign);
 
     for (let j = 0; j <= segments; j++) {
       const v = j / segments;
@@ -541,7 +544,7 @@ export const transformEngine = {
 }
 
 // Apply perspective transform using Three.js
-async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, canvasHeight, warpVectors = [], position = 'center') {
+async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, canvasHeight, warpVectors = [], verticalAlign = 'center', horizontalAlign = 'center') {
   const convertFlatArrayToPoints = (flatArray) => {
     const points = []
     for (let i = 0; i < flatArray.length; i += 2) {
@@ -577,7 +580,7 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
   const quadAspect = quadWidth / quadHeight;
 
   // Use the position in UV calculation
-  const { uv_x, uv_y, uv_w, uv_h } = getTextureUVs(imageAspect, quadAspect, fit, position);
+  const { uv_x, uv_y, uv_w, uv_h } = getTextureUVs(imageAspect, quadAspect, fit, verticalAlign, horizontalAlign);
 
   const texture = new THREE.CanvasTexture(image)
   texture.colorSpace = THREE.SRGBColorSpace

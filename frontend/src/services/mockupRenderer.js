@@ -53,6 +53,8 @@ export async function renderMockup(mockup, productImg, options = {}) {
     let transformedCanvas = null;
     const fit = config.transform?.fit || 'cover'
     const position = config.transform?.position || 'center'
+    const verticalAlign = config.transform?.verticalAlign || 'center'
+    const horizontalAlign = config.transform?.horizontalAlign || 'center'
 
     if (config.mask && config.mask.points && config.transform) {
         const transformType = config.transform.type
@@ -63,7 +65,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             transformedCanvas = await transformEngine.applyTransform(cleanProductImgCanvas, {
                 type: 'bend',
                 bendConfig: { points: denormalizedPoints, controlPoints: denormalizedControlPoints },
-                canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position,
+                canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position, verticalAlign, horizontalAlign,
                 printArea: config.transform.printArea,
                 warpVectors: config.transform.warpVectors,
                 placement: config.transform.placement
@@ -75,7 +77,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             transformedCanvas = await transformEngine.applyTransform(cleanProductImgCanvas, {
                 type: 'perspective',
                 sourcePoints, targetPoints: denormalizedTargetPoints,
-                canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position,
+                canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position, verticalAlign, horizontalAlign,
                 printArea: config.transform.printArea,
                 warpVectors: config.transform.warpVectors,
                 placement: config.transform.placement

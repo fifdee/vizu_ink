@@ -286,31 +286,55 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
   transformControls.appendChild(placementSection)
 
-  // 2.6 Image Alignment Section (NEW)
-  const alignmentSection = document.createElement('div')
-  alignmentSection.className = 'pb-4 border-b border-gray-200'
-  alignmentSection.appendChild(createSectionHeader('Image alignment'))
+  // 2.6 Vertical Alignment Section (NEW)
+  const vAlignSection = document.createElement('div')
+  vAlignSection.className = 'pb-4 border-b border-gray-200'
+  vAlignSection.appendChild(createSectionHeader('Vertical alignment'))
 
-  const alignmentModeDiv = document.createElement('div')
-  alignmentModeDiv.className = 'flex flex-wrap gap-3'
+  const vAlignModeDiv = document.createElement('div')
+  vAlignModeDiv.className = 'flex flex-wrap gap-3'
 
-  const createAlignmentRadio = (value, label, checked = false) => {
+  const createVAlignRadio = (value, label, checked = false) => {
     const wrapper = document.createElement('label')
     wrapper.className = 'flex items-center cursor-pointer'
     wrapper.innerHTML = `
-      <input type="radio" name="image_alignment" value="${value}" ${checked ? 'checked' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300">
+      <input type="radio" name="vertical_alignment" value="${value}" ${checked ? 'checked' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300">
       <span class="ml-1.5 text-xs text-gray-700 capitalize">${label}</span>
     `
     return wrapper
   }
 
-  const alignOptions = ['center', 'left', 'right', 'top', 'bottom']
-  alignOptions.forEach(opt => {
-    alignmentModeDiv.appendChild(createAlignmentRadio(opt, opt, opt === 'center'))
+  const vAlignOptions = ['top', 'center', 'bottom']
+  vAlignOptions.forEach(opt => {
+    vAlignModeDiv.appendChild(createVAlignRadio(opt, opt, opt === 'center'))
   })
-  alignmentSection.appendChild(alignmentModeDiv)
+  vAlignSection.appendChild(vAlignModeDiv)
+  transformControls.appendChild(vAlignSection)
 
-  transformControls.appendChild(alignmentSection)
+  // 2.7 Horizontal Alignment Section (NEW)
+  const hAlignSection = document.createElement('div')
+  hAlignSection.className = 'pb-4 border-b border-gray-200'
+  hAlignSection.appendChild(createSectionHeader('Horizontal alignment'))
+
+  const hAlignModeDiv = document.createElement('div')
+  hAlignModeDiv.className = 'flex flex-wrap gap-3'
+
+  const createHAlignRadio = (value, label, checked = false) => {
+    const wrapper = document.createElement('label')
+    wrapper.className = 'flex items-center cursor-pointer'
+    wrapper.innerHTML = `
+      <input type="radio" name="horizontal_alignment" value="${value}" ${checked ? 'checked' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300">
+      <span class="ml-1.5 text-xs text-gray-700 capitalize">${label}</span>
+    `
+    return wrapper
+  }
+
+  const hAlignOptions = ['left', 'center', 'right']
+  hAlignOptions.forEach(opt => {
+    hAlignModeDiv.appendChild(createHAlignRadio(opt, opt, opt === 'center'))
+  })
+  hAlignSection.appendChild(hAlignModeDiv)
+  transformControls.appendChild(hAlignSection)
 
   // 3. Print Area Section
   const printAreaSection = document.createElement('div')
@@ -1095,7 +1119,14 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     }
   })
 
-  sidebar.querySelectorAll('input[name="image_alignment"]').forEach(radio => {
+  sidebar.querySelectorAll('input[name="vertical_alignment"]').forEach(radio => {
+    radio.onchange = () => {
+      needsPerspectiveUpdate = true
+      requestAnimationFrame(updateTransform)
+    }
+  })
+
+  sidebar.querySelectorAll('input[name="horizontal_alignment"]').forEach(radio => {
     radio.onchange = () => {
       needsPerspectiveUpdate = true
       requestAnimationFrame(updateTransform)
@@ -1227,7 +1258,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     const config = {
       transform: {
         placement: sidebar.querySelector('input[name="image_placement_mode"]:checked').value,
-        position: sidebar.querySelector('input[name="image_alignment"]:checked').value,
+        verticalAlign: sidebar.querySelector('input[name="vertical_alignment"]:checked').value,
+        horizontalAlign: sidebar.querySelector('input[name="horizontal_alignment"]:checked').value,
         type: maskControlPoints.some(cp => cp !== null) ? 'bend' : 'perspective'
       }
     }
@@ -1253,7 +1285,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       fit = hasTransparency ? 'fit' : 'cover'
     }
 
-    const position = config.transform?.position || 'center'
+    const verticalAlign = config.transform?.verticalAlign || 'center'
+    const horizontalAlign = config.transform?.horizontalAlign || 'center'
 
     // Handle Print Area for "Fit" mode
     let imageToTransform = productImg
@@ -1296,9 +1329,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         drawH = paH * screenAspect / imgAspect
         drawX = paX
         // Vertical Alignment
-        if (position === 'top') {
+        if (verticalAlign === 'top') {
           drawY = paY
-        } else if (position === 'bottom') {
+        } else if (verticalAlign === 'bottom') {
           drawY = paY + (paH - drawH)
         } else {
           drawY = paY + (paH - drawH) / 2
@@ -1308,9 +1341,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         drawW = paW * imgAspect / screenAspect
         drawY = paY
         // Horizontal Alignment
-        if (position === 'left') {
+        if (horizontalAlign === 'left') {
           drawX = paX
-        } else if (position === 'right') {
+        } else if (horizontalAlign === 'right') {
           drawX = paX + (paW - drawW)
         } else {
           drawX = paX + (paW - drawW) / 2
@@ -1341,7 +1374,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         canvasHeight: baseImg.naturalHeight,
         canvasHeight: baseImg.naturalHeight,
         fit: transformFit,
-        position,
+        verticalAlign,
+        horizontalAlign,
         printArea, // Pass printArea
         debug: false // <--- Disable mesh in editor
       })
@@ -1354,7 +1388,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         canvasWidth: baseImg.naturalWidth,
         canvasHeight: baseImg.naturalHeight,
         fit: transformFit,
-        position,
+        verticalAlign,
+        horizontalAlign,
         printArea, // Pass printArea
         debug: false // <--- Disable mesh in editor
       })
@@ -1475,10 +1510,33 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             if (autoRadio) autoRadio.checked = true
           }
 
-          // Restore Image Alignment (Position)
-          if (config.transform && config.transform.position) {
-            const alignRadio = sidebar.querySelector(`input[name="image_alignment"][value="${config.transform.position}"]`)
-            if (alignRadio) alignRadio.checked = true
+          // Restore Image Alignment (Vertical/Horizontal)
+          if (config.transform) {
+            let vAlign = 'center'
+            let hAlign = 'center'
+
+            if (config.transform.verticalAlign) {
+              vAlign = config.transform.verticalAlign
+            }
+            if (config.transform.horizontalAlign) {
+              hAlign = config.transform.horizontalAlign
+            }
+
+            // Backward compatibility for 'position'
+            if (!config.transform.verticalAlign && !config.transform.horizontalAlign && config.transform.position) {
+              const pos = config.transform.position
+              if (pos.includes('top')) vAlign = 'top'
+              else if (pos.includes('bottom')) vAlign = 'bottom'
+
+              if (pos.includes('left')) hAlign = 'left'
+              else if (pos.includes('right')) hAlign = 'right'
+            }
+
+            const vRadio = sidebar.querySelector(`input[name="vertical_alignment"][value="${vAlign}"]`)
+            if (vRadio) vRadio.checked = true
+
+            const hRadio = sidebar.querySelector(`input[name="horizontal_alignment"][value="${hAlign}"]`)
+            if (hRadio) hRadio.checked = true
           }
 
           configLoaded = true
@@ -2643,7 +2701,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     }))
 
     const placementMode = sidebar.querySelector('input[name="image_placement_mode"]:checked').value
-    const position = sidebar.querySelector('input[name="image_alignment"]:checked').value
+    const verticalAlign = sidebar.querySelector('input[name="vertical_alignment"]:checked').value
+    const horizontalAlign = sidebar.querySelector('input[name="horizontal_alignment"]:checked').value
     const enableSampleImage = sidebar.querySelector('#enable_sample_image').checked
     const sampleImageFile = sidebar.querySelector('#sample_image').files[0]
 
@@ -2660,7 +2719,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
           controlPoints: normalizedControlPoints,
         },
         placement: placementMode,
-        position: position,
+        verticalAlign: verticalAlign,
+        horizontalAlign: horizontalAlign,
         printArea: printArea,
         warpVectors: normalizedWarpVectors
       }
@@ -2675,7 +2735,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         type: 'perspective',
         targetPoints: targetPoints,
         placement: placementMode,
-        position: position,
+        verticalAlign: verticalAlign,
+        horizontalAlign: horizontalAlign,
         printArea: printArea,
         warpVectors: normalizedWarpVectors
       }
