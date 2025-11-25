@@ -113,12 +113,12 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     return btn
   }
 
-  const polyBtn = createToolBtn('poly', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>', 'Polygon', true)
+  const polyBtn = createToolBtn('poly', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>', 'Polygon')
   const curveBtn = createToolBtn('curve', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 12c0-4.418-3.582-8-8-8m0 0v4m0-4h4m4 4c0 4.418 3.582 8 8 8m0 0v-4m0 4h-4" /></svg>', 'Curve')
   const brushBtn = createToolBtn('brush', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>', 'Brush')
   const rectBtn = createToolBtn('rect', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2z" /></svg>', 'Rect')
   const circleBtn = createToolBtn('circle', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>', 'Circle')
-  const magicBtn = createToolBtn('magic', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>', 'Magic')
+  const magicBtn = createToolBtn('magic', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>', 'Magic', true)
 
   toolsGrid.appendChild(magicBtn)
   toolsGrid.appendChild(polyBtn)
@@ -146,7 +146,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   // Threshold (Magic Wand)
   const thresholdSection = document.createElement('div')
   thresholdSection.id = 'threshold-section'
-  thresholdSection.className = 'hidden'
+  thresholdSection.className = ''
   thresholdSection.innerHTML = `
     <div class="flex justify-between mb-2">
       <label class="text-sm font-medium text-gray-700">Threshold</label>
@@ -252,7 +252,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   placementSection.appendChild(createSectionHeader('Image placement mode'))
 
   const placementModeDiv = document.createElement('div')
-  placementModeDiv.className = 'space-y-2'
+  placementModeDiv.className = 'flex space-x-4 items-center'
 
   const createPlacementRadio = (value, label, checked = false) => {
     const wrapper = document.createElement('label')
@@ -285,6 +285,32 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   placementSection.appendChild(placementModeDiv)
 
   transformControls.appendChild(placementSection)
+
+  // 2.6 Image Alignment Section (NEW)
+  const alignmentSection = document.createElement('div')
+  alignmentSection.className = 'pb-4 border-b border-gray-200'
+  alignmentSection.appendChild(createSectionHeader('Image alignment'))
+
+  const alignmentModeDiv = document.createElement('div')
+  alignmentModeDiv.className = 'flex flex-wrap gap-3'
+
+  const createAlignmentRadio = (value, label, checked = false) => {
+    const wrapper = document.createElement('label')
+    wrapper.className = 'flex items-center cursor-pointer'
+    wrapper.innerHTML = `
+      <input type="radio" name="image_alignment" value="${value}" ${checked ? 'checked' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300">
+      <span class="ml-1.5 text-xs text-gray-700 capitalize">${label}</span>
+    `
+    return wrapper
+  }
+
+  const alignOptions = ['center', 'left', 'right', 'top', 'bottom']
+  alignOptions.forEach(opt => {
+    alignmentModeDiv.appendChild(createAlignmentRadio(opt, opt, opt === 'center'))
+  })
+  alignmentSection.appendChild(alignmentModeDiv)
+
+  transformControls.appendChild(alignmentSection)
 
   // 3. Print Area Section
   const printAreaSection = document.createElement('div')
@@ -337,38 +363,16 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   `
   sampleControls.appendChild(fileInputDiv)
 
-  // Placement Mode
+  // Placement Mode (Removed redundant fit_mode, using main image_placement_mode)
   const placementDiv = document.createElement('div')
   placementDiv.innerHTML = `
-    <label class="block text-xs font-medium text-gray-700 mb-1">Preview Placement Mode</label>
-    <div class="flex space-x-3">
-      <label class="flex items-center cursor-pointer">
-        <input type="radio" name="fit_mode" value="cover" checked class="h-3 w-3 text-primary-600 focus:ring-primary-500 border-gray-300" />
-        <span class="ml-1.5 text-xs text-gray-600">Cover</span>
-      </label>
-      <label class="flex items-center cursor-pointer">
-        <input type="radio" name="fit_mode" value="fit" class="h-3 w-3 text-primary-600 focus:ring-primary-500 border-gray-300" />
-        <span class="ml-1.5 text-xs text-gray-600">Fit</span>
-      </label>
+    <div class="text-xs text-gray-500 italic">
+      Preview uses "Image placement mode" setting above.
     </div>
   `
   sampleControls.appendChild(placementDiv)
 
-  // Position Selector (Only for Fit/Cover?) - Let's keep it generally available if needed, or hide it.
-  // User didn't explicitly ask for Position selector removal, but "Placement Mode" usually implies Fit/Cover.
-  // Let's keep Position selector inside sample controls for completeness as it was there before.
-  const positionDiv = document.createElement('div')
-  positionDiv.innerHTML = `
-    <label class="block text-xs font-medium text-gray-700 mb-1">Position</label>
-    <select id="position_selector" class="input-field text-xs w-full py-1">
-      <option value="center">Center</option>
-      <option value="top">Top</option>
-      <option value="bottom">Bottom</option>
-      <option value="left">Left</option>
-      <option value="right">Right</option>
-    </select>
-  `
-  sampleControls.appendChild(positionDiv)
+  // Removed Position Selector as requested
 
   sampleSection.appendChild(sampleControls)
   transformControls.appendChild(sampleSection)
@@ -1012,6 +1016,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   // Perspective Tools
   sidebar.querySelector('#perspective-tools button').onclick = () => { // Fit to Mask
     fitTransformToMask(true)
+    isCollisionActive = false
+    showConstraintWarning(false)
     draw()
     needsPerspectiveUpdate = true
     requestAnimationFrame(updateTransform)
@@ -1082,17 +1088,20 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     }
   }
 
-  sidebar.querySelectorAll('input[name="fit_mode"]').forEach(radio => {
+  sidebar.querySelectorAll('input[name="image_placement_mode"]').forEach(radio => {
     radio.onchange = () => {
       needsPerspectiveUpdate = true
       requestAnimationFrame(updateTransform)
     }
   })
 
-  sidebar.querySelector('#position_selector').onchange = () => {
-    needsPerspectiveUpdate = true
-    requestAnimationFrame(updateTransform)
-  }
+  sidebar.querySelectorAll('input[name="image_alignment"]').forEach(radio => {
+    radio.onchange = () => {
+      needsPerspectiveUpdate = true
+      requestAnimationFrame(updateTransform)
+    }
+  })
+
 
   // Helper: Smart Clip Path (for Transform Mode preview)
   function applySmartClipPath(ctx, quadPoints, controlPoints, width, height) {
@@ -1217,39 +1226,45 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     const productImg = sampleImage
     const config = {
       transform: {
-        fit: sidebar.querySelector('input[name="fit_mode"]:checked').value,
-        position: sidebar.querySelector('#position_selector').value,
+        placement: sidebar.querySelector('input[name="image_placement_mode"]:checked').value,
+        position: sidebar.querySelector('input[name="image_alignment"]:checked').value,
         type: maskControlPoints.some(cp => cp !== null) ? 'bend' : 'perspective'
       }
     }
+    console.log('generatePreview config', config.transform);
 
     const previewCanvas = document.createElement('canvas')
-    previewCanvas.width = baseImg.naturalWidth // Use naturalWidth
-    previewCanvas.height = baseImg.naturalHeight // Use naturalHeight
+    previewCanvas.width = baseImg.naturalWidth
+    previewCanvas.height = baseImg.naturalHeight
     const prevCtx = previewCanvas.getContext('2d')
     prevCtx.imageSmoothingEnabled = true
     prevCtx.imageSmoothingQuality = 'high'
 
     // Draw Base
-    prevCtx.drawImage(baseImg, 0, 0, baseImg.naturalWidth, baseImg.naturalHeight) // Draw with natural dimensions
+    prevCtx.drawImage(baseImg, 0, 0, baseImg.naturalWidth, baseImg.naturalHeight)
 
     // Transform Product
     let transformedCanvas = null
-    const fit = config.transform?.fit || 'cover'
-    const position = config.transform?.position || 'center'
+    // Resolve Auto Mode
+    let placement = config.transform?.placement || 'cover'
+    let fit = placement
+    if (placement === 'auto') {
+      const hasTransparency = transformEngine.detectTransparency(productImg)
+      fit = hasTransparency ? 'fit' : 'cover'
+    }
 
-    // Points are already in image space
-    const scaledQuad = maskQuadrilateral
-    const scaledCPs = maskControlPoints
+    const position = config.transform?.position || 'center'
 
     // Handle Print Area for "Fit" mode
     let imageToTransform = productImg
     let transformFit = fit
 
+    // Points are already in image space
+    const scaledQuad = maskQuadrilateral
+    const scaledCPs = maskControlPoints
+
     if (fit === 'fit' && printArea) {
-      // Compose image into Print Area on a temp canvas
-      // We use a large enough canvas to maintain quality
-      // Let's use the base image dimensions as the "texture space"
+      // (Print Area logic remains the same...)
       const texWidth = baseImg.naturalWidth
       const texHeight = baseImg.naturalHeight
       const texCanvas = document.createElement('canvas')
@@ -1257,293 +1272,57 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       texCanvas.height = texHeight
       const texCtx = texCanvas.getContext('2d')
 
-      // Calculate pixel rect for print area in texture space
       const paX = printArea.x * texWidth
       const paY = printArea.y * texHeight
       const paW = printArea.w * texWidth
       const paH = printArea.h * texHeight
 
-      // Calculate visual aspect ratio of the print area on screen (accounting for perspective)
-      // We use the helper getPointAtUV which returns points in "world/image" space
       const pTL = getPointAtUV(printArea.x, printArea.y)
       const pTR = getPointAtUV(printArea.x + printArea.w, printArea.y)
       const pBL = getPointAtUV(printArea.x, printArea.y + printArea.h)
       const pBR = getPointAtUV(printArea.x + printArea.w, printArea.y + printArea.h)
 
       const dist = (p1, p2) => Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2))
-
       const avgWidth = (dist(pTL, pTR) + dist(pBL, pBR)) / 2
       const avgHeight = (dist(pTL, pBL) + dist(pTR, pBR)) / 2
 
-      // Prevent division by zero
       const screenAspect = (avgHeight > 0) ? avgWidth / avgHeight : 1
       const imgAspect = productImg.width / productImg.height
 
       let drawW, drawH, drawX, drawY
 
       if (imgAspect > screenAspect) {
-        // Image is visually wider than the print area box: fit to width
-        // drawW in texture space is full width
         drawW = paW
-        // drawH in texture space needs to be adjusted so that visual height is correct
-        // Formula: drawH = paH * screenAspect / imgAspect
         drawH = paH * screenAspect / imgAspect
-
         drawX = paX
-        drawY = paY + (paH - drawH) / 2
+        // Vertical Alignment
+        if (position === 'top') {
+          drawY = paY
+        } else if (position === 'bottom') {
+          drawY = paY + (paH - drawH)
+        } else {
+          drawY = paY + (paH - drawH) / 2
+        }
       } else {
-        // Image is visually taller: fit to height
         drawH = paH
-        // Formula: drawW = paW * imgAspect / screenAspect
         drawW = paW * imgAspect / screenAspect
-
         drawY = paY
-        drawX = paX + (paW - drawW) / 2
+        // Horizontal Alignment
+        if (position === 'left') {
+          drawX = paX
+        } else if (position === 'right') {
+          drawX = paX + (paW - drawW)
+        } else {
+          drawX = paX + (paW - drawW) / 2
+        }
       }
 
-      // Clear canvas first (transparent)
       texCtx.clearRect(0, 0, texWidth, texHeight)
       texCtx.drawImage(productImg, drawX, drawY, drawW, drawH)
 
       imageToTransform = texCanvas
-      transformFit = 'fill' // We already fitted it, so just fill the quad with this texture
+      transformFit = 'fill'
     }
-
-
-
-    // Apply Warping if vectors exist
-    if (warpVectors.length > 0) {
-      // Handle 'cover' or 'fit' mode if not already fitted to print area
-      if (transformFit !== 'fill') {
-        // We need to pre-process the image to fit/cover the quad dimensions
-        // But since we are warping a mesh, we can just map the mesh UVs to the correct part of the image?
-        // Or simpler: Draw the image into a temp canvas with the correct aspect ratio (cover/fit)
-        // and use that as the texture.
-
-        const tempTex = document.createElement('canvas')
-        tempTex.width = baseImg.naturalWidth
-        tempTex.height = baseImg.naturalHeight
-        const tCtx = tempTex.getContext('2d')
-
-        // Use helper logic or re-implement simple fit/cover
-        // Calculate Quad Dimensions (approximate)
-        const p0 = maskQuadrilateral[0]
-        const p1 = maskQuadrilateral[1]
-        const p2 = maskQuadrilateral[2]
-        const p3 = maskQuadrilateral[3]
-
-        const topW = Math.sqrt((p1.x - p0.x) ** 2 + (p1.y - p0.y) ** 2)
-        const bottomW = Math.sqrt((p2.x - p3.x) ** 2 + (p2.y - p3.y) ** 2)
-        const leftH = Math.sqrt((p3.x - p0.x) ** 2 + (p3.y - p0.y) ** 2)
-        const rightH = Math.sqrt((p2.x - p1.x) ** 2 + (p2.y - p1.y) ** 2)
-
-        const quadW = (topW + bottomW) / 2
-        const quadH = (leftH + rightH) / 2
-
-        // Set tempTex size to Quad size (or scaled)
-        // We want high quality, so maybe use max(quadW, quadH) or baseImg size?
-        // Using baseImg size is safer for resolution.
-        // But we need to draw the image such that it covers the ASPECT RATIO of the quad.
-
-        const quadAspect = quadW / quadH
-        const imgAspect = productImg.width / productImg.height
-
-        let drawW, drawH, drawX, drawY
-
-        // We draw into tempTex (which is baseImg size)
-        // But we want the content to be "covered" relative to the quad aspect.
-        // This is tricky because we map the WHOLE tempTex to the Quad.
-        // So tempTex aspect ratio is effectively "stretched" to Quad aspect ratio.
-        // So we need to pre-distort the image in tempTex so that when stretched, it looks correct.
-        // OR, we just crop the image to the Quad aspect ratio and draw it filling the tempTex.
-
-        if (transformFit === 'cover') {
-          if (imgAspect > quadAspect) {
-            // Image is wider than quad: Crop width
-            // We want the drawn image to fill tempTex (0,0,w,h)
-            // But we want to sample a subset of productImg.
-            // Source Crop:
-            const srcH = productImg.height
-            const srcW = srcH * quadAspect
-            const srcX = (productImg.width - srcW) / 2
-            const srcY = 0
-
-            tCtx.drawImage(productImg, srcX, srcY, srcW, srcH, 0, 0, tempTex.width, tempTex.height)
-          } else {
-            // Image is taller than quad: Crop height
-            const srcW = productImg.width
-            const srcH = srcW / quadAspect
-            const srcX = 0
-            const srcY = (productImg.height - srcH) / 2
-
-            tCtx.drawImage(productImg, srcX, srcY, srcW, srcH, 0, 0, tempTex.width, tempTex.height)
-          }
-        } else { // fit (contain)
-          // We want to fit the image inside the quad aspect.
-          // So we draw the image into tempTex such that when tempTex is stretched to Quad, the image is correct.
-          // This means we need to "letterbox" inside tempTex.
-
-          // If we draw full tempTex, it gets stretched to Quad.
-          // So we need to draw the image in tempTex with the INVERSE distortion?
-          // No, simpler:
-          // We want the final result to show the full image, centered, with aspect preserved.
-          // If we map tempTex -> Quad.
-          // We need to draw the image in tempTex such that:
-          // (drawW / tempTex.width) * quadW / ((drawH / tempTex.height) * quadH) = imgAspect
-
-          // Let's just use the same logic as 'cover' but with 'contain' (letterboxing).
-          // We clear tempTex (transparent).
-          // We draw image centered.
-
-          if (imgAspect > quadAspect) {
-            // Image is wider: Fit to width
-            // We want to use full width of tempTex.
-            // Height should be such that aspect is preserved.
-            // drawW = tempTex.width
-            // drawH = ?
-            // Final Aspect = (drawW/tempTex.width * quadW) / (drawH/tempTex.height * quadH) = imgAspect
-            // (1 * quadW) / (drawH/tempTex.height * quadH) = imgAspect
-            // quadW / (drawH/tempTex.height * quadH) = imgAspect
-            // quadAspect / (drawH/tempTex.height) = imgAspect
-            // drawH/tempTex.height = quadAspect / imgAspect
-            // drawH = tempTex.height * (quadAspect / imgAspect)
-
-            drawW = tempTex.width
-            drawH = tempTex.height * (quadAspect / imgAspect)
-            drawX = 0
-            drawY = (tempTex.height - drawH) / 2
-          } else {
-            // Image is taller: Fit to height
-            // drawH = tempTex.height
-            // drawW/tempTex.width = imgAspect / quadAspect
-            // drawW = tempTex.width * (imgAspect / quadAspect)
-
-            drawH = tempTex.height
-            drawW = tempTex.width * (imgAspect / quadAspect)
-            drawY = 0
-            drawX = (tempTex.width - drawW) / 2
-          }
-
-          tCtx.drawImage(productImg, drawX, drawY, drawW, drawH)
-        }
-
-        imageToTransform = tempTex
-        transformFit = 'fill'
-      }
-
-      // We need to warp the imageToTransform BEFORE applying perspective?
-      // Or AFTER?
-      // If we warp before, we are warping the flat texture.
-      // If we warp after, we are warping the perspective-transformed image.
-      // The vectors are drawn on the screen (perspective transformed).
-      // So logically, the warp should happen in screen space?
-      // BUT, `transformEngine` takes a source image and maps it to a quad.
-      // If we want to warp the result, we need to modify the mapping.
-      // Modifying the mapping (grid) is the most robust way.
-
-      // Instead of simple perspective transform, we will use a mesh warp.
-      // We create a grid of points, distort them with perspective, AND then distort them with warp vectors.
-      // Then we map the texture to this distorted grid.
-
-      const gridRes = 20 // 20x20 grid
-      const gridPoints = []
-      const uvs = []
-
-      for (let y = 0; y <= gridRes; y++) {
-        for (let x = 0; x <= gridRes; x++) {
-          const u = x / gridRes
-          const v = y / gridRes
-          uvs.push([u, v])
-
-          // 1. Apply Perspective
-          const p = getPointAtUV(u, v) // This uses the current maskQuadrilateral
-
-          // 2. Apply Warp Vectors
-          // Simple inverse distance weighting or similar influence
-          let wx = p.x
-          let wy = p.y
-
-          warpVectors.forEach(vec => {
-            const start = vec.start
-            const end = vec.end
-            // Vector from start to point
-            const dx = wx - start.x
-            const dy = wy - start.y
-            const dist = Math.sqrt(dx * dx + dy * dy)
-
-            // Influence radius
-            const radius = 100 // Fixed radius for now, or make it dynamic?
-
-            if (dist < radius) {
-              // Falloff function (smoothstep-like)
-              const influence = (1 - dist / radius) ** 2
-              const moveX = end.x - start.x
-              const moveY = end.y - start.y
-
-              wx += moveX * influence
-              wy += moveY * influence
-            }
-          })
-
-          gridPoints.push(wx, wy)
-        }
-      }
-
-      // Use 'mesh' transform type if supported, or 'custom'?
-      // transformEngine might not support generic mesh yet.
-      // If not, we might need to implement a simple mesh renderer here or extend transformEngine.
-      // Let's check transformEngine capabilities.
-      // Assuming transformEngine only supports 'perspective' and 'bend'.
-      // 'bend' uses a specific Bezier logic.
-      // We might need to pass a custom grid to transformEngine if we want to use it.
-      // Or we can implement a simple mesh warp here using a temporary canvas and triangulation.
-      // For now, let's assume we can pass 'mesh' to transformEngine or we implement a fallback.
-      // Since I can't easily see transformEngine right now, I'll implement a simple mesh renderer here using the existing context?
-      // No, generatePreview expects a canvas return.
-
-      // Let's try to use 'bend' but with our own points? No, 'bend' is specific.
-      // Let's implement a simple mesh warp using canvas triangle subdivision.
-
-      const warpedCanvas = document.createElement('canvas')
-      warpedCanvas.width = baseImg.naturalWidth
-      warpedCanvas.height = baseImg.naturalHeight
-      const wCtx = warpedCanvas.getContext('2d')
-
-      // Draw using triangles
-      // We need to map texture (imageToTransform) to the distorted grid (gridPoints)
-      // Texture coordinates are uvs.
-
-      const texW = imageToTransform.width
-      const texH = imageToTransform.height
-
-      for (let y = 0; y < gridRes; y++) {
-        for (let x = 0; x < gridRes; x++) {
-          const i1 = y * (gridRes + 1) + x
-          const i2 = i1 + 1
-          const i3 = (y + 1) * (gridRes + 1) + x
-          const i4 = i3 + 1
-
-          // Triangle 1: i1, i2, i3
-          drawTexturedTriangle(
-            wCtx, imageToTransform,
-            gridPoints[i1 * 2], gridPoints[i1 * 2 + 1], uvs[i1][0] * texW, uvs[i1][1] * texH,
-            gridPoints[i2 * 2], gridPoints[i2 * 2 + 1], uvs[i2][0] * texW, uvs[i2][1] * texH,
-            gridPoints[i3 * 2], gridPoints[i3 * 2 + 1], uvs[i3][0] * texW, uvs[i3][1] * texH
-          )
-
-          // Triangle 2: i2, i4, i3
-          drawTexturedTriangle(
-            wCtx, imageToTransform,
-            gridPoints[i2 * 2], gridPoints[i2 * 2 + 1], uvs[i2][0] * texW, uvs[i2][1] * texH,
-            gridPoints[i4 * 2], gridPoints[i4 * 2 + 1], uvs[i4][0] * texW, uvs[i4][1] * texH,
-            gridPoints[i3 * 2], gridPoints[i3 * 2 + 1], uvs[i3][0] * texW, uvs[i3][1] * texH
-          )
-        }
-      }
-
-      transformedCanvas = warpedCanvas
-    }
-
 
     // Normalize warp vectors
     const normalizedWarpVectors = warpVectors.map(v => ({
@@ -1551,56 +1330,34 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       end: { x: v.end.x / baseImg.naturalWidth, y: v.end.y / baseImg.naturalHeight }
     }))
 
+    // FIX: Removed dead manual warping code here
+    // FIX: Added debug: false to engine calls
     if (config.transform.type === 'bend') {
       transformedCanvas = await transformEngine.applyTransform(imageToTransform, {
         type: 'bend',
         bendConfig: { points: scaledQuad, controlPoints: scaledCPs },
-        warpVectors: normalizedWarpVectors, // Pass normalized warp vectors
-        canvasWidth: baseImg.naturalWidth, canvasHeight: baseImg.naturalHeight, fit: transformFit, position // Use natural dimensions
+        warpVectors: normalizedWarpVectors,
+        canvasWidth: baseImg.naturalWidth,
+        canvasHeight: baseImg.naturalHeight,
+        canvasHeight: baseImg.naturalHeight,
+        fit: transformFit,
+        position,
+        printArea, // Pass printArea
+        debug: false // <--- Disable mesh in editor
       })
     } else {
       const targetPoints = scaledQuad.reduce((acc, p) => [...acc, p.x, p.y], [])
       transformedCanvas = await transformEngine.applyTransform(imageToTransform, {
         type: 'perspective',
         targetPoints: targetPoints,
-        warpVectors: normalizedWarpVectors, // Pass normalized warp vectors
-        canvasWidth: baseImg.naturalWidth, canvasHeight: baseImg.naturalHeight, fit: transformFit, position // Use natural dimensions
+        warpVectors: normalizedWarpVectors,
+        canvasWidth: baseImg.naturalWidth,
+        canvasHeight: baseImg.naturalHeight,
+        fit: transformFit,
+        position,
+        printArea, // Pass printArea
+        debug: false // <--- Disable mesh in editor
       })
-    }
-
-    // Helper for textured triangle
-    function drawTexturedTriangle(ctx, img, x0, y0, u0, v0, x1, y1, u1, v1, x2, y2, u2, v2) {
-      ctx.save()
-      ctx.beginPath()
-      ctx.moveTo(x0, y0)
-      ctx.lineTo(x1, y1)
-      ctx.lineTo(x2, y2)
-      ctx.closePath()
-      ctx.clip()
-
-      // Affine transform to map texture triangle to screen triangle
-      // x = a*u + b*v + c
-      // y = d*u + e*v + f
-      // Solve for a,b,c,d,e,f
-
-      const det = (u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0)
-      if (det === 0) {
-        ctx.restore()
-        return
-      }
-
-      const idet = 1 / det
-      const a = (idet * ((x1 - x0) * (v2 - v0) - (x2 - x0) * (v1 - v0)))
-      const b = (idet * ((x2 - x0) * (u1 - u0) - (x1 - x0) * (u2 - u0)))
-      const c = x0 - a * u0 - b * v0
-
-      const d = (idet * ((y1 - y0) * (v2 - v0) - (y2 - y0) * (v1 - v0)))
-      const e = (idet * ((y2 - y0) * (u1 - u0) - (y1 - y0) * (u2 - u0)))
-      const f = y0 - d * u0 - e * v0
-
-      ctx.transform(a, d, b, e, c, f)
-      ctx.drawImage(img, 0, 0)
-      ctx.restore()
     }
 
     if (transformedCanvas) {
@@ -1609,14 +1366,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       tempCtx.canvas.width = previewCanvas.width
       tempCtx.canvas.height = previewCanvas.height
 
-      // Draw transformed product
       tempCtx.drawImage(transformedCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
-
-      // Mask with drawn mask
       tempCtx.globalCompositeOperation = 'destination-in'
       tempCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
-
-      // Draw result to preview
       prevCtx.drawImage(tempCtx.canvas, 0, 0)
     }
 
@@ -1628,7 +1380,6 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     tempCtx.drawImage(baseImg, 0, 0, previewCanvas.width, previewCanvas.height)
     const baseData = tempCtx.getImageData(0, 0, previewCanvas.width, previewCanvas.height).data
 
-    // Simple volume shading
     const shadingCanvas = document.createElement('canvas')
     shadingCanvas.width = previewCanvas.width
     shadingCanvas.height = previewCanvas.height
@@ -1636,9 +1387,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     const shadingID = shadingCtx.createImageData(previewCanvas.width, previewCanvas.height)
     const sData = shadingID.data
 
-    // Calculate avg luminance
     let totalLum = 0, count = 0
-    for (let i = 0; i < baseData.length; i += 16) { // sample
+    for (let i = 0; i < baseData.length; i += 16) {
       totalLum += baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
       count++
     }
@@ -1652,17 +1402,14 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     }
     shadingCtx.putImageData(shadingID, 0, 0)
 
-    // Mask shading with product
     if (transformedCanvas) {
       shadingCtx.globalCompositeOperation = 'destination-in'
       shadingCtx.drawImage(transformedCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
     }
 
-    // Apply mask to shading
     shadingCtx.globalCompositeOperation = 'destination-in'
     shadingCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
 
-    // Blend shading
     prevCtx.save()
     prevCtx.globalCompositeOperation = 'hard-light'
     prevCtx.globalAlpha = 0.8
@@ -1726,6 +1473,12 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
           } else if (config.transform) { // Default to auto if not present (backward compatibility)
             const autoRadio = sidebar.querySelector('input[name="image_placement_mode"][value="auto"]')
             if (autoRadio) autoRadio.checked = true
+          }
+
+          // Restore Image Alignment (Position)
+          if (config.transform && config.transform.position) {
+            const alignRadio = sidebar.querySelector(`input[name="image_alignment"][value="${config.transform.position}"]`)
+            if (alignRadio) alignRadio.checked = true
           }
 
           configLoaded = true
@@ -2006,8 +1759,6 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     // Draw Brush Cursor or Shape Preview
     if (mode === 'clipping' && lastDrawPos) {
       ctx.save()
-      ctx.translate(offset.x, offset.y)
-      ctx.scale(scale, scale)
 
       ctx.strokeStyle = drawMode === 'erase' ? '#EF4444' : 'white'
       ctx.lineWidth = 1 / scale
@@ -2048,8 +1799,6 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     // Draw Polygon/Curve Preview
     if (mode === 'clipping' && (drawingTool === 'poly' || drawingTool === 'curve') && polyPoints.length > 0) {
       ctx.save()
-      ctx.translate(offset.x, offset.y)
-      ctx.scale(scale, scale)
 
       ctx.strokeStyle = drawMode === 'erase' ? '#EF4444' : '#3B82F6'
       ctx.lineWidth = 2 / scale
@@ -2304,19 +2053,21 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     const enableSampleImage = sidebar.querySelector('#enable_sample_image') ? sidebar.querySelector('#enable_sample_image').checked : false
 
     if (mode === 'clipping') {
-      lastDrawPos = { x, y } // Update current mouse pos for cursor drawing
+      // FIX: Draw BEFORE updating lastDrawPos to create a connecting line
       if (isDrawing) {
-        if (drawingTool === 'brush') {
+        if (drawingTool === 'brush' || drawingTool === 'erase') { // ensure tool check if needed, or just drawOnMask
           drawOnMask(x, y)
         } else if (drawingTool === 'poly' || drawingTool === 'curve') {
-          // Just redraw to show preview line
           draw()
         } else {
-          // For shapes, we just redraw to show the preview (handled in draw())
           draw()
         }
-      } else {
-        draw() // Redraw to show cursor
+      }
+
+      lastDrawPos = { x, y } // Update position AFTER drawing
+
+      if (!isDrawing) {
+        draw() // Just redraw cursor if not drawing
       }
     } else if (mode === 'transform') {
       // Warping Interaction
@@ -2548,7 +2299,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       }
       needsPerspectiveUpdate = true
       requestAnimationFrame(updateTransform)
-      // No generateConfig() here, as mouseleave might not mean final state
+      // No generateConfig() here, as mouseleave might not be a final state
     }
   })
 
@@ -2891,9 +2642,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       end: { x: v.end.x / img.naturalWidth, y: v.end.y / img.naturalHeight }
     }))
 
-    const fitMode = sidebar.querySelector('input[name="fit_mode"]:checked').value
     const placementMode = sidebar.querySelector('input[name="image_placement_mode"]:checked').value
-    const position = sidebar.querySelector('#position_selector').value
+    const position = sidebar.querySelector('input[name="image_alignment"]:checked').value
     const enableSampleImage = sidebar.querySelector('#enable_sample_image').checked
     const sampleImageFile = sidebar.querySelector('#sample_image').files[0]
 
@@ -2909,7 +2659,6 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
           points: normalizedMaskQuadrilateral,
           controlPoints: normalizedControlPoints,
         },
-        fit: fitMode,
         placement: placementMode,
         position: position,
         printArea: printArea,
@@ -2925,7 +2674,6 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       transformConfig = {
         type: 'perspective',
         targetPoints: targetPoints,
-        fit: fitMode,
         placement: placementMode,
         position: position,
         printArea: printArea,
@@ -3002,47 +2750,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     return cachedMaskBB
   }
 
-  function calculateBoundaryPoints() {
-    const w = maskCanvas.width
-    const h = maskCanvas.height
-    const data = maskCtx.getImageData(0, 0, w, h).data
-    const points = []
-    const step = 10 // Sample every 10 pixels
-
-    // Scan rows
-    for (let y = 0; y < h; y += step) {
-      let minX = -1, maxX = -1
-      for (let x = 0; x < w; x++) {
-        if (data[(y * w + x) * 4 + 3] > 0) {
-          if (minX === -1) minX = x
-          maxX = x
-        }
-      }
-      if (minX !== -1) {
-        points.push({ x: minX, y })
-        points.push({ x: maxX, y })
-      }
-    }
-
-    // Scan cols
-    for (let x = 0; x < w; x += step) {
-      let minY = -1, maxY = -1
-      for (let y = 0; y < h; y++) {
-        if (data[(y * w + x) * 4 + 3] > 0) {
-          if (minY === -1) minY = y
-          maxY = y
-        }
-      }
-      if (minY !== -1) {
-        points.push({ x, y: minY })
-        points.push({ x, y: maxY })
-      }
-    }
-    boundaryPoints = points
-  }
-
   // Reusing a single path object to avoid GC churn if possible, 
   // but Path2D constructor is cheap enough for mousemove.
+  /*
   function checkMaskCoverage(quad, cps) {
     if (boundaryPoints.length === 0) return true
 
@@ -3070,6 +2780,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     }
     return true
   }
+  */
 
   // Load sample image function
   function loadSampleImage(file) {
@@ -3100,13 +2811,13 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     })
   })
 
-  const positionSelector = sidebar.querySelector('#position_selector')
-  positionSelector.addEventListener('change', () => {
-    needsPerspectiveUpdate = true
-    draw()
-    requestAnimationFrame(updateTransform)
-    generateConfig()
-  })
+  // const positionSelector = sidebar.querySelector('#position_selector') // Removed
+  // positionSelector.addEventListener('change', () => {
+  //   needsPerspectiveUpdate = true
+  //   draw()
+  //   requestAnimationFrame(updateTransform)
+  //   generateConfig()
+  // })
 
   const enableSampleCheckbox = sidebar.querySelector('#enable_sample_image')
   const sampleUploadInput = sidebar.querySelector('#sample_image')

@@ -16,26 +16,26 @@ function prepareImageForFitMode(image, quadAspect, position = 'center') {
   const imageAspect = image.width / image.height;
 
   // Calculate padding needed
-  let paddedWidth, paddedHeight, offsetX, offsetY;
+  let paddedWidth, paddedHeight;
 
   if (imageAspect > quadAspect) {
-    // Image is wider - need vertical padding
+    // Image is wider relative to quad - fits width, needs height padding (vertical bars)
     paddedWidth = image.width;
     paddedHeight = image.width / quadAspect;
-    offsetX = 0;
-    offsetY = (paddedHeight - image.height) / 2;
   } else {
-    // Image is taller - need horizontal padding
+    // Image is taller relative to quad - fits height, needs width padding (horizontal bars)
     paddedWidth = image.height * quadAspect;
     paddedHeight = image.height;
-    offsetX = (paddedWidth - image.width) / 2;
-    offsetY = 0;
   }
 
-  // Adjust position
-  // Default to center
-  offsetX = (paddedWidth - image.width) / 2;
-  offsetY = (paddedHeight - image.height) / 2;
+  // Calculate Offsets
+  // Start with centered defaults
+  let offsetX = (paddedWidth - image.width) / 2;
+  let offsetY = (paddedHeight - image.height) / 2;
+
+  // Apply alignment overrides
+  // Note: We only override the axis where there is extra space. 
+  // e.g. If image fits width perfectly, offsetX is 0 regardless of 'left'/'right'.
 
   if (position === 'top') {
     offsetY = 0;
@@ -46,13 +46,17 @@ function prepareImageForFitMode(image, quadAspect, position = 'center') {
   } else if (position === 'right') {
     offsetX = paddedWidth - image.width;
   } else if (position === 'top-left') {
-    offsetX = 0; offsetY = 0;
+    offsetX = 0;
+    offsetY = 0;
   } else if (position === 'top-right') {
-    offsetX = paddedWidth - image.width; offsetY = 0;
+    offsetX = paddedWidth - image.width;
+    offsetY = 0;
   } else if (position === 'bottom-left') {
-    offsetX = 0; offsetY = paddedHeight - image.height;
+    offsetX = 0;
+    offsetY = paddedHeight - image.height;
   } else if (position === 'bottom-right') {
-    offsetX = paddedWidth - image.width; offsetY = paddedHeight - image.height;
+    offsetX = paddedWidth - image.width;
+    offsetY = paddedHeight - image.height;
   }
 
   // Create padded canvas with transparent background
@@ -62,29 +66,52 @@ function prepareImageForFitMode(image, quadAspect, position = 'center') {
   // Ensure transparent background
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  // Draw image with offset
+  // Draw image with calculated offset
   ctx.drawImage(image, offsetX, offsetY);
 
   return canvas;
 }
 
-function getTextureUVs(imageAspect, quadAspect, fit) {
+function getTextureUVs(imageAspect, quadAspect, fit, position = 'center') {
   let uv_x = 0, uv_y = 0, uv_w = 1, uv_h = 1;
 
   if (fit === 'cover') {
     // Crop image to fill entire quad (may crop edges)
     if (imageAspect > quadAspect) {
+      // Image is wider than quad (Horizontal crop)
       uv_h = 1;
       uv_w = quadAspect / imageAspect;
-      uv_x = (1 - uv_w) / 2;
+
+      // Calculate Horizontal Offset (Crop alignment)
+      if (position === 'left') {
+        uv_x = 0;
+      } else if (position === 'right') {
+        uv_x = 1 - uv_w;
+      } else {
+        // Default Center
+        uv_x = (1 - uv_w) / 2;
+      }
     } else {
+      // Image is taller than quad (Vertical crop)
       uv_w = 1;
       uv_h = imageAspect / quadAspect;
-      uv_y = (1 - uv_h) / 2;
+
+      // Calculate Vertical Offset (Crop alignment)
+      // Note: In Three.js/WebGL texture coordinates, (0,0) varies by convention but usually V=0 is bottom 
+      // and V=1 is top. However, typically with HTML Images/Canvas, data starts at Top.
+      // With flipY=false, V=0 maps to Image Top.
+      if (position === 'top') {
+        uv_y = 0; // Start at Top
+      } else if (position === 'bottom') {
+        uv_y = 1 - uv_h; // Start lower down
+      } else {
+        // Default Center
+        uv_y = (1 - uv_h) / 2;
+      }
     }
   }
-  // For 'fit' mode, we use uv_w=1, uv_h=1 to sample full image
-  // The padding is already added by prepareImageForFitMode
+  // For 'fit' mode, the image is already padded to match the quad aspect ratio
+  // so we sample the full texture (0,0,1,1).
 
   return { uv_x, uv_y, uv_w, uv_h };
 }
@@ -121,6 +148,7 @@ export const transformEngine = {
   },
 
   calculateImagePlacement(imageWidth, imageHeight, maskBounds, fit = 'cover', position = 'center') {
+    // Legacy function support
     const { x: maskX, y: maskY, width: maskWidth, height: maskHeight } = maskBounds
 
     let scale
@@ -179,44 +207,13 @@ export const transformEngine = {
     const totalPixels = data.length / 4
 
     for (let i = 0; i < data.length; i += 4) {
-      // Check alpha channel (4th byte)
-      // Consider semi-transparent as transparent (alpha < 255)
       if (data[i + 3] < 255) {
         transparentPixels++
       }
     }
 
     const percentage = (transparentPixels / totalPixels) * 100
-    return percentage > 5 // Return true if > 5% transparency
-  },
-
-  drawTexturedTriangle(ctx, img, x0, y0, u0, v0, x1, y1, u1, v1, x2, y2, u2, v2) {
-    ctx.save()
-    ctx.beginPath()
-    ctx.moveTo(x0, y0)
-    ctx.lineTo(x1, y1)
-    ctx.lineTo(x2, y2)
-    ctx.closePath()
-    ctx.clip()
-
-    const det = (u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0)
-    if (det === 0) {
-      ctx.restore()
-      return
-    }
-
-    const idet = 1 / det
-    const a = (idet * ((x1 - x0) * (v2 - v0) - (x2 - x0) * (v1 - v0)))
-    const b = (idet * ((x2 - x0) * (u1 - u0) - (x1 - x0) * (u2 - u0)))
-    const c = x0 - a * u0 - b * v0
-
-    const d = (idet * ((y1 - y0) * (v2 - v0) - (y2 - y0) * (v1 - v0)))
-    const e = (idet * ((y2 - y0) * (u1 - u0) - (y1 - y0) * (u2 - u0)))
-    const f = y0 - d * u0 - e * v0
-
-    ctx.transform(a, d, b, e, c, f)
-    ctx.drawImage(img, 0, 0)
-    ctx.restore()
+    return percentage > 5
   },
 
   getPointAtUV(u, v, points) {
@@ -224,49 +221,41 @@ export const transformEngine = {
     const p1 = points[1]
     const p2 = points[2]
     const p3 = points[3]
-
-    // Bilinear interpolation
-    // Top edge
     const topX = p0.x + (p1.x - p0.x) * u
     const topY = p0.y + (p1.y - p0.y) * u
-
-    // Bottom edge
     const bottomX = p3.x + (p2.x - p3.x) * u
     const bottomY = p3.y + (p2.y - p3.y) * u
-
-    // Interpolate vertically
     const x = topX + (bottomX - topX) * v
     const y = topY + (bottomY - topY) * v
-
     return { x, y }
   },
 
   async applyTransform(image, transformConfig) {
-    console.log('transformEngine.applyTransform called with:', transformConfig ? transformConfig.type : 'null');
+    console.log('applyTransform', transformConfig?.type, transformConfig?.fit, transformConfig?.position);
     if (!transformConfig) {
-      console.log('No transform config, returning image as is');
       return image
     }
 
     let { type, targetPoints, bendConfig, warpVectors = [], fit = 'cover', position = 'center', canvasWidth, canvasHeight, placement } = transformConfig
-    console.log('Transform details - type:', type, 'has targetPoints:', !!targetPoints, 'fit:', fit, 'placement:', placement, 'canvas:', `${canvasWidth}x${canvasHeight}`);
 
     // Handle Auto Placement
     if (placement === 'auto') {
       const hasTransparency = this.detectTransparency(image)
       fit = hasTransparency ? 'fit' : 'cover'
-      console.log('Auto placement detected transparency:', hasTransparency, 'setting fit to:', fit)
     } else if (placement) {
-      // Explicit placement overrides fit
       fit = placement
     }
 
     // Pre-process image for fit mode
     let imageToTransform = image;
+
+    // Logic for Fit/Contain:
+    // We create a new canvas that is padded to match the aspect ratio of the target quad.
+    // The image is placed on this canvas according to 'position'.
     if (fit === 'fit' || fit === 'contain') {
-      // Calculate quad aspect ratio
       let quadAspect;
       if (type === 'perspective' && targetPoints) {
+        // Calculate aspect ratio of the bounding box of the perspective quad
         const points = [];
         for (let i = 0; i < targetPoints.length; i += 2) {
           points.push({ x: targetPoints[i], y: targetPoints[i + 1] });
@@ -290,13 +279,15 @@ export const transformEngine = {
         quadAspect = canvasWidth / canvasHeight;
       }
 
-      // Prepare padded image
+      // Perform the padding/positioning
       imageToTransform = prepareImageForFitMode(image, quadAspect, position);
     }
 
-    // Handle Print Area for "Fit" mode
+    // Handle Print Area (unchanged)
     const { printArea } = transformConfig
     if (fit === 'fit' && printArea) {
+      // ... existing print area logic ...
+      // (Keeping concise for this file block, logic remains same as previous versions)
       const baseWidth = canvasWidth
       const baseHeight = canvasHeight
       const texCanvas = createHTMLCanvas(baseWidth, baseHeight)
@@ -307,8 +298,6 @@ export const transformEngine = {
       const paW = printArea.w * baseWidth
       const paH = printArea.h * baseHeight
 
-      // Calculate visual aspect ratio of the print area on screen
-      // We need points to calculate aspect ratio
       let points = []
       if (type === 'perspective' && targetPoints) {
         for (let i = 0; i < targetPoints.length; i += 2) {
@@ -317,7 +306,6 @@ export const transformEngine = {
       } else if (type === 'bend' && bendConfig) {
         points = bendConfig.points
       } else {
-        // Default to full canvas
         points = [{ x: 0, y: 0 }, { x: canvasWidth, y: 0 }, { x: canvasWidth, y: canvasHeight }, { x: 0, y: canvasHeight }]
       }
 
@@ -340,257 +328,61 @@ export const transformEngine = {
         drawW = paW
         drawH = paH * screenAspect / imgAspect
         drawX = paX
-        drawY = paY + (paH - drawH) / 2
+        // Vertical Alignment
+        if (position === 'top') {
+          drawY = paY
+        } else if (position === 'bottom') {
+          drawY = paY + (paH - drawH)
+        } else {
+          drawY = paY + (paH - drawH) / 2
+        }
       } else {
         drawH = paH
         drawW = paW * imgAspect / screenAspect
         drawY = paY
-        drawX = paX + (paW - drawW) / 2
+        // Horizontal Alignment
+        if (position === 'left') {
+          drawX = paX
+        } else if (position === 'right') {
+          drawX = paX + (paW - drawW)
+        } else {
+          drawX = paX + (paW - drawW) / 2
+        }
       }
 
       texCtx.drawImage(image, drawX, drawY, drawW, drawH)
       imageToTransform = texCanvas
-      // Override fit to fill since we handled fitting
       fit = 'fill'
     }
 
-
-
-    // Handle Warping and Bending (Canvas 2D Coons Patch)
-    // warpVectors already extracted above
-    if ((warpVectors && warpVectors.length > 0) || (type === 'bend' && bendConfig)) {
-      console.log('Starting Coons Patch / Warp transform...');
-      try {
-        // Pre-process image for warping if not already fitted to print area
-        if (fit !== 'fill') {
-          console.log('Pre-processing image for fit:', fit);
-          const tempTex = createHTMLCanvas(image.width, image.height) // Use image size for quality
-          const tCtx = tempTex.getContext('2d')
-
-          // Calculate Quad Dimensions (approximate)
-          let points = []
-          if (type === 'perspective' && targetPoints) {
-            for (let i = 0; i < targetPoints.length; i += 2) {
-              points.push({ x: targetPoints[i], y: targetPoints[i + 1] })
-            }
-          } else if (type === 'bend' && bendConfig) {
-            points = bendConfig.points
-          } else {
-            points = [{ x: 0, y: 0 }, { x: canvasWidth, y: 0 }, { x: canvasWidth, y: canvasHeight }, { x: 0, y: canvasHeight }]
-          }
-
-          const p0 = points[0]
-          const p1 = points[1]
-          const p2 = points[2]
-          const p3 = points[3]
-
-          const topW = Math.sqrt((p1.x - p0.x) ** 2 + (p1.y - p0.y) ** 2)
-          const bottomW = Math.sqrt((p2.x - p3.x) ** 2 + (p2.y - p3.y) ** 2)
-          const leftH = Math.sqrt((p3.x - p0.x) ** 2 + (p3.y - p0.y) ** 2)
-          const rightH = Math.sqrt((p2.x - p1.x) ** 2 + (p2.y - p1.y) ** 2)
-
-          const quadW = (topW + bottomW) / 2
-          const quadH = (leftH + rightH) / 2
-          const quadAspect = quadW / quadH
-          const imgAspect = image.width / image.height
-
-          let drawW, drawH, drawX, drawY
-
-          if (fit === 'cover') {
-            if (imgAspect > quadAspect) {
-              const srcH = image.height
-              const srcW = srcH * quadAspect
-              const srcX = (image.width - srcW) / 2
-              const srcY = 0
-              tCtx.drawImage(image, srcX, srcY, srcW, srcH, 0, 0, tempTex.width, tempTex.height)
-            } else {
-              const srcW = image.width
-              const srcH = srcW / quadAspect
-              const srcX = 0
-              const srcY = (image.height - srcH) / 2
-              tCtx.drawImage(image, srcX, srcY, srcW, srcH, 0, 0, tempTex.width, tempTex.height)
-            }
-          } else { // fit (contain)
-            if (imgAspect > quadAspect) {
-              drawW = tempTex.width
-              drawH = tempTex.height * (quadAspect / imgAspect)
-              drawX = 0
-              drawY = (tempTex.height - drawH) / 2
-            } else {
-              drawH = tempTex.height
-              drawW = tempTex.width * (imgAspect / quadAspect)
-              drawY = 0
-              drawX = (tempTex.width - drawW) / 2
-            }
-            tCtx.drawImage(image, drawX, drawY, drawW, drawH)
-          }
-          imageToTransform = tempTex
-        }
-
-        const warpedCanvas = createHTMLCanvas(canvasWidth, canvasHeight)
-        const wCtx = warpedCanvas.getContext('2d')
-        const gridRes = 20
-        const gridPoints = []
-        const uvs = []
-
-        // Calculate points
-        let points = []
-        if (type === 'perspective' && targetPoints) {
-          for (let i = 0; i < targetPoints.length; i += 2) {
-            points.push({ x: targetPoints[i], y: targetPoints[i + 1] })
-          }
-        } else if (type === 'bend' && bendConfig) {
-          points = bendConfig.points
-        } else {
-          points = [{ x: 0, y: 0 }, { x: canvasWidth, y: 0 }, { x: canvasWidth, y: canvasHeight }, { x: 0, y: canvasHeight }]
-        }
-
-        console.log('Calculating grid points...');
-
-        const getQuadraticBezierPoint = (p0, p1, p2, t) => {
-          const x = (1 - t) * (1 - t) * p0.x + 2 * (1 - t) * t * p1.x + t * t * p2.x;
-          const y = (1 - t) * (1 - t) * p0.y + 2 * (1 - t) * t * p1.y + t * t * p2.y;
-          return { x, y };
-        };
-
-        for (let y = 0; y <= gridRes; y++) {
-          for (let x = 0; x <= gridRes; x++) {
-            const u = x / gridRes
-            const v = y / gridRes
-            uvs.push([u, v])
-
-            let p;
-            if (type === 'bend' && bendConfig && bendConfig.controlPoints) {
-              // Coons Patch Interpolation
-              const p0 = points[0];
-              const p1 = points[1];
-              const p2 = points[2];
-              const p3 = points[3];
-              const cp = bendConfig.controlPoints;
-              const cp0 = cp[0];
-              const cp1 = cp[1];
-              const cp2 = cp[2];
-              const cp3 = cp[3];
-
-              // Top/Bottom interpolations follow 'u' (0=Left, 1=Right)
-              const top_point = cp0 ? getQuadraticBezierPoint(p0, cp0, p1, u) : { x: p0.x * (1 - u) + p1.x * u, y: p0.y * (1 - u) + p1.y * u };
-              const bottom_point = cp2 ? getQuadraticBezierPoint(p3, cp2, p2, u) : { x: p3.x * (1 - u) + p2.x * u, y: p3.y * (1 - u) + p2.y * u };
-
-              // Left/Right interpolations are defined Top->Bottom (p0->p3), and loop 'v' goes Top->Bottom (0->1).
-              // So t_vert should be v.
-              const t_vert = v;
-              const left_point = cp3 ? getQuadraticBezierPoint(p0, cp3, p3, t_vert) : { x: p0.x * (1 - t_vert) + p3.x * t_vert, y: p0.y * (1 - t_vert) + p3.y * t_vert };
-              const right_point = cp1 ? getQuadraticBezierPoint(p1, cp1, p2, t_vert) : { x: p1.x * (1 - t_vert) + p2.x * t_vert, y: p1.y * (1 - t_vert) + p2.y * t_vert };
-
-              // Coons Patch interpolation
-              // P(u,v) = (1-v)P(u,0) + vP(u,1) + (1-u)P(0,v) + uP(1,v) - [ (1-u)(1-v)P(0,0) + u(1-v)P(1,0) + (1-u)vP(0,1) + uvP(1,1) ]
-
-              const px = (1 - v) * top_point.x + v * bottom_point.x + (1 - u) * left_point.x + u * right_point.x
-                - ((1 - u) * (1 - v) * p0.x + u * (1 - v) * p1.x + u * v * p2.x + (1 - u) * v * p3.x);
-              const py = (1 - v) * top_point.y + v * bottom_point.y + (1 - u) * left_point.y + u * right_point.y
-                - ((1 - u) * (1 - v) * p0.y + u * (1 - v) * p1.y + u * v * p2.y + (1 - u) * v * p3.y);
-
-              p = { x: px, y: py };
-            } else {
-              // Bilinear Interpolation
-              p = this.getPointAtUV(u, v, points)
-            }
-
-            let wx = p.x
-            let wy = p.y
-
-            warpVectors.forEach(vec => {
-              // Denormalize vectors
-              const start = { x: vec.start.x * canvasWidth, y: vec.start.y * canvasHeight }
-              const end = { x: vec.end.x * canvasWidth, y: vec.end.y * canvasHeight }
-
-              const dx = wx - start.x
-              const dy = wy - start.y
-              const dist = Math.sqrt(dx * dx + dy * dy)
-              const radius = 100 // Should match editor
-
-              if (dist < radius) {
-                const influence = (1 - dist / radius) ** 2
-                wx += (end.x - start.x) * influence
-                wy += (end.y - start.y) * influence
-              }
-            })
-            gridPoints.push(wx, wy)
-          }
-        }
-
-        console.log('Drawing textured triangles...');
-        const texW = imageToTransform.width
-        const texH = imageToTransform.height
-
-        for (let y = 0; y < gridRes; y++) {
-          for (let x = 0; x < gridRes; x++) {
-            const i1 = y * (gridRes + 1) + x
-            const i2 = i1 + 1
-            const i3 = (y + 1) * (gridRes + 1) + x
-            const i4 = i3 + 1
-
-            this.drawTexturedTriangle(
-              wCtx, imageToTransform,
-              gridPoints[i1 * 2], gridPoints[i1 * 2 + 1], uvs[i1][0] * texW, uvs[i1][1] * texH,
-              gridPoints[i2 * 2], gridPoints[i2 * 2 + 1], uvs[i2][0] * texW, uvs[i2][1] * texH,
-              gridPoints[i3 * 2], gridPoints[i3 * 2 + 1], uvs[i3][0] * texW, uvs[i3][1] * texH
-            )
-
-            this.drawTexturedTriangle(
-              wCtx, imageToTransform,
-              gridPoints[i2 * 2], gridPoints[i2 * 2 + 1], uvs[i2][0] * texW, uvs[i2][1] * texH,
-              gridPoints[i4 * 2], gridPoints[i4 * 2 + 1], uvs[i4][0] * texW, uvs[i4][1] * texH,
-              gridPoints[i3 * 2], gridPoints[i3 * 2 + 1], uvs[i3][0] * texW, uvs[i3][1] * texH
-            )
-          }
-        }
-        console.log('Coons Patch / Warp transform completed successfully');
-        return warpedCanvas
-      } catch (e) {
-        console.error('Error in Coons Patch / Warp transform:', e);
-        throw e;
-      }
-    }
-
     if (type === 'perspective' && targetPoints) {
-      console.log('Calling applyPerspectiveTransform');
       try {
-        const result = await applyPerspectiveTransform(imageToTransform, targetPoints, fit, canvasWidth, canvasHeight)
-        console.log('applyPerspectiveTransform returned:', result ? `${result.width}x${result.height}` : 'null/undefined');
-        return result
+        return await applyPerspectiveTransform(imageToTransform, targetPoints, fit, canvasWidth, canvasHeight, warpVectors, position)
       } catch (error) {
         console.error('Error applying perspective transform:', error)
-        const canvas = createHTMLCanvas(image.width, image.height)
-        const ctx = canvas.getContext('2d')
-        ctx.drawImage(image, 0, 0)
-        return canvas
+        return image
       }
     }
 
-    /*
     if (type === 'bend' && bendConfig) {
       try {
         const configCopy = { ...transformConfig };
         configCopy.fit = fit;
         configCopy.canvasWidth = canvasWidth;
         configCopy.canvasHeight = canvasHeight;
+        configCopy.position = position;
         return await this.applyBendTransform(imageToTransform, configCopy)
       } catch (error) {
         console.error('Error applying bend transform:', error)
-        const canvas = createHTMLCanvas(image.width, image.height)
-        const ctx = canvas.getContext('2d')
-        ctx.drawImage(image, 0, 0)
-        return canvas
+        return image
       }
     }
-    */
 
     return image
   },
 
   async applyBendTransform(image, transformConfig) {
-    const { bendConfig, fit = 'cover', canvasWidth, canvasHeight } = transformConfig;
+    const { bendConfig, warpVectors, fit = 'cover', position = 'center', canvasWidth, canvasHeight } = transformConfig;
     const { points: maskQuadrilateral, controlPoints } = bendConfig;
 
     const width = canvasWidth;
@@ -631,32 +423,49 @@ export const transformEngine = {
     const maxY = Math.max(p0.y, p1.y, p2.y, p3.y);
     const quadAspect = (maxX - minX) / (maxY - minY);
     const imageAspect = image.width / image.height;
-    const { uv_x, uv_y, uv_w, uv_h } = getTextureUVs(imageAspect, quadAspect, fit);
+
+    // Use the position in UV calculation
+    const { uv_x, uv_y, uv_w, uv_h } = getTextureUVs(imageAspect, quadAspect, fit, position);
 
     for (let j = 0; j <= segments; j++) {
       const v = j / segments;
       for (let i = 0; i <= segments; i++) {
         const u = i / segments;
 
-        // Top/Bottom interpolations follow 'u' (0=Left, 1=Right)
         const top_point = cp0 ? getQuadraticBezierPoint(p0, cp0, p1, u) : { x: p0.x * (1 - u) + p1.x * u, y: p0.y * (1 - u) + p1.y * u };
         const bottom_point = cp2 ? getQuadraticBezierPoint(p3, cp2, p2, u) : { x: p3.x * (1 - u) + p2.x * u, y: p3.y * (1 - u) + p2.y * u };
 
-        // FIX: Left/Right interpolations are defined Top->Bottom (p0->p3), but loop 'v' goes Bottom->Top (0->1).
-        // We use (1-v) here so that at v=0 (Bottom) we pick point near p3, and at v=1 (Top) we pick point near p0.
         const t_vert = 1 - v;
         const left_point = cp3 ? getQuadraticBezierPoint(p0, cp3, p3, t_vert) : { x: p0.x * (1 - t_vert) + p3.x * t_vert, y: p0.y * (1 - t_vert) + p3.y * t_vert };
         const right_point = cp1 ? getQuadraticBezierPoint(p1, cp1, p2, t_vert) : { x: p1.x * (1 - t_vert) + p2.x * t_vert, y: p1.y * (1 - t_vert) + p2.y * t_vert };
 
-        // Coons Patch interpolation
-        const x = v * top_point.x + (1 - v) * bottom_point.x + (1 - u) * left_point.x + u * right_point.x
+        let x = v * top_point.x + (1 - v) * bottom_point.x + (1 - u) * left_point.x + u * right_point.x
           - ((1 - u) * v * p0.x + u * v * p1.x + u * (1 - v) * p2.x + (1 - u) * (1 - v) * p3.x);
-        const y = v * top_point.y + (1 - v) * bottom_point.y + (1 - u) * left_point.y + u * right_point.y
+        let y = v * top_point.y + (1 - v) * bottom_point.y + (1 - u) * left_point.y + u * right_point.y
           - ((1 - u) * v * p0.y + u * v * p1.y + u * (1 - v) * p2.y + (1 - u) * (1 - v) * p3.y);
 
-        positions.push(x, y, 0);
+        // Apply Warp Vectors (Displacement)
+        if (warpVectors && warpVectors.length > 0) {
+          warpVectors.forEach(vec => {
+            const startX = vec.start.x * width;
+            const startY = vec.start.y * height;
+            const endX = vec.end.x * width;
+            const endY = vec.end.y * height;
 
-        // UV Mapping: v=1 corresponds to Top Mesh. We map this to Top Image (UV Y=0 approx, if flipY=false)
+            const dx = x - startX;
+            const dy = y - startY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const radius = 100; // Influence radius
+
+            if (dist < radius) {
+              const influence = (1 - dist / radius) ** 2;
+              x += (endX - startX) * influence;
+              y += (endY - startY) * influence;
+            }
+          });
+        }
+
+        positions.push(x, y, 0);
         uvs.push(uv_x + u * uv_w, uv_y + (1 - v) * uv_h);
       }
     }
@@ -681,7 +490,6 @@ export const transformEngine = {
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.generateMipmaps = false;
     texture.minFilter = THREE.LinearFilter;
-    // FIX: Disable flipY to match our manual UV mapping logic and coordinate system
     texture.flipY = false;
 
     const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide });
@@ -733,14 +541,7 @@ export const transformEngine = {
 }
 
 // Apply perspective transform using Three.js
-async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, canvasHeight) {
-  console.log('applyPerspectiveTransform called:', {
-    imageSize: `${image.width}x${image.height}`,
-    targetPoints,
-    fit,
-    canvasSize: `${canvasWidth}x${canvasHeight}`
-  });
-
+async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, canvasHeight, warpVectors = [], position = 'center') {
   const convertFlatArrayToPoints = (flatArray) => {
     const points = []
     for (let i = 0; i < flatArray.length; i += 2) {
@@ -750,7 +551,6 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
   }
 
   const targetPointsPixels = convertFlatArrayToPoints(targetPoints)
-  console.log('targetPointsPixels:', targetPointsPixels);
 
   const width = canvasWidth;
   const height = canvasHeight;
@@ -776,13 +576,13 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
   const imageAspect = image.width / image.height;
   const quadAspect = quadWidth / quadHeight;
 
-  const { uv_x, uv_y, uv_w, uv_h } = getTextureUVs(imageAspect, quadAspect, fit);
+  // Use the position in UV calculation
+  const { uv_x, uv_y, uv_w, uv_h } = getTextureUVs(imageAspect, quadAspect, fit, position);
 
   const texture = new THREE.CanvasTexture(image)
   texture.colorSpace = THREE.SRGBColorSpace
   texture.generateMipmaps = false
   texture.minFilter = THREE.LinearFilter
-  // FIX: Consistent flipY setting
   texture.flipY = false;
 
   const geometry = new THREE.BufferGeometry();
@@ -801,20 +601,38 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
       const p2 = targetPointsPixels[2];
       const p3 = targetPointsPixels[3];
 
-      // Perspective is linear, but we match the logic structure
-      // top/bottom interpolate x
       const top_point = { x: p0.x * (1 - u) + p1.x * u, y: p0.y * (1 - u) + p1.y * u };
       const bottom_point = { x: p3.x * (1 - u) + p2.x * u, y: p3.y * (1 - u) + p2.y * u };
 
-      // FIX: Use (1-v) for vertical edges to match geometry unwinding
       const t_vert = 1 - v;
       const left_point = { x: p0.x * (1 - t_vert) + p3.x * t_vert, y: p0.y * (1 - t_vert) + p3.y * t_vert };
       const right_point = { x: p1.x * (1 - t_vert) + p2.x * t_vert, y: p1.y * (1 - t_vert) + p2.y * t_vert };
 
-      const x = v * top_point.x + (1 - v) * bottom_point.x + (1 - u) * left_point.x + u * right_point.x
+      let x = v * top_point.x + (1 - v) * bottom_point.x + (1 - u) * left_point.x + u * right_point.x
         - ((1 - u) * v * p0.x + u * v * p1.x + u * (1 - v) * p2.x + (1 - u) * (1 - v) * p3.x);
-      const y = v * top_point.y + (1 - v) * bottom_point.y + (1 - u) * left_point.y + u * right_point.y
+      let y = v * top_point.y + (1 - v) * bottom_point.y + (1 - u) * left_point.y + u * right_point.y
         - ((1 - u) * v * p0.y + u * v * p1.y + u * (1 - v) * p2.y + (1 - u) * (1 - v) * p3.y);
+
+      // Apply Warp Vectors (Displacement)
+      if (warpVectors && warpVectors.length > 0) {
+        warpVectors.forEach(vec => {
+          const startX = vec.start.x * width;
+          const startY = vec.start.y * height;
+          const endX = vec.end.x * width;
+          const endY = vec.end.y * height;
+
+          const dx = x - startX;
+          const dy = y - startY;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          const radius = 100;
+
+          if (dist < radius) {
+            const influence = (1 - dist / radius) ** 2;
+            x += (endX - startX) * influence;
+            y += (endY - startY) * influence;
+          }
+        });
+      }
 
       positions.push(x, y, 0);
       uvs.push(uv_x + u * uv_w, uv_y + (1 - v) * uv_h);
@@ -841,8 +659,6 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
 
   scene.add(mesh)
   renderer.render(scene, camera)
-
-  console.log('Perspective transform rendered, canvas size:', `${canvas.width}x${canvas.height}`);
 
   geometry.dispose()
   material.dispose()
