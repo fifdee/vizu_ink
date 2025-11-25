@@ -63,7 +63,9 @@ export async function renderMockup(mockup, productImg, options = {}) {
             transformedCanvas = await transformEngine.applyTransform(cleanProductImgCanvas, {
                 type: 'bend',
                 bendConfig: { points: denormalizedPoints, controlPoints: denormalizedControlPoints },
-                canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position
+                canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position,
+                printArea: config.transform.printArea,
+                warpVectors: config.transform.warpVectors
             })
         } else {
             const sourcePoints = config.transform.sourcePoints || [0, 0, 1, 0, 1, 1, 0, 1]
@@ -72,7 +74,9 @@ export async function renderMockup(mockup, productImg, options = {}) {
             transformedCanvas = await transformEngine.applyTransform(cleanProductImgCanvas, {
                 type: 'perspective',
                 sourcePoints, targetPoints: denormalizedTargetPoints,
-                canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position
+                canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position,
+                printArea: config.transform.printArea,
+                warpVectors: config.transform.warpVectors
             })
         }
     } else if (config.mask && config.mask.points) {

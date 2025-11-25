@@ -169,6 +169,57 @@ export const transformEngine = {
     }
   },
 
+  drawTexturedTriangle(ctx, img, x0, y0, u0, v0, x1, y1, u1, v1, x2, y2, u2, v2) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(x0, y0)
+    ctx.lineTo(x1, y1)
+    ctx.lineTo(x2, y2)
+    ctx.closePath()
+    ctx.clip()
+
+    const det = (u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0)
+    if (det === 0) {
+      ctx.restore()
+      return
+    }
+
+    const idet = 1 / det
+    const a = (idet * ((x1 - x0) * (v2 - v0) - (x2 - x0) * (v1 - v0)))
+    const b = (idet * ((x2 - x0) * (u1 - u0) - (x1 - x0) * (u2 - u0)))
+    const c = x0 - a * u0 - b * v0
+
+    const d = (idet * ((y1 - y0) * (v2 - v0) - (y2 - y0) * (v1 - v0)))
+    const e = (idet * ((y2 - y0) * (u1 - u0) - (y1 - y0) * (u2 - u0)))
+    const f = y0 - d * u0 - e * v0
+
+    ctx.transform(a, d, b, e, c, f)
+    ctx.drawImage(img, 0, 0)
+    ctx.restore()
+  },
+
+  getPointAtUV(u, v, points) {
+    const p0 = points[0]
+    const p1 = points[1]
+    const p2 = points[2]
+    const p3 = points[3]
+
+    // Bilinear interpolation
+    // Top edge
+    const topX = p0.x + (p1.x - p0.x) * u
+    const topY = p0.y + (p1.y - p0.y) * u
+
+    // Bottom edge
+    const bottomX = p3.x + (p2.x - p3.x) * u
+    const bottomY = p3.y + (p2.y - p3.y) * u
+
+    // Interpolate vertically
+    const x = topX + (bottomX - topX) * v
+    const y = topY + (bottomY - topY) * v
+
+    return { x, y }
+  },
+
   async applyTransform(image, transformConfig) {
     console.log('transformEngine.applyTransform called with:', transformConfig ? transformConfig.type : 'null');
     if (!transformConfig) {
@@ -176,7 +227,7 @@ export const transformEngine = {
       return image
     }
 
-    const { type, targetPoints, bendConfig, fit = 'cover', position = 'center', canvasWidth, canvasHeight } = transformConfig
+    let { type, targetPoints, bendConfig, fit = 'cover', position = 'center', canvasWidth, canvasHeight } = transformConfig
     console.log('Transform details - type:', type, 'has targetPoints:', !!targetPoints, 'fit:', fit, 'canvas:', `${canvasWidth}x${canvasHeight}`);
 
     // Pre-process image for fit mode
@@ -210,6 +261,212 @@ export const transformEngine = {
 
       // Prepare padded image
       imageToTransform = prepareImageForFitMode(image, quadAspect, position);
+    }
+
+    // Handle Print Area for "Fit" mode
+    const { printArea } = transformConfig
+    if (fit === 'fit' && printArea) {
+      const baseWidth = canvasWidth
+      const baseHeight = canvasHeight
+      const texCanvas = createHTMLCanvas(baseWidth, baseHeight)
+      const texCtx = texCanvas.getContext('2d')
+
+      const paX = printArea.x * baseWidth
+      const paY = printArea.y * baseHeight
+      const paW = printArea.w * baseWidth
+      const paH = printArea.h * baseHeight
+
+      // Calculate visual aspect ratio of the print area on screen
+      // We need points to calculate aspect ratio
+      let points = []
+      if (type === 'perspective' && targetPoints) {
+        for (let i = 0; i < targetPoints.length; i += 2) {
+          points.push({ x: targetPoints[i], y: targetPoints[i + 1] })
+        }
+      } else if (type === 'bend' && bendConfig) {
+        points = bendConfig.points
+      } else {
+        // Default to full canvas
+        points = [{ x: 0, y: 0 }, { x: canvasWidth, y: 0 }, { x: canvasWidth, y: canvasHeight }, { x: 0, y: canvasHeight }]
+      }
+
+      const getPoint = (u, v) => this.getPointAtUV(u, v, points)
+
+      const pTL = getPoint(printArea.x, printArea.y)
+      const pTR = getPoint(printArea.x + printArea.w, printArea.y)
+      const pBL = getPoint(printArea.x, printArea.y + printArea.h)
+      const pBR = getPoint(printArea.x + printArea.w, printArea.y + printArea.h)
+
+      const dist = (p1, p2) => Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2))
+      const avgWidth = (dist(pTL, pTR) + dist(pBL, pBR)) / 2
+      const avgHeight = (dist(pTL, pBL) + dist(pTR, pBR)) / 2
+      const screenAspect = (avgHeight > 0) ? avgWidth / avgHeight : 1
+      const imgAspect = image.width / image.height
+
+      let drawW, drawH, drawX, drawY
+
+      if (imgAspect > screenAspect) {
+        drawW = paW
+        drawH = paH * screenAspect / imgAspect
+        drawX = paX
+        drawY = paY + (paH - drawH) / 2
+      } else {
+        drawH = paH
+        drawW = paW * imgAspect / screenAspect
+        drawY = paY
+        drawX = paX + (paW - drawW) / 2
+      }
+
+      texCtx.drawImage(image, drawX, drawY, drawW, drawH)
+      imageToTransform = texCanvas
+      // Override fit to fill since we handled fitting
+      fit = 'fill'
+    }
+
+
+
+    // Handle Warping
+    const { warpVectors } = transformConfig
+    if (warpVectors && warpVectors.length > 0) {
+      // Pre-process image for warping if not already fitted to print area
+      if (fit !== 'fill') {
+        const tempTex = createHTMLCanvas(image.width, image.height) // Use image size for quality
+        const tCtx = tempTex.getContext('2d')
+
+        // Calculate Quad Dimensions (approximate)
+        let points = []
+        if (type === 'perspective' && targetPoints) {
+          for (let i = 0; i < targetPoints.length; i += 2) {
+            points.push({ x: targetPoints[i], y: targetPoints[i + 1] })
+          }
+        } else if (type === 'bend' && bendConfig) {
+          points = bendConfig.points
+        } else {
+          points = [{ x: 0, y: 0 }, { x: canvasWidth, y: 0 }, { x: canvasWidth, y: canvasHeight }, { x: 0, y: canvasHeight }]
+        }
+
+        const p0 = points[0]
+        const p1 = points[1]
+        const p2 = points[2]
+        const p3 = points[3]
+
+        const topW = Math.sqrt((p1.x - p0.x) ** 2 + (p1.y - p0.y) ** 2)
+        const bottomW = Math.sqrt((p2.x - p3.x) ** 2 + (p2.y - p3.y) ** 2)
+        const leftH = Math.sqrt((p3.x - p0.x) ** 2 + (p3.y - p0.y) ** 2)
+        const rightH = Math.sqrt((p2.x - p1.x) ** 2 + (p2.y - p1.y) ** 2)
+
+        const quadW = (topW + bottomW) / 2
+        const quadH = (leftH + rightH) / 2
+        const quadAspect = quadW / quadH
+        const imgAspect = image.width / image.height
+
+        let drawW, drawH, drawX, drawY
+
+        if (fit === 'cover') {
+          if (imgAspect > quadAspect) {
+            const srcH = image.height
+            const srcW = srcH * quadAspect
+            const srcX = (image.width - srcW) / 2
+            const srcY = 0
+            tCtx.drawImage(image, srcX, srcY, srcW, srcH, 0, 0, tempTex.width, tempTex.height)
+          } else {
+            const srcW = image.width
+            const srcH = srcW / quadAspect
+            const srcX = 0
+            const srcY = (image.height - srcH) / 2
+            tCtx.drawImage(image, srcX, srcY, srcW, srcH, 0, 0, tempTex.width, tempTex.height)
+          }
+        } else { // fit (contain)
+          if (imgAspect > quadAspect) {
+            drawW = tempTex.width
+            drawH = tempTex.height * (quadAspect / imgAspect)
+            drawX = 0
+            drawY = (tempTex.height - drawH) / 2
+          } else {
+            drawH = tempTex.height
+            drawW = tempTex.width * (imgAspect / quadAspect)
+            drawY = 0
+            drawX = (tempTex.width - drawW) / 2
+          }
+          tCtx.drawImage(image, drawX, drawY, drawW, drawH)
+        }
+        imageToTransform = tempTex
+      }
+
+      const warpedCanvas = createHTMLCanvas(canvasWidth, canvasHeight)
+      const wCtx = warpedCanvas.getContext('2d')
+      const gridRes = 20
+      const gridPoints = []
+      const uvs = []
+
+      // Calculate points
+      let points = []
+      if (type === 'perspective' && targetPoints) {
+        for (let i = 0; i < targetPoints.length; i += 2) {
+          points.push({ x: targetPoints[i], y: targetPoints[i + 1] })
+        }
+      } else if (type === 'bend' && bendConfig) {
+        points = bendConfig.points
+      } else {
+        points = [{ x: 0, y: 0 }, { x: canvasWidth, y: 0 }, { x: canvasWidth, y: canvasHeight }, { x: 0, y: canvasHeight }]
+      }
+
+      for (let y = 0; y <= gridRes; y++) {
+        for (let x = 0; x <= gridRes; x++) {
+          const u = x / gridRes
+          const v = y / gridRes
+          uvs.push([u, v])
+
+          const p = this.getPointAtUV(u, v, points)
+          let wx = p.x
+          let wy = p.y
+
+          warpVectors.forEach(vec => {
+            // Denormalize vectors
+            const start = { x: vec.start.x * canvasWidth, y: vec.start.y * canvasHeight }
+            const end = { x: vec.end.x * canvasWidth, y: vec.end.y * canvasHeight }
+
+            const dx = wx - start.x
+            const dy = wy - start.y
+            const dist = Math.sqrt(dx * dx + dy * dy)
+            const radius = 100 // Should match editor
+
+            if (dist < radius) {
+              const influence = (1 - dist / radius) ** 2
+              wx += (end.x - start.x) * influence
+              wy += (end.y - start.y) * influence
+            }
+          })
+          gridPoints.push(wx, wy)
+        }
+      }
+
+      const texW = imageToTransform.width
+      const texH = imageToTransform.height
+
+      for (let y = 0; y < gridRes; y++) {
+        for (let x = 0; x < gridRes; x++) {
+          const i1 = y * (gridRes + 1) + x
+          const i2 = i1 + 1
+          const i3 = (y + 1) * (gridRes + 1) + x
+          const i4 = i3 + 1
+
+          this.drawTexturedTriangle(
+            wCtx, imageToTransform,
+            gridPoints[i1 * 2], gridPoints[i1 * 2 + 1], uvs[i1][0] * texW, uvs[i1][1] * texH,
+            gridPoints[i2 * 2], gridPoints[i2 * 2 + 1], uvs[i2][0] * texW, uvs[i2][1] * texH,
+            gridPoints[i3 * 2], gridPoints[i3 * 2 + 1], uvs[i3][0] * texW, uvs[i3][1] * texH
+          )
+
+          this.drawTexturedTriangle(
+            wCtx, imageToTransform,
+            gridPoints[i2 * 2], gridPoints[i2 * 2 + 1], uvs[i2][0] * texW, uvs[i2][1] * texH,
+            gridPoints[i4 * 2], gridPoints[i4 * 2 + 1], uvs[i4][0] * texW, uvs[i4][1] * texH,
+            gridPoints[i3 * 2], gridPoints[i3 * 2 + 1], uvs[i3][0] * texW, uvs[i3][1] * texH
+          )
+        }
+      }
+      return warpedCanvas
     }
 
     if (type === 'perspective' && targetPoints) {
