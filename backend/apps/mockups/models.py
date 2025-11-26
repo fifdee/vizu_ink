@@ -18,7 +18,7 @@ class Mockup(models.Model):
     mask_image = models.ImageField(upload_to='mockups/masks/', blank=True, null=True)
     thumbnail = models.ImageField(upload_to='mockups/thumbnails/', blank=True, null=True)
     preview_thumbnail = models.ImageField(upload_to='mockups/previews/', blank=True, null=True)
-    is_public = models.BooleanField(default=False)
+    is_public = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
