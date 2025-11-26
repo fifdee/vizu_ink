@@ -878,6 +878,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     cachedMaskBB = null // Invalidate cache
     if (mode === 'transform') {
       calculateBoundaryPoints()
+    } else if (mode === 'clipping') {
+      setActiveTransformMode('none')
     }
 
     // Update Tabs
