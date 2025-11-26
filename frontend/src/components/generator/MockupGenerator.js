@@ -218,9 +218,16 @@ export const MockupGenerator = () => {
       card.className = 'bg-white rounded-lg border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col'
       card.dataset.id = mockup.id
       card.innerHTML = `
-            <div class="relative bg-gray-100 overflow-hidden group">
+            <div class="relative bg-gray-100 overflow-hidden group w-full pt-[100%]">
+                <div class="absolute inset-0 flex items-center justify-center z-0">
+                    <div class="animate-spin rounded-full h-8 w-8 border-4 border-gray-200 border-t-primary-600"></div>
+                </div>
                 <!-- Base Image / Result Image -->
-                <img src="${mockup.thumbnail || mockup.base_image_url}" class="w-full h-auto relative z-0" id="preview-${mockup.id}" />
+                <img src="${mockup.thumbnail || mockup.base_image_url}" 
+                     class="absolute inset-0 w-full h-full object-contain z-10 opacity-0 transition-opacity duration-300" 
+                     id="preview-${mockup.id}"
+                     onload="this.classList.remove('opacity-0'); this.previousElementSibling.classList.add('hidden')"
+                     onerror="this.previousElementSibling.classList.add('hidden')" />
                 
                 <!-- Preview Thumbnail (Hover) -->
                 <img src="${mockup.preview_thumbnail || '/images/placeholder.webp'}" class="placeholder-overlay absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none z-10" />

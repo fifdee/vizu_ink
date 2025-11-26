@@ -98,15 +98,20 @@ function createMockupCard(mockup) {
   card.className = 'group bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden flex flex-col'
 
   card.innerHTML = `
-    <div class="relative bg-slate-100 overflow-hidden">
+    <div class="relative bg-slate-100 overflow-hidden w-full pt-[100%]">
+        <div class="absolute inset-0 flex items-center justify-center z-0">
+            <div class="animate-spin rounded-full h-8 w-8 border-4 border-slate-200 border-t-primary-600"></div>
+        </div>
         <img src="${mockup.thumbnail || mockup.base_image_url}" 
              alt="${mockup.name}" 
-             class="w-full h-auto relative z-0" />
+             class="absolute inset-0 w-full h-full object-contain z-10 opacity-0 transition-opacity duration-300"
+             onload="this.classList.remove('opacity-0'); this.previousElementSibling.classList.add('hidden')" 
+             onerror="this.previousElementSibling.classList.add('hidden')" />
         
         <!-- Preview Thumbnail (Hover) -->
-        <img src="${mockup.preview_thumbnail || '/images/placeholder.webp'}" class="absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none z-10" />
+        <img src="${mockup.preview_thumbnail || '/images/placeholder.webp'}" class="absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none z-20" />
 
-        <div class="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-end p-4 z-20">
+        <div class="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-end p-4 z-30">
             <a href="#generator" class="w-full btn-primary bg-white text-slate-900 hover:bg-slate-50 border-none shadow-lg">
                 Use Template
             </a>

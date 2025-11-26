@@ -33,7 +33,7 @@ export const MockupListAdmin = () => {
 
   // Grid
   const mockupsGrid = document.createElement('div')
-  mockupsGrid.className = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'
+  mockupsGrid.className = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6'
 
   const loading = document.createElement('div')
   loading.className = 'col-span-full flex justify-center py-12'
@@ -116,18 +116,31 @@ async function createNewMockup(btnElement) {
 
 function createMockupCard(mockup) {
   const card = document.createElement('div')
-  card.className = 'bg-white rounded-lg border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition-all duration-200 group'
+  card.className = 'group bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden flex flex-col'
 
   const imgContainer = document.createElement('div')
-  imgContainer.className = 'relative bg-gray-100 overflow-hidden'
+  imgContainer.className = 'relative bg-gray-100 overflow-hidden w-full pt-[100%]'
 
   const img = document.createElement('img')
   const imgSrc = mockup.thumbnail || mockup.base_image_url
 
   if (imgSrc) {
+    // Spinner
+    const spinner = document.createElement('div')
+    spinner.className = 'absolute inset-0 flex items-center justify-center z-0'
+    spinner.innerHTML = '<div class="animate-spin rounded-full h-8 w-8 border-4 border-gray-200 border-t-primary-600"></div>'
+    imgContainer.appendChild(spinner)
+
     img.src = imgSrc
     img.alt = mockup.name
-    img.className = 'w-full h-auto'
+    img.className = 'absolute inset-0 w-full h-full object-contain opacity-0 transition-opacity duration-300 z-10'
+    img.onload = () => {
+      img.classList.remove('opacity-0')
+      spinner.classList.add('hidden')
+    }
+    img.onerror = () => {
+      spinner.classList.add('hidden')
+    }
     imgContainer.appendChild(img)
 
     if (mockup.preview_thumbnail) {

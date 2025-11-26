@@ -47,10 +47,11 @@ class AIService {
             const results = await this.classifier(imageUrl, CANDIDATE_LABELS);
             // Results format: [{ label: 't-shirt', score: 0.9 }, ...]
 
-            // Filter by score threshold (e.g., > 0.2) or take top K
+            // Filter by score threshold (e.g., > 0.02) or take top K
+            // With many labels, scores are distributed, so we need a lower threshold.
             return results
-                .filter(result => result.score > 0.2)
-                .slice(0, 5) // Take top 5
+                .filter(result => result.score > 0.02)
+                .slice(0, 10) // Take top 10
                 .map(result => result.label);
         } catch (error) {
             console.error('Error generating tags:', error);
