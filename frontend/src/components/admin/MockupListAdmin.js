@@ -99,7 +99,6 @@ async function createNewMockup(btnElement) {
     btnElement.innerHTML = `<div class="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div> Creating...`
 
     const response = await api.post('/admin/mockups/', {
-      name: 'New Template',
       tags: [],
       config_json: '{}',
       is_public: false
@@ -132,7 +131,7 @@ function createMockupCard(mockup) {
     imgContainer.appendChild(spinner)
 
     img.src = imgSrc
-    img.alt = mockup.name
+    img.alt = `Mockup ${mockup.id}`
     img.className = 'absolute inset-0 w-full h-full object-contain opacity-0 transition-opacity duration-300 z-10'
     img.onload = () => {
       img.classList.remove('opacity-0')
@@ -146,7 +145,7 @@ function createMockupCard(mockup) {
     if (mockup.preview_thumbnail) {
       const hoverImg = document.createElement('img')
       hoverImg.src = mockup.preview_thumbnail
-      hoverImg.alt = `${mockup.name} Preview`
+      hoverImg.alt = `Mockup ${mockup.id} Preview`
       hoverImg.className = 'absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-10'
       imgContainer.appendChild(hoverImg)
     }
@@ -170,11 +169,7 @@ function createMockupCard(mockup) {
   const header = document.createElement('div')
   header.className = 'flex justify-between items-start mb-2'
 
-  const name = document.createElement('h3')
-  name.className = 'text-lg font-semibold text-gray-900 truncate flex-1'
-  name.textContent = mockup.name
-
-  header.appendChild(name)
+  // Removed name/ID label as requested
 
   const meta = document.createElement('div')
   meta.className = 'flex items-center text-xs text-gray-500 mb-4 space-x-2'

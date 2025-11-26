@@ -253,7 +253,6 @@ export const MockupGenerator = () => {
                 </div>
             </div>
             <div class="p-4 border-t border-gray-100 relative z-30 bg-white">
-                <h3 class="font-medium text-gray-900 truncate">${mockup.name}</h3>
                 <div class="flex flex-wrap gap-1 mt-2">
                     ${(mockup.tags || []).map(tag => `<span class="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs rounded">${tag}</span>`).join('')}
                 </div>
@@ -298,7 +297,7 @@ export const MockupGenerator = () => {
         e.stopPropagation()
         const img = card.querySelector(`#preview-${mockup.id}`)
         const link = document.createElement('a')
-        link.download = `${mockup.name.replace(/\s+/g, '_')}_mockup.png`
+        link.download = `mockup_${mockup.id}.png`
         link.href = img.src
         link.click()
       })

@@ -7,14 +7,14 @@ from .models import Mockup
 
 @admin.register(Mockup)
 class MockupAdmin(admin.ModelAdmin):
-    list_display = ('name', 'creator', 'is_public', 'created_at')
+    list_display = ('id', 'creator', 'is_public', 'created_at')
     list_filter = ('is_public', 'created_at', 'creator')
-    search_fields = ('name', 'description', 'creator__username')
+    search_fields = ('creator__username',)
     readonly_fields = ('created_at', 'updated_at', 'base_image_url', 'thumbnail')
     filter_horizontal = ()
     fieldsets = (
         ('Podstawowe informacje', {
-            'fields': ('name', 'description', 'creator')
+            'fields': ('creator',)
         }),
         ('Obrazy', {
             'fields': ('base_image', 'base_image_url', 'thumbnail')

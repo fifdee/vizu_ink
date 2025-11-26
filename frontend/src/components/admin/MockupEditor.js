@@ -60,51 +60,16 @@ function renderEditor(card, mockup) {
   const form = document.createElement('div') // Changed to div as we don't submit
   form.className = 'p-6 space-y-8'
 
-  // 1. Basic Info Section
-  const basicInfo = document.createElement('div')
-  basicInfo.className = 'space-y-6'
-
-  // Format tags for display
-  const tagsString = Array.isArray(mockup.tags) ? mockup.tags.join(', ') : ''
-
-  basicInfo.innerHTML = `
-    <h2 class="text-lg font-semibold text-gray-900 border-b border-gray-100 pb-2">1. Basic Information</h2>
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">Template Name <span class="text-red-500">*</span></label>
-            <input type="text" id="name" class="input-field" value="${mockup.name}" />
-        </div>
-        <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">Visibility</label>
-            <div class="flex items-center h-10">
-                <input type="checkbox" id="is_public" ${mockup.is_public ? 'checked' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded" />
-                <label for="is_public" class="ml-2 block text-sm text-gray-900">Public (visible to everyone)</label>
-            </div>
-        </div>
-        <div class="col-span-full">
-            <label class="block text-sm font-medium text-gray-700 mb-2">Tags (comma separated)</label>
-            <div class="flex gap-2">
-                <input type="text" id="tags" class="input-field flex-1" value="${tagsString}" placeholder="e.g. t-shirt, summer, cotton" />
-                <button type="button" id="magic-tags-btn" class="px-3 py-2 bg-purple-100 text-purple-700 rounded-lg hover:bg-purple-200 transition-colors flex items-center gap-2" title="Auto-generate tags with AI">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>
-                    <span class="text-sm font-medium">Magic</span>
-                </button>
-            </div>
-        </div>
-    </div>
-  `
-  form.appendChild(basicInfo)
-
-  // 2. Image Section
+  // 1. Image Section (Moved to top)
   const imageSection = document.createElement('div')
   imageSection.className = 'space-y-6'
   imageSection.innerHTML = `
-    <h2 class="text-lg font-semibold text-gray-900 border-b border-gray-100 pb-2">2. Base Image & Mask</h2>
+    <h2 class="text-lg font-semibold text-gray-900 border-b border-gray-100 pb-2">1. Base Image & Mask</h2>
     <div>
         <label class="block text-sm font-medium text-gray-700 mb-2">Base Image</label>
         <div class="relative group max-w-2xl mx-auto">
             <div class="relative rounded-lg overflow-hidden border border-gray-200 bg-gray-50 aspect-video flex items-center justify-center" id="image-preview-container">
-                <img src="${mockup.base_image_url || ''}" crossorigin="anonymous" alt="${mockup.name}" class="max-h-full max-w-full object-contain object-center w-full h-full absolute inset-0 ${!mockup.base_image_url ? 'hidden' : ''}" id="current-image" />
+                <img src="${mockup.base_image_url || ''}" crossorigin="anonymous" alt="Mockup ${mockup.id}" class="max-h-full max-w-full object-contain object-center w-full h-full absolute inset-0 ${!mockup.base_image_url ? 'hidden' : ''}" id="current-image" />
                 <div id="empty-state" class="${mockup.base_image_url ? 'hidden' : ''} text-center p-8">
                     <svg class="mx-auto h-12 w-12 text-gray-400" stroke="currentColor" fill="none" viewBox="0 0 48 48">
                         <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
@@ -143,6 +108,37 @@ function renderEditor(card, mockup) {
     </div>
   `
   form.appendChild(imageSection)
+
+  // 2. Additional Info Section (Renamed and moved down)
+  const basicInfo = document.createElement('div')
+  basicInfo.className = 'space-y-6'
+
+  // Format tags for display
+  const tagsString = Array.isArray(mockup.tags) ? mockup.tags.join(', ') : ''
+
+  basicInfo.innerHTML = `
+    <h2 class="text-lg font-semibold text-gray-900 border-b border-gray-100 pb-2">2. Additional Information</h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">Visibility</label>
+            <div class="flex items-center h-10">
+                <input type="checkbox" id="is_public" ${mockup.is_public !== false ? 'checked' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded" />
+                <label for="is_public" class="ml-2 block text-sm text-gray-900">Public (visible to everyone)</label>
+            </div>
+        </div>
+        <div class="col-span-full">
+            <label class="block text-sm font-medium text-gray-700 mb-2">Tags (comma separated)</label>
+            <div class="flex gap-2">
+                <input type="text" id="tags" class="input-field flex-1" value="${tagsString}" placeholder="e.g. t-shirt, summer, cotton" />
+                <button type="button" id="magic-tags-btn" class="px-3 py-2 bg-purple-100 text-purple-700 rounded-lg hover:bg-purple-200 transition-colors flex items-center gap-2" title="Auto-generate tags with AI">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>
+                    <span class="text-sm font-medium">Magic</span>
+                </button>
+            </div>
+        </div>
+    </div>
+  `
+  form.appendChild(basicInfo)
 
   // Submit Actions
   const actions = document.createElement('div')
@@ -221,7 +217,7 @@ function renderEditor(card, mockup) {
   }
 
   // Auto-Save Handlers
-  const inputs = ['#name', '#tags', '#is_public']
+  const inputs = ['#tags', '#is_public']
   inputs.forEach(selector => {
     const el = form.querySelector(selector)
     el.addEventListener('input', () => {
@@ -387,12 +383,10 @@ function renderEditor(card, mockup) {
   }
 
   async function saveChanges(extraData = {}) {
-    const name = form.querySelector('#name').value
     const tags = form.querySelector('#tags').value.split(',').map(t => t.trim()).filter(t => t)
     const isPublic = form.querySelector('#is_public').checked
 
     const formData = new FormData()
-    formData.append('name', name)
     formData.append('tags', JSON.stringify(tags))
     formData.append('is_public', isPublic)
 

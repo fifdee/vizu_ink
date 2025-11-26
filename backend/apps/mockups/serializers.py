@@ -12,7 +12,7 @@ class MockupSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Mockup
-        fields = ('id', 'name', 'tags', 'base_image', 'base_image_url', 'mask_image',
+        fields = ('id', 'tags', 'base_image', 'base_image_url', 'mask_image',
                   'thumbnail', 'preview_thumbnail', 'config_json', 'is_public', 'created_at', 'updated_at',
                   'creator_username')
         read_only_fields = ('id', 'created_at', 'updated_at', 'base_image_url',
@@ -54,7 +54,7 @@ class MockupSerializer(serializers.ModelSerializer):
 class MockupCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Mockup
-        fields = ('id', 'name', 'tags', 'base_image', 'config_json', 'is_public')
+        fields = ('id', 'tags', 'base_image', 'config_json', 'is_public')
 
     def validate(self, data):
         config_json = data.get('config_json')
@@ -84,7 +84,7 @@ class MockupListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Mockup
-        fields = ('id', 'name', 'tags', 'thumbnail', 'preview_thumbnail', 'base_image_url', 'mask_image', 'is_public',
+        fields = ('id', 'tags', 'thumbnail', 'preview_thumbnail', 'base_image_url', 'mask_image', 'is_public',
                   'created_at', 'creator_username')
         read_only_fields = fields
 
@@ -103,7 +103,7 @@ class PublicMockupSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Mockup
-        fields = ('id', 'name', 'tags', 'base_image_url', 'mask_image', 'thumbnail', 'preview_thumbnail',
+        fields = ('id', 'tags', 'base_image_url', 'mask_image', 'thumbnail', 'preview_thumbnail',
                   'config_json', 'created_at', 'creator_username')
         read_only_fields = fields
 

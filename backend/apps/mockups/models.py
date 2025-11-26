@@ -10,7 +10,7 @@ from django.core.files.base import ContentFile
 
 class Mockup(models.Model):
     creator = models.ForeignKey(User, on_delete=models.CASCADE, related_name='mockups')
-    name = models.CharField(max_length=255)
+
     tags = models.JSONField(default=list, blank=True)
     base_image = models.ImageField(upload_to='mockups/base/', blank=True, null=True)
     base_image_url = models.URLField(blank=True)
@@ -27,7 +27,7 @@ class Mockup(models.Model):
         super().save(*args, **kwargs)
 
     def __str__(self):
-        return self.name
+        return f"Mockup {self.id}"
 
     class Meta:
         ordering = ['-created_at']

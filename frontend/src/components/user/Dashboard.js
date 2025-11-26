@@ -103,7 +103,7 @@ function createMockupCard(mockup) {
             <div class="animate-spin rounded-full h-8 w-8 border-4 border-slate-200 border-t-primary-600"></div>
         </div>
         <img src="${mockup.thumbnail || mockup.base_image_url}" 
-             alt="${mockup.name}" 
+             alt="Mockup ${mockup.id}" 
              class="absolute inset-0 w-full h-full object-contain z-10 opacity-0 transition-opacity duration-300"
              onload="this.classList.remove('opacity-0'); this.previousElementSibling.classList.add('hidden')" 
              onerror="this.previousElementSibling.classList.add('hidden')" />
@@ -118,9 +118,6 @@ function createMockupCard(mockup) {
         </div>
     </div>
     <div class="p-4 flex-1 flex flex-col">
-        <div class="flex items-start justify-between mb-2">
-            <h3 class="text-base font-semibold text-slate-900 line-clamp-1" title="${mockup.name}">${mockup.name}</h3>
-        </div>
         <div class="flex flex-wrap gap-1 mb-3">
             ${(mockup.tags || []).slice(0, 3).map(tag => `
                 <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-800">
