@@ -359,7 +359,7 @@ export const transformEngine = {
 
     if (type === 'perspective' && targetPoints) {
       try {
-        return await applyPerspectiveTransform(imageToTransform, targetPoints, fit, canvasWidth, canvasHeight, warpVectors, verticalAlign, horizontalAlign)
+        return await applyPerspectiveTransform(imageToTransform, targetPoints, fit, canvasWidth, canvasHeight, warpVectors, verticalAlign, horizontalAlign, transformConfig.displacementMap, transformConfig.displacementScale, transformConfig.debug, transformConfig.showGrid)
       } catch (error) {
         console.error('Error applying perspective transform:', error)
         return image
@@ -384,8 +384,11 @@ export const transformEngine = {
     return image
   },
 
+
+
   async applyBendTransform(image, transformConfig) {
-    const { bendConfig, warpVectors, fit = 'cover', verticalAlign = 'center', horizontalAlign = 'center', canvasWidth, canvasHeight } = transformConfig;
+    const { bendConfig, warpVectors, fit = 'cover', verticalAlign = 'center', horizontalAlign = 'center', canvasWidth, canvasHeight, displacementMap, displacementScale = 0, debug = false, showGrid = false } = transformConfig;
+    console.log('applyBendTransform', { debug, showGrid, displacementScale, hasDisplacementMap: !!displacementMap });
     const { points: maskQuadrilateral, controlPoints } = bendConfig;
 
     const width = canvasWidth;
@@ -468,6 +471,49 @@ export const transformEngine = {
           });
         }
 
+        // Apply Displacement Map (Luminance-based)
+        if (displacementMap && displacementScale !== 0) {
+          const mapX = Math.floor(x);
+          const mapY = Math.floor(y);
+          if (mapX >= 0 && mapX < displacementMap.width && mapY >= 0 && mapY < displacementMap.height) {
+            const idx = (mapY * displacementMap.width + mapX) * 4;
+            // Calculate luminance (0-255)
+            const lum = displacementMap.data[idx] * 0.299 + displacementMap.data[idx + 1] * 0.587 + displacementMap.data[idx + 2] * 0.114;
+
+            // Calculate gradient (simple difference with neighbors)
+            let lumX = lum;
+            let lumY = lum;
+
+            if (mapX + 1 < displacementMap.width) {
+              const idxRight = (mapY * displacementMap.width + (mapX + 1)) * 4;
+              lumX = displacementMap.data[idxRight] * 0.299 + displacementMap.data[idxRight + 1] * 0.587 + displacementMap.data[idxRight + 2] * 0.114;
+            }
+            if (mapY + 1 < displacementMap.height) {
+              const idxDown = ((mapY + 1) * displacementMap.width + mapX) * 4;
+              lumY = displacementMap.data[idxDown] * 0.299 + displacementMap.data[idxDown + 1] * 0.587 + displacementMap.data[idxDown + 2] * 0.114;
+            }
+
+            // Displacement based on gradient
+            // Darker areas (folds) usually mean "deeper", but for warping we want to shift pixels to simulate the fold curve.
+            // A simple approach is to shift based on the derivative.
+
+            const dX = (lumX - lum) / 255;
+            const dY = (lumY - lum) / 255;
+
+            // Scale factor needs to be significant to be visible
+            // displacementScale is 0-100 from slider.
+            // Previous 0.5 was too low for high-res images.
+            // Try 5.0 -> Max strength 500.
+            // If gradient is 0.02 (5 levels), shift is 0.02 * 500 = 10px.
+            const strength = displacementScale * 5.0;
+
+            x += dX * strength;
+            y += dY * strength;
+
+
+          }
+        }
+
         positions.push(x, y, 0);
         uvs.push(uv_x + u * uv_w, uv_y + (1 - v) * uv_h);
       }
@@ -495,10 +541,27 @@ export const transformEngine = {
     texture.minFilter = THREE.LinearFilter;
     texture.flipY = false;
 
-    const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide });
+    const material = new THREE.MeshBasicMaterial({ map: debug ? null : texture, transparent: true, wireframe: debug, color: debug ? 0x00ff00 : 0xffffff, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(geometry, material);
 
     scene.add(mesh);
+
+    // Overlay Grid
+    if (showGrid && !debug) {
+      const gridMaterial = new THREE.MeshBasicMaterial({
+        color: 0x00ff00,
+        wireframe: true,
+        transparent: true,
+        side: THREE.DoubleSide,
+        depthTest: false // Ensure it renders on top
+      });
+      const gridMesh = new THREE.Mesh(geometry, gridMaterial);
+      // Slight offset to prevent z-fighting if depthTest was true, but with false it just draws on top if added last (or render order)
+      // Actually with depthTest false it should be fine.
+      gridMesh.renderOrder = 1;
+      scene.add(gridMesh);
+    }
+
     renderer.render(scene, camera);
 
     geometry.dispose();
@@ -543,8 +606,11 @@ export const transformEngine = {
   }
 }
 
+
 // Apply perspective transform using Three.js
-async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, canvasHeight, warpVectors = [], verticalAlign = 'center', horizontalAlign = 'center') {
+// Apply perspective transform using Three.js
+async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, canvasHeight, warpVectors = [], verticalAlign = 'center', horizontalAlign = 'center', displacementMap = null, displacementScale = 0, debug = false, showGrid = false) {
+  console.log('applyPerspectiveTransform', { debug, showGrid, displacementScale, hasDisplacementMap: !!displacementMap });
   const convertFlatArrayToPoints = (flatArray) => {
     const points = []
     for (let i = 0; i < flatArray.length; i += 2) {
@@ -637,6 +703,38 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
         });
       }
 
+      // Apply Displacement Map (Luminance-based)
+      if (displacementMap && displacementScale !== 0) {
+        const mapX = Math.floor(x);
+        const mapY = Math.floor(y);
+        if (mapX >= 0 && mapX < displacementMap.width && mapY >= 0 && mapY < displacementMap.height) {
+          const idx = (mapY * displacementMap.width + mapX) * 4;
+          // Calculate luminance (0-255)
+          const lum = displacementMap.data[idx] * 0.299 + displacementMap.data[idx + 1] * 0.587 + displacementMap.data[idx + 2] * 0.114;
+
+          // Calculate gradient
+          let lumX = lum;
+          let lumY = lum;
+
+          if (mapX + 1 < displacementMap.width) {
+            const idxRight = (mapY * displacementMap.width + (mapX + 1)) * 4;
+            lumX = displacementMap.data[idxRight] * 0.299 + displacementMap.data[idxRight + 1] * 0.587 + displacementMap.data[idxRight + 2] * 0.114;
+          }
+          if (mapY + 1 < displacementMap.height) {
+            const idxDown = ((mapY + 1) * displacementMap.width + mapX) * 4;
+            lumY = displacementMap.data[idxDown] * 0.299 + displacementMap.data[idxDown + 1] * 0.587 + displacementMap.data[idxDown + 2] * 0.114;
+          }
+
+          const dX = (lumX - lum) / 255;
+          const dY = (lumY - lum) / 255;
+
+          const strength = displacementScale * 5.0;
+
+          x += dX * strength;
+          y += dY * strength;
+        }
+      }
+
       positions.push(x, y, 0);
       uvs.push(uv_x + u * uv_w, uv_y + (1 - v) * uv_h);
     }
@@ -657,10 +755,24 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
 
-  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true });
+  const material = new THREE.MeshBasicMaterial({ map: debug ? null : texture, transparent: true, wireframe: debug, color: debug ? 0x00ff00 : 0xffffff });
   const mesh = new THREE.Mesh(geometry, material);
 
   scene.add(mesh)
+
+  // Overlay Grid
+  if (showGrid && !debug) {
+    const gridMaterial = new THREE.MeshBasicMaterial({
+      color: 0x00ff00,
+      wireframe: true,
+      transparent: true,
+      depthTest: false
+    });
+    const gridMesh = new THREE.Mesh(geometry, gridMaterial);
+    gridMesh.renderOrder = 1;
+    scene.add(gridMesh);
+  }
+
   renderer.render(scene, camera)
 
   geometry.dispose()

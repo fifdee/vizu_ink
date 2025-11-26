@@ -62,25 +62,36 @@ export async function renderMockup(mockup, productImg, options = {}) {
             const bendConfig = config.transform.bendConfig
             const denormalizedPoints = bendConfig.points.map(p => ({ x: p.x * imgWidth, y: p.y * imgHeight }))
             const denormalizedControlPoints = bendConfig.controlPoints.map(cp => cp ? { x: cp.x * imgWidth, y: cp.y * imgHeight } : null)
+            const displacementMap = generateDisplacementMap(baseImg, imgWidth, imgHeight)
+            const displacementScale = config.transform.displacementScale || 0
+
             transformedCanvas = await transformEngine.applyTransform(cleanProductImgCanvas, {
                 type: 'bend',
                 bendConfig: { points: denormalizedPoints, controlPoints: denormalizedControlPoints },
                 canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position, verticalAlign, horizontalAlign,
                 printArea: config.transform.printArea,
                 warpVectors: config.transform.warpVectors,
-                placement: config.transform.placement
+                placement: config.transform.placement,
+                displacementMap,
+                displacementScale
             })
         } else {
             const sourcePoints = config.transform.sourcePoints || [0, 0, 1, 0, 1, 1, 0, 1]
             const targetPointsFlat = Array.isArray(config.mask.points[0]) ? config.mask.points : config.mask.points.reduce((acc, p) => [...acc, p.x, p.y], [])
             const denormalizedTargetPoints = targetPointsFlat.map((c, i) => (i % 2 === 0) ? c * imgWidth : c * imgHeight)
+
+            const displacementMap = generateDisplacementMap(baseImg, imgWidth, imgHeight)
+            const displacementScale = config.transform.displacementScale || 0
+
             transformedCanvas = await transformEngine.applyTransform(cleanProductImgCanvas, {
                 type: 'perspective',
                 sourcePoints, targetPoints: denormalizedTargetPoints,
                 canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position, verticalAlign, horizontalAlign,
                 printArea: config.transform.printArea,
                 warpVectors: config.transform.warpVectors,
-                placement: config.transform.placement
+                placement: config.transform.placement,
+                displacementMap,
+                displacementScale
             })
         }
     } else if (config.mask && config.mask.points) {
@@ -340,3 +351,13 @@ function loadImage(url) {
         img.src = url
     })
 }
+
+function generateDisplacementMap(img, width, height) {
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(img, 0, 0, width, height)
+    return ctx.getImageData(0, 0, width, height)
+}
+

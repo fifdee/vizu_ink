@@ -242,6 +242,18 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   resetEdgesBtn.textContent = 'Reset Edges Bending'
   warpingTools.appendChild(resetEdgesBtn)
 
+  // Displacement Strength Slider
+  const displacementSection = document.createElement('div')
+  displacementSection.className = 'mt-3 pt-3 border-t border-gray-100'
+  displacementSection.innerHTML = `
+    <div class="flex justify-between mb-1">
+      <label class="text-xs font-medium text-gray-700">Displacement Strength</label>
+      <span class="text-xs text-gray-500" id="displacement-val">0</span>
+    </div>
+    <input type="range" id="displacement-strength" min="0" max="100" value="0" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+  `
+  warpingTools.appendChild(displacementSection)
+
   warpingSection.appendChild(warpingTools)
 
   transformControls.appendChild(warpingSection)
@@ -530,6 +542,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   let activeWarpTool = 'add' // 'add', 'remove'
   let isWarping = false // Dragging state for warp tool
 
+  let mouseMoveTimeout = null // Debounce for config updates
+
   // Helper to get point at UV coordinate within the quad
   function getPointAtUV(u, v) {
     // Bilinear interpolation of the quad
@@ -718,6 +732,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     const placement = sidebar.querySelector('input[name="image_placement_mode"]:checked')?.value || 'auto'
     const vAlign = sidebar.querySelector('input[name="vertical_alignment"]:checked')?.value || 'center'
     const hAlign = sidebar.querySelector('input[name="horizontal_alignment"]:checked')?.value || 'center'
+    const displacementScale = parseInt(sidebar.querySelector('#displacement-strength').value, 10) || 0
 
     const state = {
       mode: mode, // Save current mode to auto-switch back
@@ -727,7 +742,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       ui: {
         placement,
         verticalAlign: vAlign,
-        horizontalAlign: hAlign
+        horizontalAlign: hAlign,
       }
     }
 
@@ -744,6 +759,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     }
     updateHistoryButtons()
   }
+
 
   function restoreState(state) {
     // 1. Restore Mode (Auto-switch if needed)
@@ -778,6 +794,13 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
       const hRadio = sidebar.querySelector(`input[name="horizontal_alignment"][value="${state.ui.horizontalAlign}"]`)
       if (hRadio) hRadio.checked = true
+
+      const dispSlider = sidebar.querySelector('#displacement-strength')
+      if (dispSlider) {
+        dispSlider.value = state.ui.displacementScale || 0
+        const valDisplay = sidebar.querySelector('#displacement-val')
+        if (valDisplay) valDisplay.textContent = state.ui.displacementScale || 0
+      }
     }
 
     // Update Visuals
@@ -968,6 +991,10 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       printAreaBtn.className = 'w-full py-2 px-3 mb-2 text-sm font-medium rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-700 transition-colors'
       printAreaTools.classList.add('hidden')
     }
+
+    // Trigger update to refresh grid visibility
+    needsPerspectiveUpdate = true
+    requestAnimationFrame(updateTransform)
 
     draw()
   }
@@ -1214,6 +1241,10 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   // Update transformed sample image
   let isUpdatingTransform = false
 
+  // -------------------------------------------------------------------------
+  // REPLACE the existing updateTransform() function with this fixed version
+  // -------------------------------------------------------------------------
+
   async function updateTransform() {
     // 1. If busy, flag that an update is needed and return (debounce/throttle logic)
     if (isUpdatingTransform) {
@@ -1226,18 +1257,11 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
     isUpdatingTransform = true
 
-    // Consume the flag immediately so we capture new changes occurring during the async process
+    // Consume the flag immediately
     needsPerspectiveUpdate = false
 
-    const enableSampleImage = sidebar.querySelector('#enable_sample_image').checked
-
-    // If conditions aren't met, clear the preview and release lock
-    if (!sampleImage || !enableSampleImage) {
-      blendedImage = null
-      draw()
-      isUpdatingTransform = false
-      return
-    }
+    // Note: We removed the blocking check for missing images here. 
+    // We let generatePreview decide what to render (empty vs wireframe).
 
     try {
       await generatePreview()
@@ -1248,7 +1272,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       blendedImage = null
       draw()
     } finally {
-      // 3. CRITICAL FIX: Unlock the correct variable
+      // 3. Unlock the variable
       isUpdatingTransform = false
 
       // 4. If a change happened while we were generating, run again immediately
@@ -1258,11 +1282,41 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     }
   }
 
+  // -------------------------------------------------------------------------
+  // REPLACE the existing generatePreview() function with this fixed version
+  // -------------------------------------------------------------------------
+
   async function generatePreview() {
-    if (!sampleImage || !imageLoaded) return
+    if (!imageLoaded) return
+
+    const enableSampleImage = sidebar.querySelector('#enable_sample_image').checked
+    const hasSampleImage = !!sampleImage
+
+    // LOGIC FIX: 
+    // 1. We use a real image ONLY if enabled AND uploaded.
+    const shouldUseRealImage = enableSampleImage && hasSampleImage
+
+    // 2. We show the mesh ONLY if Warping mode is active.
+    const isWarpingActive = activeTransformMode === 'warping'
+
+    // Optimization: If there is no real image to show AND we are not warping (no mesh), 
+    // then there is nothing to render. Clear the preview and exit.
+    if (!shouldUseRealImage && !isWarpingActive) {
+      blendedImage = null
+      return
+    }
 
     const baseImg = img
-    const productImg = sampleImage
+
+    // Prepare Input Image: Use sample if valid, otherwise dummy transparent canvas
+    let productImg = shouldUseRealImage ? sampleImage : null
+    if (!productImg) {
+      const dummy = document.createElement('canvas')
+      dummy.width = baseImg.naturalWidth
+      dummy.height = baseImg.naturalHeight
+      productImg = dummy
+    }
+
     const config = {
       transform: {
         placement: sidebar.querySelector('input[name="image_placement_mode"]:checked').value,
@@ -1271,7 +1325,6 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         type: maskControlPoints.some(cp => cp !== null) ? 'bend' : 'perspective'
       }
     }
-    console.log('generatePreview config', config.transform);
 
     const previewCanvas = document.createElement('canvas')
     previewCanvas.width = baseImg.naturalWidth
@@ -1280,11 +1333,12 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     prevCtx.imageSmoothingEnabled = true
     prevCtx.imageSmoothingQuality = 'high'
 
-    // Draw Base
+    // Draw Base Image
     prevCtx.drawImage(baseImg, 0, 0, baseImg.naturalWidth, baseImg.naturalHeight)
 
     // Transform Product
     let transformedCanvas = null
+
     // Resolve Auto Mode
     let placement = config.transform?.placement || 'cover'
     let fit = placement
@@ -1305,7 +1359,6 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     const scaledCPs = maskControlPoints
 
     if (fit === 'fit' && printArea) {
-      // (Print Area logic remains the same...)
       const texWidth = baseImg.naturalWidth
       const texHeight = baseImg.naturalHeight
       const texCanvas = document.createElement('canvas')
@@ -1371,8 +1424,18 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       end: { x: v.end.x / baseImg.naturalWidth, y: v.end.y / baseImg.naturalHeight }
     }))
 
-    // FIX: Removed dead manual warping code here
-    // FIX: Added debug: false to engine calls
+    // Generate Displacement Map
+    const displacementScale = parseInt(sidebar.querySelector('#displacement-strength').value, 10) || 0
+    let displacementMap = null
+    if (displacementScale > 0) {
+      const dispCanvas = document.createElement('canvas')
+      dispCanvas.width = baseImg.naturalWidth
+      dispCanvas.height = baseImg.naturalHeight
+      const dispCtx = dispCanvas.getContext('2d')
+      dispCtx.drawImage(baseImg, 0, 0)
+      displacementMap = dispCtx.getImageData(0, 0, baseImg.naturalWidth, baseImg.naturalHeight)
+    }
+
     if (config.transform.type === 'bend') {
       transformedCanvas = await transformEngine.applyTransform(imageToTransform, {
         type: 'bend',
@@ -1380,12 +1443,14 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         warpVectors: normalizedWarpVectors,
         canvasWidth: baseImg.naturalWidth,
         canvasHeight: baseImg.naturalHeight,
-        canvasHeight: baseImg.naturalHeight,
         fit: transformFit,
         verticalAlign,
         horizontalAlign,
-        printArea, // Pass printArea
-        debug: false // <--- Disable mesh in editor
+        printArea,
+        debug: false,
+        showGrid: isWarpingActive, // <--- Overlay mesh if Warping is active
+        displacementMap,
+        displacementScale
       })
     } else {
       const targetPoints = scaledQuad.reduce((acc, p) => [...acc, p.x, p.y], [])
@@ -1398,66 +1463,86 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         fit: transformFit,
         verticalAlign,
         horizontalAlign,
-        printArea, // Pass printArea
-        debug: false // <--- Disable mesh in editor
+        printArea,
+        debug: false,
+        showGrid: isWarpingActive, // <--- Overlay mesh if Warping is active
+        displacementMap,
+        displacementScale
       })
     }
 
     if (transformedCanvas) {
-      // Apply Clipping Mask (Raster)
-      const tempCtx = document.createElement('canvas').getContext('2d')
-      tempCtx.canvas.width = previewCanvas.width
-      tempCtx.canvas.height = previewCanvas.height
+      if (shouldUseRealImage) {
+        // SCENARIO 1: Real Image. Apply Masking & Shading.
+        // Even if mesh is visible (debug=true), we mask it because it's part of the preview.
 
-      tempCtx.drawImage(transformedCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
-      tempCtx.globalCompositeOperation = 'destination-in'
-      tempCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
-      prevCtx.drawImage(tempCtx.canvas, 0, 0)
+        // Apply Clipping Mask (Raster)
+        const tempCtx = document.createElement('canvas').getContext('2d')
+        tempCtx.canvas.width = previewCanvas.width
+        tempCtx.canvas.height = previewCanvas.height
+
+        // Draw Mask
+        tempCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+
+        // Composite Product
+        tempCtx.globalCompositeOperation = 'source-in'
+        tempCtx.drawImage(transformedCanvas, 0, 0)
+
+        // Draw to Preview
+        prevCtx.drawImage(tempCtx.canvas, 0, 0)
+      } else {
+        // SCENARIO 2: No Real Image (e.g. Unchecked).
+        // Draw Raw Output. If debug=true, this is the wireframe on transparent.
+        // We do NOT mask this, so the user can see the full wireframe clearly.
+        prevCtx.drawImage(transformedCanvas, 0, 0)
+      }
     }
 
-    // Shading
-    const tempCanvas = document.createElement('canvas')
-    tempCanvas.width = previewCanvas.width
-    tempCanvas.height = previewCanvas.height
-    const tempCtx = tempCanvas.getContext('2d')
-    tempCtx.drawImage(baseImg, 0, 0, previewCanvas.width, previewCanvas.height)
-    const baseData = tempCtx.getImageData(0, 0, previewCanvas.width, previewCanvas.height).data
+    // Apply Shading (ONLY for real images)
+    if (shouldUseRealImage) {
+      const tempCanvas = document.createElement('canvas')
+      tempCanvas.width = previewCanvas.width
+      tempCanvas.height = previewCanvas.height
+      const tempCtx = tempCanvas.getContext('2d')
+      tempCtx.drawImage(baseImg, 0, 0, previewCanvas.width, previewCanvas.height)
+      const baseData = tempCtx.getImageData(0, 0, previewCanvas.width, previewCanvas.height).data
 
-    const shadingCanvas = document.createElement('canvas')
-    shadingCanvas.width = previewCanvas.width
-    shadingCanvas.height = previewCanvas.height
-    const shadingCtx = shadingCanvas.getContext('2d')
-    const shadingID = shadingCtx.createImageData(previewCanvas.width, previewCanvas.height)
-    const sData = shadingID.data
+      const shadingCanvas = document.createElement('canvas')
+      shadingCanvas.width = previewCanvas.width
+      shadingCanvas.height = previewCanvas.height
+      const shadingCtx = shadingCanvas.getContext('2d')
+      const shadingID = shadingCtx.createImageData(previewCanvas.width, previewCanvas.height)
+      const sData = shadingID.data
 
-    let totalLum = 0, count = 0
-    for (let i = 0; i < baseData.length; i += 16) {
-      totalLum += baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
-      count++
-    }
-    const avgLum = count > 0 ? totalLum / count : 128
+      let totalLum = 0, count = 0
+      for (let i = 0; i < baseData.length; i += 16) {
+        totalLum += baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+        count++
+      }
+      const avgLum = count > 0 ? totalLum / count : 128
 
-    for (let i = 0; i < baseData.length; i += 4) {
-      const gray = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
-      let val = (gray - avgLum) * 1.2 + 128
-      val = Math.max(0, Math.min(255, val))
-      sData[i] = val; sData[i + 1] = val; sData[i + 2] = val; sData[i + 3] = 255
-    }
-    shadingCtx.putImageData(shadingID, 0, 0)
+      for (let i = 0; i < baseData.length; i += 4) {
+        const gray = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+        let val = (gray - avgLum) * 1.2 + 128
+        val = Math.max(0, Math.min(255, val))
+        sData[i] = val; sData[i + 1] = val; sData[i + 2] = val; sData[i + 3] = 255
+      }
+      shadingCtx.putImageData(shadingID, 0, 0)
 
-    if (transformedCanvas) {
+      if (transformedCanvas) {
+        shadingCtx.globalCompositeOperation = 'destination-in'
+        shadingCtx.drawImage(transformedCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+      }
+
       shadingCtx.globalCompositeOperation = 'destination-in'
-      shadingCtx.drawImage(transformedCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+      shadingCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+
+      prevCtx.save()
+      prevCtx.globalCompositeOperation = 'hard-light'
+      prevCtx.globalAlpha = 0.8
+      prevCtx.drawImage(shadingCanvas, 0, 0)
+      prevCtx.restore()
     }
-
-    shadingCtx.globalCompositeOperation = 'destination-in'
-    shadingCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
-
-    prevCtx.save()
-    prevCtx.globalCompositeOperation = 'hard-light'
-    prevCtx.globalAlpha = 0.8
-    prevCtx.drawImage(shadingCanvas, 0, 0)
-    prevCtx.restore()
 
     blendedImage = new Image()
     blendedImage.src = previewCanvas.toDataURL()
@@ -1605,9 +1690,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       ctx.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight)
     }
 
-    // Draw Sample Image (if enabled) - Shared for both modes
-    const enableSampleImage = sidebar.querySelector('#enable_sample_image') ? sidebar.querySelector('#enable_sample_image').checked : false
-    if (enableSampleImage && blendedImage) {
+    // Draw Sample Image (if enabled OR if we have a generated wireframe to show)
+    // We rely on blendedImage being null if we shouldn't show anything.
+    if (blendedImage) {
       ctx.drawImage(blendedImage, 0, 0, img.naturalWidth, img.naturalHeight)
     }
 
@@ -2146,15 +2231,17 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
           draw()
           // We don't update transform in real-time for warping creation to avoid lag, 
           // or maybe we do? Let's do it for better feedback.
-          needsPerspectiveUpdate = true
-          requestAnimationFrame(updateTransform)
+          // We don't update transform in real-time for warping creation to avoid lag
+          // needsPerspectiveUpdate = true
+          // requestAnimationFrame(updateTransform)
         }
       } else if (activeTransformMode === 'warping' && draggedControlPoint !== null) {
         // Dragging Edge Control Point
         maskControlPoints[draggedControlPoint] = { x, y }
         draw()
-        needsPerspectiveUpdate = true
-        requestAnimationFrame(updateTransform)
+        // Defer update to mouseup
+        // needsPerspectiveUpdate = true
+        // requestAnimationFrame(updateTransform)
       }
 
       if (activeTransformMode === 'printArea' && isEditingPrintArea && selectedPrintAreaHandle) {
@@ -2331,6 +2418,11 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
           needsPerspectiveUpdate = true
           requestAnimationFrame(updateTransform)
         }
+      } else if (draggedControlPoint !== null) {
+        // Handle Warping Control Point Release
+        saveState()
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
       }
     }
 
@@ -2695,6 +2787,25 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     draw()
   }, { passive: false })
 
+  // Displacement Slider Event
+  const dispSlider = sidebar.querySelector('#displacement-strength')
+  if (dispSlider) {
+    // Input: Update display only
+    dispSlider.addEventListener('input', (e) => {
+      const val = e.target.value
+      const valDisplay = sidebar.querySelector('#displacement-val')
+      if (valDisplay) valDisplay.textContent = val
+    })
+
+    // Change: Update transform (on release)
+    dispSlider.addEventListener('change', (e) => {
+      needsPerspectiveUpdate = true
+      requestAnimationFrame(updateTransform)
+      generateConfig()
+      saveState()
+    })
+  }
+
   // Generate JSON configuration
   function generateConfig() {
     if (maskQuadrilateral.length !== 4) return
@@ -2735,7 +2846,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         verticalAlign: verticalAlign,
         horizontalAlign: horizontalAlign,
         printArea: printArea,
-        warpVectors: normalizedWarpVectors
+        warpVectors: normalizedWarpVectors,
+        displacementScale: parseInt(sidebar.querySelector('#displacement-strength').value, 10) || 0
       }
     } else {
       const targetPoints = [
@@ -2744,6 +2856,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         normalizedMaskQuadrilateral[2].x, normalizedMaskQuadrilateral[2].y,
         normalizedMaskQuadrilateral[3].x, normalizedMaskQuadrilateral[3].y
       ]
+      const displacementScale = parseInt(sidebar.querySelector('#displacement-strength').value, 10) || 0
+
       transformConfig = {
         type: 'perspective',
         targetPoints: targetPoints,
@@ -2751,7 +2865,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         verticalAlign: verticalAlign,
         horizontalAlign: horizontalAlign,
         printArea: printArea,
-        warpVectors: normalizedWarpVectors
+        warpVectors: normalizedWarpVectors,
+        displacementScale
       }
     }
 
@@ -2829,10 +2944,10 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   /*
   function checkMaskCoverage(quad, cps) {
     if (boundaryPoints.length === 0) return true
-
+   
     const path = new Path2D()
     path.moveTo(quad[0].x, quad[0].y)
-
+   
     for (let i = 0; i < 4; i++) {
       const p2 = quad[(i + 1) % 4]
       const cp = cps[i]
@@ -2843,7 +2958,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       }
     }
     path.closePath()
-
+   
     // Check if all boundary points are inside
     // We need a context to call isPointInPath
     // We can use maskCtx
