@@ -696,97 +696,109 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
   // History State
   const MAX_HISTORY = 20
-  let clippingHistory = []
-  let clippingHistoryIndex = -1
-  let transformHistory = []
-  let transformHistoryIndex = -1
+  let editorHistory = []
+  let historyIndex = -1
 
-  function saveState(type = 'clipping') {
-    if (type === 'clipping') {
-      cachedMaskBB = null // Invalidate cache
-      // Save mask canvas data
-      const data = maskCtx.getImageData(0, 0, maskCanvas.width, maskCanvas.height)
+  function saveState() {
+    // Invalidate cache
+    cachedMaskBB = null
 
-      // Remove redo history
-      if (clippingHistoryIndex < clippingHistory.length - 1) {
-        clippingHistory = clippingHistory.slice(0, clippingHistoryIndex + 1)
-      }
+    // 1. Capture Mask Data
+    const maskData = maskCtx.getImageData(0, 0, maskCanvas.width, maskCanvas.height)
 
-      clippingHistory.push(data)
-      if (clippingHistory.length > MAX_HISTORY) {
-        clippingHistory.shift()
-      } else {
-        clippingHistoryIndex++
-      }
-    } else {
-      // Save transform config
-      const state = {
-        quad: JSON.parse(JSON.stringify(maskQuadrilateral)),
-        cps: JSON.parse(JSON.stringify(maskControlPoints))
-      }
+    // 2. Capture Transform State
+    const transformState = {
+      quad: JSON.parse(JSON.stringify(maskQuadrilateral)),
+      cps: JSON.parse(JSON.stringify(maskControlPoints)),
+      warpVectors: JSON.parse(JSON.stringify(warpVectors)),
+      printArea: printArea ? JSON.parse(JSON.stringify(printArea)) : null
+    }
 
-      if (transformHistoryIndex < transformHistory.length - 1) {
-        transformHistory = transformHistory.slice(0, transformHistoryIndex + 1)
-      }
+    // 3. Capture UI State (Placement & Alignment)
+    const placement = sidebar.querySelector('input[name="image_placement_mode"]:checked')?.value || 'auto'
+    const vAlign = sidebar.querySelector('input[name="vertical_alignment"]:checked')?.value || 'center'
+    const hAlign = sidebar.querySelector('input[name="horizontal_alignment"]:checked')?.value || 'center'
 
-      transformHistory.push(state)
-      if (transformHistory.length > MAX_HISTORY) {
-        transformHistory.shift()
-      } else {
-        transformHistoryIndex++
+    const state = {
+      mode: mode, // Save current mode to auto-switch back
+      activeTransformMode: activeTransformMode, // Save active transform tool
+      maskData: maskData,
+      transform: transformState,
+      ui: {
+        placement,
+        verticalAlign: vAlign,
+        horizontalAlign: hAlign
       }
     }
+
+    // Remove redo history
+    if (historyIndex < editorHistory.length - 1) {
+      editorHistory = editorHistory.slice(0, historyIndex + 1)
+    }
+
+    editorHistory.push(state)
+    if (editorHistory.length > MAX_HISTORY) {
+      editorHistory.shift()
+    } else {
+      historyIndex++
+    }
+    updateHistoryButtons()
+  }
+
+  function restoreState(state) {
+    // 1. Restore Mode (Auto-switch if needed)
+    if (state.mode !== mode) {
+      switchMode(state.mode)
+    }
+
+    // 1b. Restore Active Transform Mode
+    if (state.mode === 'transform') {
+      if (activeTransformMode !== state.activeTransformMode) {
+        setActiveTransformMode(state.activeTransformMode)
+      }
+    }
+
+    // 2. Restore Mask
+    maskCtx.putImageData(state.maskData, 0, 0)
+    cachedMaskBB = null
+
+    // 3. Restore Transform State
+    maskQuadrilateral = JSON.parse(JSON.stringify(state.transform.quad))
+    maskControlPoints = JSON.parse(JSON.stringify(state.transform.cps))
+    warpVectors = JSON.parse(JSON.stringify(state.transform.warpVectors))
+    printArea = state.transform.printArea ? JSON.parse(JSON.stringify(state.transform.printArea)) : null
+
+    // 4. Restore UI State
+    if (state.ui) {
+      const placementRadio = sidebar.querySelector(`input[name="image_placement_mode"][value="${state.ui.placement}"]`)
+      if (placementRadio) placementRadio.checked = true
+
+      const vRadio = sidebar.querySelector(`input[name="vertical_alignment"][value="${state.ui.verticalAlign}"]`)
+      if (vRadio) vRadio.checked = true
+
+      const hRadio = sidebar.querySelector(`input[name="horizontal_alignment"][value="${state.ui.horizontalAlign}"]`)
+      if (hRadio) hRadio.checked = true
+    }
+
+    // Update Visuals
+    needsPerspectiveUpdate = true
+    requestAnimationFrame(updateTransform)
+    draw()
     updateHistoryButtons()
   }
 
   function undo() {
-    if (mode === 'clipping') {
-      if (clippingHistoryIndex > 0) {
-        clippingHistoryIndex--
-        const data = clippingHistory[clippingHistoryIndex]
-        maskCtx.putImageData(data, 0, 0)
-        cachedMaskBB = null // Invalidate cache
-        needsPerspectiveUpdate = true
-        requestAnimationFrame(updateTransform)
-        draw()
-      }
-    } else {
-      if (transformHistoryIndex > 0) {
-        transformHistoryIndex--
-        const state = transformHistory[transformHistoryIndex]
-        maskQuadrilateral = JSON.parse(JSON.stringify(state.quad))
-        maskControlPoints = JSON.parse(JSON.stringify(state.cps))
-        needsPerspectiveUpdate = true
-        requestAnimationFrame(updateTransform)
-        draw()
-      }
+    if (historyIndex > 0) {
+      historyIndex--
+      restoreState(editorHistory[historyIndex])
     }
-    updateHistoryButtons()
   }
 
   function redo() {
-    if (mode === 'clipping') {
-      if (clippingHistoryIndex < clippingHistory.length - 1) {
-        clippingHistoryIndex++
-        const data = clippingHistory[clippingHistoryIndex]
-        maskCtx.putImageData(data, 0, 0)
-        cachedMaskBB = null // Invalidate cache
-        needsPerspectiveUpdate = true
-        requestAnimationFrame(updateTransform)
-        draw()
-      }
-    } else {
-      if (transformHistoryIndex < transformHistory.length - 1) {
-        transformHistoryIndex++
-        const state = transformHistory[transformHistoryIndex]
-        maskQuadrilateral = JSON.parse(JSON.stringify(state.quad))
-        maskControlPoints = JSON.parse(JSON.stringify(state.cps))
-        needsPerspectiveUpdate = true
-        requestAnimationFrame(updateTransform)
-        draw()
-      }
+    if (historyIndex < editorHistory.length - 1) {
+      historyIndex++
+      restoreState(editorHistory[historyIndex])
     }
-    updateHistoryButtons()
   }
 
   function calculateBoundaryPoints() {
@@ -856,13 +868,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   }
 
   function updateHistoryButtons() {
-    if (mode === 'clipping') {
-      undoBtn.disabled = clippingHistoryIndex <= 0
-      redoBtn.disabled = clippingHistoryIndex >= clippingHistory.length - 1
-    } else {
-      undoBtn.disabled = transformHistoryIndex <= 0
-      redoBtn.disabled = transformHistoryIndex >= transformHistory.length - 1
-    }
+    undoBtn.disabled = historyIndex <= 0
+    redoBtn.disabled = historyIndex >= editorHistory.length - 1
   }
 
   // --- Event Listeners for Controls ---
@@ -1027,7 +1034,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
   clearBtn.onclick = () => {
     if (confirm('Are you sure you want to clear the mask?')) {
       maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height)
-      saveState('clipping')
+      saveState()
       draw()
       needsPerspectiveUpdate = true
       requestAnimationFrame(updateTransform)
@@ -1072,6 +1079,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     needsPerspectiveUpdate = true
 
     requestAnimationFrame(updateTransform)
+    saveState()
   }
 
   // Sample Image Controls
@@ -1118,6 +1126,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     radio.onchange = () => {
       needsPerspectiveUpdate = true
       requestAnimationFrame(updateTransform)
+      saveState()
     }
   })
 
@@ -1125,6 +1134,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     radio.onchange = () => {
       needsPerspectiveUpdate = true
       requestAnimationFrame(updateTransform)
+      saveState()
     }
   })
 
@@ -1132,6 +1142,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     radio.onchange = () => {
       needsPerspectiveUpdate = true
       requestAnimationFrame(updateTransform)
+      saveState()
     }
   })
 
@@ -1165,18 +1176,12 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
   // Initialize Mask (Default Rectangle)
   function initMask() {
-    // maskCanvas.width = canvas.width // Removed, maskCanvas size is now img.naturalWidth/Height
-    // maskCanvas.height = canvas.height // Removed
     // Clear mask
     maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height)
 
-    // Default: Empty mask
-    // maskCtx.fillStyle = 'black' 
-    // maskCtx.fillRect(cx - w / 2, cy - h / 2, w, h)
-
     // Initial history state
-    if (clippingHistory.length === 0) {
-      saveState('clipping')
+    if (editorHistory.length === 0) {
+      saveState()
     }
 
     initTransformPoints()
@@ -1188,8 +1193,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     maskControlPoints = [null, null, null, null]
 
     // Initial history state
-    if (transformHistory.length === 0) {
-      saveState('transform')
+    if (editorHistory.length === 0) {
+      saveState()
     }
   }
 
@@ -1200,6 +1205,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     draw()
     needsPerspectiveUpdate = true
     requestAnimationFrame(updateTransform)
+    saveState()
   }
 
   // --- Event Listeners ---
@@ -1562,9 +1568,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height)
         maskCtx.drawImage(maskImg, 0, 0, maskCanvas.width, maskCanvas.height)
         // Clear history and save initial state
-        clippingHistory = []
-        clippingHistoryIndex = -1
-        saveState('clipping')
+        editorHistory = []
+        historyIndex = -1
+        saveState()
         draw()
       }
       maskImg.src = maskImageUrl
@@ -2048,6 +2054,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             draw()
             needsPerspectiveUpdate = true
             requestAnimationFrame(updateTransform)
+            saveState()
           }
         }
         return // Stop propagation
@@ -2289,7 +2296,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         drawShape(shapeStartPos, { x, y })
       } else if (drawingTool === 'brush') {
         // For brush/eraser, drawing is continuous, so save state on mouseup
-        saveState('clipping')
+        saveState()
       }
       // Trigger preview update for clipping mode
       needsPerspectiveUpdate = true
@@ -2309,11 +2316,15 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             // Valid vector
             needsPerspectiveUpdate = true
             requestAnimationFrame(updateTransform)
+            saveState()
           }
         }
+      } else if (activeTransformMode === 'warping' && activeWarpTool === 'remove') {
+        // If we just removed a vector (handled in mousedown actually, let's check)
+        // Removal is in mousedown. Let's check mousedown.
       } else if (selectedPoint !== null || selectedPrintAreaHandle !== null) {
         // Save state after a transform operation is complete
-        saveState('transform')
+        saveState()
 
         // If sample image is enabled, update transform now (deferred from mousemove)
         if (enableSampleImage) {
@@ -2340,7 +2351,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     if (isDrawing) {
       isDrawing = false
       if (drawingTool === 'brush') {
-        saveState('clipping')
+        saveState()
       }
     }
     if (isWarping) {
@@ -2410,7 +2421,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     }
     maskCtx.fill()
     draw()
-    saveState('clipping')
+    saveState()
   }
 
   function drawPoly(points, isCurved = false) {
@@ -2435,7 +2446,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     maskCtx.closePath()
     maskCtx.fill()
 
-    saveState('clipping')
+    saveState()
 
     // Trigger preview update
     needsPerspectiveUpdate = true
@@ -2473,7 +2484,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
       }
       maskCtx.drawImage(maskCanvasResult, 0, 0, maskCanvas.width, maskCanvas.height)
 
-      saveState('clipping')
+      saveState()
       draw()
 
     } catch (error) {
