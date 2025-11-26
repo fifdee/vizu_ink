@@ -6,6 +6,7 @@ import { MaskEditor } from '../editor/MaskEditor.js'
 import { transformEngine } from '../../services/transformEngine.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
 import { aiService } from '../../services/aiService.js'
+import { getUserRole, isAdmin } from '../../services/auth.js'
 
 export const MockupEditor = ({ mockupId }) => {
   const container = document.createElement('div')
@@ -23,7 +24,7 @@ export const MockupEditor = ({ mockupId }) => {
     </div>
     <p class="text-gray-500 ml-10">Changes are saved automatically.</p>
   `
-  header.querySelector('#back-btn').onclick = () => window.location.hash = '#admin'
+  header.querySelector('#back-btn').onclick = () => window.location.hash = '#mockup-templates'
   container.appendChild(header)
 
   const card = document.createElement('div')
@@ -116,36 +117,83 @@ function renderEditor(card, mockup) {
   // Format tags for display
   const tagsString = Array.isArray(mockup.tags) ? mockup.tags.join(', ') : ''
 
-  basicInfo.innerHTML = `
-    <h2 class="text-lg font-semibold text-gray-900 border-b border-gray-100 pb-2">2. Additional Information</h2>
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">Visibility</label>
+  const role = getUserRole()
+  const isFreeUser = role === 'user_free'
+  const isLocked = mockup.status === 'approved' && !isAdmin()
+
+  let publicCheckboxHtml = ''
+  if (isFreeUser) {
+    publicCheckboxHtml = `
             <div class="flex items-center h-10">
-                <input type="checkbox" id="is_public" ${mockup.is_public !== false ? 'checked' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded" />
+                <input type="checkbox" id="is_public" checked disabled class="h-4 w-4 text-gray-400 border-gray-300 rounded cursor-not-allowed" />
+                <label class="ml-2 block text-sm text-gray-500">Public (Free plan requires public templates)</label>
+                <svg class="w-4 h-4 text-gray-400 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" title="Upgrade to Paid plan to create private templates"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+            </div>
+    `
+  } else {
+    publicCheckboxHtml = `
+            <div class="flex items-center h-10">
+                <input type="checkbox" id="is_public" ${mockup.is_public ? 'checked' : ''} ${isLocked ? 'disabled' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded" />
                 <label for="is_public" class="ml-2 block text-sm text-gray-900">Public (visible to everyone)</label>
             </div>
+    `
+  }
+
+  basicInfo.innerHTML = `
+    <h2 class="text-lg font-semibold text-gray-900 border-b border-gray-100 pb-2">2. Additional Information</h2>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-2">Visibility</label>
+          ${publicCheckboxHtml}
         </div>
         <div class="col-span-full">
-            <label class="block text-sm font-medium text-gray-700 mb-2">Tags (comma separated)</label>
-            <div class="flex gap-2">
-                <input type="text" id="tags" class="input-field flex-1" value="${tagsString}" placeholder="e.g. t-shirt, summer, cotton" />
-                <button type="button" id="magic-tags-btn" class="px-3 py-2 bg-purple-100 text-purple-700 rounded-lg hover:bg-purple-200 transition-colors flex items-center gap-2" title="Auto-generate tags with AI">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>
-                    <span class="text-sm font-medium">Magic</span>
-                </button>
-            </div>
+          <label class="block text-sm font-medium text-gray-700 mb-2">Tags (comma separated)</label>
+          <div class="flex gap-2">
+            <input type="text" id="tags" class="input-field flex-1" value="${tagsString}" placeholder="e.g. t-shirt, summer, cotton" ${isLocked ? 'disabled' : ''} />
+            <button type="button" id="magic-tags-btn" class="px-3 py-2 bg-purple-100 text-purple-700 rounded-lg hover:bg-purple-200 transition-colors flex items-center gap-2 ${isLocked ? 'hidden' : ''}" title="Auto-generate tags with AI">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>
+              <span class="text-sm font-medium">Magic</span>
+            </button>
+          </div>
         </div>
-    </div>
+      </div>
   `
   form.appendChild(basicInfo)
+
+  if (isLocked) {
+    // Disable other inputs
+    form.querySelectorAll('input, button').forEach(el => {
+      if (el.id !== 'close-btn' && el.id !== 'back-btn') {
+        el.disabled = true
+        el.classList.add('opacity-50', 'cursor-not-allowed')
+      }
+    })
+
+    const lockedMsg = document.createElement('div')
+    lockedMsg.className = 'bg-blue-50 border-l-4 border-blue-400 p-4 mb-4'
+    lockedMsg.innerHTML = `
+        <div class="flex">
+            <div class="flex-shrink-0">
+                <svg class="h-5 w-5 text-blue-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd" />
+                </svg>
+            </div>
+            <div class="ml-3">
+                <p class="text-sm text-blue-700">
+                    This template has been approved by an admin and is now locked for editing.
+                </p>
+            </div>
+        </div>
+    `
+    form.insertBefore(lockedMsg, form.firstChild)
+  }
 
   // Submit Actions
   const actions = document.createElement('div')
   actions.className = 'pt-6 border-t border-gray-100 flex justify-end space-x-3'
   actions.innerHTML = `
     <button type="button" id="close-btn" class="btn-primary min-w-[120px]">Close</button>
-  `
+      `
   form.appendChild(actions)
 
   // Message Area
@@ -159,10 +207,10 @@ function renderEditor(card, mockup) {
   const modal = document.createElement('div')
   modal.className = 'fixed inset-0 z-50 hidden'
   modal.innerHTML = `
-    <div class="absolute inset-0 bg-black bg-opacity-75 backdrop-blur-sm transition-opacity"></div>
-    <div class="absolute inset-0 flex flex-col bg-white h-full w-full overflow-hidden" id="modal-editor-container">
-        <!-- MaskEditor will be injected here -->
-    </div>
+      <div class="absolute inset-0 bg-black bg-opacity-75 backdrop-blur-sm transition-opacity"></div>
+        <div class="absolute inset-0 flex flex-col bg-white h-full w-full overflow-hidden" id="modal-editor-container">
+          <!-- MaskEditor will be injected here -->
+        </div>
   `
   document.body.appendChild(modal)
 
@@ -171,22 +219,22 @@ function renderEditor(card, mockup) {
   aiOverlay.className = 'fixed inset-0 z-[60] hidden'
   aiOverlay.innerHTML = `
     <div class="absolute inset-0 bg-black bg-opacity-80 backdrop-blur-sm flex flex-col items-center justify-center p-4">
-        <div class="bg-white rounded-xl p-8 max-w-md w-full text-center shadow-2xl">
-            <div class="mb-6 relative">
-                <div class="w-16 h-16 bg-purple-100 rounded-full flex items-center justify-center mx-auto animate-pulse">
-                    <svg class="w-8 h-8 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>
-                </div>
-            </div>
-            <h3 class="text-xl font-bold text-gray-900 mb-2">Analyzing Image</h3>
-            <p class="text-gray-600 mb-6" id="ai-status-text">Downloading AI model... (This only happens once)</p>
-            
-            <div class="w-full bg-gray-200 rounded-full h-2.5 mb-2 overflow-hidden">
-                <div id="ai-progress-bar" class="bg-purple-600 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
-            </div>
-            <p class="text-xs text-gray-500 text-right" id="ai-progress-text">0%</p>
+      <div class="bg-white rounded-xl p-8 max-w-md w-full text-center shadow-2xl">
+        <div class="mb-6 relative">
+          <div class="w-16 h-16 bg-purple-100 rounded-full flex items-center justify-center mx-auto animate-pulse">
+            <svg class="w-8 h-8 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>
+          </div>
         </div>
+        <h3 class="text-xl font-bold text-gray-900 mb-2">Analyzing Image</h3>
+        <p class="text-gray-600 mb-6" id="ai-status-text">Downloading AI model... (This only happens once)</p>
+
+        <div class="w-full bg-gray-200 rounded-full h-2.5 mb-2 overflow-hidden">
+          <div id="ai-progress-bar" class="bg-purple-600 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <p class="text-xs text-gray-500 text-right" id="ai-progress-text">0%</p>
+      </div>
     </div>
-  `
+    `
   document.body.appendChild(aiOverlay)
 
   // --- LOGIC ---
@@ -291,8 +339,8 @@ function renderEditor(card, mockup) {
         if (progress.status === 'progress') {
           const percent = Math.round(progress.progress) || 0
           aiStatusText.textContent = `Downloading AI model...`
-          aiProgressBar.style.width = `${percent}%`
-          aiProgressText.textContent = `${percent}%`
+          aiProgressBar.style.width = `${percent}% `
+          aiProgressText.textContent = `${percent}% `
         } else if (progress.status === 'initiate') {
           aiStatusText.textContent = 'Preparing download...'
         } else if (progress.status === 'done') {
@@ -327,7 +375,7 @@ function renderEditor(card, mockup) {
   form.querySelector('#close-btn').onclick = () => {
     if (modal.parentNode) modal.parentNode.removeChild(modal)
     if (aiOverlay.parentNode) aiOverlay.parentNode.removeChild(aiOverlay)
-    window.location.hash = '#admin'
+    window.location.hash = '#mockup-templates'
   }
 
   function openMaskEditor() {

@@ -10,12 +10,14 @@ from django.dispatch import receiver
 class UserProfile(models.Model):
     USER_ROLES = [
         ('admin', 'Administrator'),
-        ('user', 'User'),
+        ('user_free', 'Free User'),
+        ('user_paid_1', 'Paid User Tier 1'),
+        ('user_paid_2', 'Paid User Tier 2'),
     ]
 
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
     username = models.CharField(max_length=150, unique=True)
-    role = models.CharField(max_length=10, choices=USER_ROLES, default='user')
+    role = models.CharField(max_length=20, choices=USER_ROLES, default='user_free')
     full_name = models.CharField(max_length=255, blank=True)
     avatar_url = models.URLField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

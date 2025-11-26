@@ -11,6 +11,12 @@ from django.core.files.base import ContentFile
 class Mockup(models.Model):
     creator = models.ForeignKey(User, on_delete=models.CASCADE, related_name='mockups')
 
+    STATUS_CHOICES = [
+        ('pending', 'Pending'),
+        ('approved', 'Approved'),
+        ('rejected', 'Rejected'),
+    ]
+
     tags = models.JSONField(default=list, blank=True)
     base_image = models.ImageField(upload_to='mockups/base/', blank=True, null=True)
     base_image_url = models.URLField(blank=True)
@@ -19,6 +25,7 @@ class Mockup(models.Model):
     thumbnail = models.ImageField(upload_to='mockups/thumbnails/', blank=True, null=True)
     preview_thumbnail = models.ImageField(upload_to='mockups/previews/', blank=True, null=True)
     is_public = models.BooleanField(default=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -34,5 +41,6 @@ class Mockup(models.Model):
         indexes = [
             models.Index(fields=['creator']),
             models.Index(fields=['is_public']),
+            models.Index(fields=['status']),
             models.Index(fields=['created_at']),
         ]

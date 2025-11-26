@@ -23,13 +23,13 @@ from .permissions import (
 
 
 class PublicMockupViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = Mockup.objects.filter(is_public=True)
+    queryset = Mockup.objects.filter(is_public=True, status='approved')
     serializer_class = PublicMockupSerializer
     permission_classes = [permissions.AllowAny]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ['creator']
-    search_fields = ['name', 'tags']
-    ordering_fields = ['created_at', 'name']
+    search_fields = ['tags']
+    ordering_fields = ['created_at']
 
 
 class MockupViewSet(viewsets.ModelViewSet):
@@ -59,15 +59,63 @@ class MockupViewSet(viewsets.ModelViewSet):
         return [permission() for permission in permission_classes]
 
     def get_queryset(self):
-        user = self.request.user
-        if hasattr(user, 'profile') and user.profile.role == 'admin':
-            return Mockup.objects.all()
-        return Mockup.objects.filter(
-            models.Q(is_public=True) | models.Q(creator=user)
-        )
+        # "Mockup templates page should show only templates created by given user"
+        return Mockup.objects.filter(creator=self.request.user)
 
     def perform_create(self, serializer):
-        serializer.save(creator=self.request.user)
+        user = self.request.user
+        role = getattr(user, 'profile', None) and user.profile.role
+        
+        is_public = serializer.validated_data.get('is_public', False)
+        status_val = 'pending'
+
+        if role == 'user_free':
+            is_public = True # Force public for free users
+        
+        if role == 'admin':
+            status_val = 'approved'
+        else:
+            # Paid users or Free users
+            if is_public:
+                status_val = 'pending'
+            else:
+                status_val = 'approved' # Private templates are auto-approved (or just don't need approval)
+        
+        serializer.save(creator=user, is_public=is_public, status=status_val)
+
+    def perform_update(self, serializer):
+        user = self.request.user
+        role = getattr(user, 'profile', None) and user.profile.role
+        instance = serializer.instance
+
+        # Prevent non-admins from editing approved public templates
+        if instance.status == 'approved' and instance.is_public and role != 'admin':
+            raise permissions.PermissionDenied("You cannot edit an approved public template.")
+
+        is_public = serializer.validated_data.get('is_public', instance.is_public)
+        status_val = instance.status
+
+        if role == 'user_free':
+            is_public = True
+        
+        # If changing to public, or editing a public template, reset to pending (unless admin)
+        if is_public and role != 'admin':
+             status_val = 'pending'
+        
+        if role == 'admin' and is_public:
+             # Admin edits keep approved status or can be set explicitly
+             pass
+
+        serializer.save(is_public=is_public, status=status_val)
+
+    def perform_destroy(self, instance):
+        user = self.request.user
+        role = getattr(user, 'profile', None) and user.profile.role
+        
+        if instance.status == 'approved' and instance.is_public and role != 'admin':
+            raise permissions.PermissionDenied("You cannot delete an approved public template.")
+        
+        instance.delete()
 
 
 class AdminMockupViewSet(viewsets.ModelViewSet):

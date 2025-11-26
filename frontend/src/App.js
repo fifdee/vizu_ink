@@ -4,7 +4,7 @@ Main App component.
 import { isAuthenticated, isAdmin } from './services/auth.js'
 import { Login } from './components/auth/Login.js'
 import { Dashboard } from './components/user/Dashboard.js'
-import { MockupListAdmin } from './components/admin/MockupListAdmin.js'
+import { MyTemplates } from './components/admin/MyTemplates.js'
 import { MockupCreator } from './components/admin/MockupCreator.js'
 import { MockupEditor } from './components/admin/MockupEditor.js'
 import { MockupGenerator } from './components/generator/MockupGenerator.js'
@@ -30,28 +30,19 @@ export default function App() {
 
     if (hash === '#generator') {
       pageContent = MockupGenerator()
-    } else if (hash.startsWith('#admin/create') && isAdmin()) {
+    } else if (hash.startsWith('#mockup-templates/create')) {
       pageContent = MockupCreator()
-    } else if (hash.startsWith('#admin/edit/') && isAdmin()) {
+    } else if (hash.startsWith('#mockup-templates/edit/')) {
       const mockupId = hash.split('/')[2]
       if (mockupId) {
         pageContent = MockupEditor({ mockupId })
       } else {
-        window.location.hash = '#admin'
+        window.location.hash = '#mockup-templates'
         return
       }
-    } else if (hash.startsWith('#admin') && isAdmin()) {
-      pageContent = MockupListAdmin()
-    } else if (hash.startsWith('#admin') && !isAdmin()) {
-      const noAccessDiv = document.createElement('div')
-      noAccessDiv.className = 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8'
-      noAccessDiv.innerHTML = `
-        <div class="card text-center">
-          <h2 class="text-xl font-semibold text-red-600 mb-2">Access Denied</h2>
-          <p class="text-gray-600">You don't have administrator privileges.</p>
-        </div>
-      `
-      pageContent = noAccessDiv
+    } else if (hash.startsWith('#mockup-templates')) {
+      // "Mockup Templates" page - accessible to all logged in users
+      pageContent = MyTemplates()
     } else {
       // Default to Dashboard
       pageContent = Dashboard()

@@ -4,7 +4,9 @@
 import { getAllMockups, deleteMockup } from '../../services/mockupApi.js'
 import api from '../../services/api.js'
 
-export const MockupListAdmin = () => {
+import { isAdmin } from '../../services/auth.js'
+
+export const MyTemplates = () => {
   const container = document.createElement('div')
   container.className = 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 h-full overflow-y-auto'
 
@@ -14,8 +16,8 @@ export const MockupListAdmin = () => {
 
   const titleGroup = document.createElement('div')
   titleGroup.innerHTML = `
-    <h1 class="text-2xl font-bold text-gray-900">Mockup Management</h1>
-    <p class="text-sm text-gray-500 mt-1">Manage all system templates</p>
+    <h1 class="text-2xl font-bold text-gray-900">Mockup Templates</h1>
+    <p class="text-sm text-gray-500 mt-1">Manage your templates</p>
   `
 
   const createBtn = document.createElement('button')
@@ -104,7 +106,7 @@ async function createNewMockup(btnElement) {
       is_public: true
     })
 
-    window.location.hash = `#admin/edit/${response.data.id}`
+    window.location.hash = `#mockup-templates/edit/${response.data.id}`
   } catch (error) {
     console.error('Failed to create template:', error)
     alert('Failed to create template. Please try again.')
@@ -161,7 +163,19 @@ function createMockupCard(mockup) {
     }`
   badge.textContent = mockup.is_public ? 'Public' : 'Private'
 
+  const statusBadge = document.createElement('span')
+  let statusColor = 'bg-gray-100 text-gray-800'
+  let statusText = mockup.status || 'Pending'
+
+  if (mockup.status === 'approved') statusColor = 'bg-green-100 text-green-800'
+  if (mockup.status === 'rejected') statusColor = 'bg-red-100 text-red-800'
+  if (mockup.status === 'pending') statusColor = 'bg-yellow-100 text-yellow-800'
+
+  statusBadge.className = `absolute top-2 left-2 px-2 py-1 text-xs font-medium rounded-full shadow-sm z-20 ${statusColor}`
+  statusBadge.textContent = statusText.charAt(0).toUpperCase() + statusText.slice(1)
+
   imgContainer.appendChild(badge)
+  imgContainer.appendChild(statusBadge)
 
   const content = document.createElement('div')
   content.className = 'p-4'
@@ -188,21 +202,34 @@ function createMockupCard(mockup) {
     <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
     Edit
   `
-  editBtn.onclick = () => window.location.hash = `#admin/edit/${mockup.id}`
 
   const deleteBtn = document.createElement('button')
-  deleteBtn.className = 'flex-1 bg-white border border-red-200 text-red-600 hover:bg-red-50 text-xs py-1.5 rounded-md transition-colors flex items-center justify-center'
+  deleteBtn.className = 'flex-1 bg-red-50 text-red-600 hover:bg-red-200 rounded text-xs py-1.5 flex items-center justify-center ml-2 transition-colors'
   deleteBtn.innerHTML = `
-    <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+    <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
     Delete
   `
-  deleteBtn.onclick = async () => {
-    if (confirm('Are you sure you want to delete this template? This action cannot be undone.')) {
-      try {
-        await deleteMockup(mockup.id)
-        card.remove()
-      } catch (error) {
-        alert('Deletion error: ' + error.message)
+  const isLocked = mockup.status === 'approved' && !isAdmin()
+
+  if (isLocked) {
+    editBtn.disabled = true
+    editBtn.classList.add('opacity-50', 'cursor-not-allowed')
+    editBtn.title = 'Approved templates cannot be edited'
+
+    deleteBtn.disabled = true
+    deleteBtn.classList.add('opacity-50', 'cursor-not-allowed')
+    deleteBtn.title = 'Approved templates cannot be deleted'
+  } else {
+    editBtn.onclick = () => window.location.hash = `#mockup-templates/edit/${mockup.id}`
+
+    deleteBtn.onclick = async () => {
+      if (confirm('Are you sure you want to delete this template? This action cannot be undone.')) {
+        try {
+          await deleteMockup(mockup.id)
+          card.remove()
+        } catch (error) {
+          alert('Deletion error: ' + error.message)
+        }
       }
     }
   }
