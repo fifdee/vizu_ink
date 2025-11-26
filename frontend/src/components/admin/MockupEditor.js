@@ -456,20 +456,115 @@ function renderEditor(card, mockup) {
       maskImg.crossOrigin = 'anonymous'
       maskImg.onload = () => {
         ctx.save()
+        ctx.save()
+        ctx.globalAlpha = 0.5
         ctx.drawImage(maskImg, offsetX, offsetY, renderWidth, renderHeight)
         ctx.globalCompositeOperation = 'source-in'
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.5)'
+        ctx.fillStyle = '#3B82F6' // Blue
         ctx.fillRect(0, 0, width, height)
         ctx.restore()
-        drawQuadOverlay(ctx, offsetX, offsetY, renderWidth, renderHeight)
+        drawTransformOverlay(ctx, offsetX, offsetY, renderWidth, renderHeight)
       }
       maskImg.src = currentMaskUrl
     } else {
-      drawQuadOverlay(ctx, offsetX, offsetY, renderWidth, renderHeight)
+      drawTransformOverlay(ctx, offsetX, offsetY, renderWidth, renderHeight)
     }
   }
 
-  function drawQuadOverlay(ctx, offsetX, offsetY, renderWidth, renderHeight) {
+  function drawTransformOverlay(ctx, offsetX, offsetY, renderWidth, renderHeight) {
+    const mapX = (x) => offsetX + x * renderWidth
+    const mapY = (y) => offsetY + y * renderHeight
+
+    // Helper to get point at UV coordinate within the quad
+    function getPointAtUV(u, v, points) {
+      if (!points || points.length < 4) return { x: mapX(u), y: mapY(v) } // Fallback
+
+      const p0 = points[0]
+      const p1 = points[1]
+      const p2 = points[2]
+      const p3 = points[3]
+
+      const topX = p0.x * (1 - u) + p1.x * u
+      const topY = p0.y * (1 - u) + p1.y * u
+
+      const bottomX = p3.x * (1 - u) + p2.x * u
+      const bottomY = p3.y * (1 - u) + p2.y * u
+
+      const x = topX * (1 - v) + bottomX * v
+      const y = topY * (1 - v) + bottomY * v
+
+      return { x: mapX(x), y: mapY(y) }
+    }
+
+    // 1. Print Area (Dashed Rectangle relative to Quad)
+    if (currentConfig.transform && currentConfig.transform.printArea && currentConfig.mask && currentConfig.mask.points) {
+      const pa = currentConfig.transform.printArea
+      const points = currentConfig.mask.points
+
+      const pTL = getPointAtUV(pa.x, pa.y, points)
+      const pTR = getPointAtUV(pa.x + pa.w, pa.y, points)
+      const pBR = getPointAtUV(pa.x + pa.w, pa.y + pa.h, points)
+      const pBL = getPointAtUV(pa.x, pa.y + pa.h, points)
+
+      ctx.save()
+      ctx.strokeStyle = '#9CA3AF' // Gray 400
+      ctx.lineWidth = 2
+      ctx.setLineDash([5, 5])
+
+      ctx.beginPath()
+      ctx.moveTo(pTL.x, pTL.y)
+      ctx.lineTo(pTR.x, pTR.y)
+      ctx.lineTo(pBR.x, pBR.y)
+      ctx.lineTo(pBL.x, pBL.y)
+      ctx.closePath()
+      ctx.stroke()
+
+      ctx.restore()
+    } else if (currentConfig.transform && currentConfig.transform.printArea) {
+      // Fallback if no quad points (shouldn't happen usually if print area exists)
+      const pa = currentConfig.transform.printArea
+      ctx.save()
+      ctx.strokeStyle = '#9CA3AF'
+      ctx.lineWidth = 2
+      ctx.setLineDash([5, 5])
+      ctx.strokeRect(mapX(pa.x), mapY(pa.y), pa.w * renderWidth, pa.h * renderHeight)
+      ctx.restore()
+    }
+
+    // 2. Warp Vectors (Arrows)
+    if (currentConfig.transform && currentConfig.transform.warpVectors) {
+      const vectors = currentConfig.transform.warpVectors
+      ctx.save()
+      ctx.strokeStyle = '#10B981' // Green
+      ctx.lineWidth = 2
+      ctx.fillStyle = '#10B981'
+
+      vectors.forEach(v => {
+        // Warp vectors are in UV space of the image (0-1), not quad space
+        const sx = mapX(v.start.x)
+        const sy = mapY(v.start.y)
+        const ex = mapX(v.end.x)
+        const ey = mapY(v.end.y)
+
+        // Draw Line
+        ctx.beginPath()
+        ctx.moveTo(sx, sy)
+        ctx.lineTo(ex, ey)
+        ctx.stroke()
+
+        // Draw Arrowhead
+        const angle = Math.atan2(ey - sy, ex - sx)
+        const headLen = 8
+        ctx.beginPath()
+        ctx.moveTo(ex, ey)
+        ctx.lineTo(ex - headLen * Math.cos(angle - Math.PI / 6), ey - headLen * Math.sin(angle - Math.PI / 6))
+        ctx.lineTo(ex - headLen * Math.cos(angle + Math.PI / 6), ey - headLen * Math.sin(angle + Math.PI / 6))
+        ctx.fill()
+      })
+      ctx.restore()
+    }
+
+    // 3. Perspective Quad
     if (currentConfig.mask && currentConfig.mask.points) {
       const points = currentConfig.mask.points
       const controlPoints = currentConfig.mask.controlPoints || [null, null, null, null]
@@ -477,8 +572,7 @@ function renderEditor(card, mockup) {
       ctx.strokeStyle = '#6366F1'
       ctx.lineWidth = 2
       ctx.beginPath()
-      const mapX = (x) => offsetX + x * renderWidth
-      const mapY = (y) => offsetY + y * renderHeight
+
       ctx.moveTo(mapX(points[0].x), mapY(points[0].y))
       for (let i = 0; i < points.length; i++) {
         const p2 = points[(i + 1) % points.length]
