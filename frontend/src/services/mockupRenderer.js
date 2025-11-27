@@ -108,6 +108,9 @@ export async function renderMockup(mockup, productImg, options = {}) {
     }
 
     if (transformedCanvas) {
+        // Refine Edges (Erosion + Smoothing)
+        transformedCanvas = refineEdge(transformedCanvas, 1, 0)
+
         const productLayer = document.createElement('canvas')
         productLayer.width = canvas.width
         productLayer.height = canvas.height
@@ -159,6 +162,8 @@ export async function renderMockup(mockup, productImg, options = {}) {
         shadingCanvas.width = canvas.width
         shadingCanvas.height = canvas.height
         const shadingCtx = shadingCanvas.getContext('2d')
+        shadingCtx.imageSmoothingEnabled = true
+        shadingCtx.imageSmoothingQuality = 'high'
         const shadingID = shadingCtx.createImageData(canvas.width, canvas.height)
         const sData = shadingID.data
         const contrast = 1.2;
@@ -190,6 +195,8 @@ export async function renderMockup(mockup, productImg, options = {}) {
         texCanvas.width = canvas.width
         texCanvas.height = canvas.height
         const texCtx = texCanvas.getContext('2d')
+        texCtx.imageSmoothingEnabled = true
+        texCtx.imageSmoothingQuality = 'high'
         const blurCanvas = document.createElement('canvas')
         blurCanvas.width = canvas.width
         blurCanvas.height = canvas.height
@@ -228,6 +235,8 @@ export async function renderMockup(mockup, productImg, options = {}) {
         hlCanvas.width = canvas.width
         hlCanvas.height = canvas.height
         const hlCtx = hlCanvas.getContext('2d')
+        hlCtx.imageSmoothingEnabled = true
+        hlCtx.imageSmoothingQuality = 'high'
         const hlID = hlCtx.createImageData(canvas.width, canvas.height)
         const hData = hlID.data
         const hlThreshold = Math.min(240, avgLuminance + 50);
@@ -367,7 +376,7 @@ function generateDisplacementMap(img, width, height, exclusionImg) {
     canvas.height = height
     const ctx = canvas.getContext('2d')
     ctx.drawImage(img, 0, 0, width, height)
-    
+
     if (exclusionImg) {
         const dData = ctx.getImageData(0, 0, width, height)
         const eCanvas = document.createElement('canvas')
@@ -386,7 +395,49 @@ function generateDisplacementMap(img, width, height, exclusionImg) {
         }
         ctx.putImageData(dData, 0, 0)
     }
-    
+
     return ctx.getImageData(0, 0, width, height)
+}
+
+function refineEdge(canvas, erosion = 2, blur = 1) {
+    const width = canvas.width
+    const height = canvas.height
+
+    // 1. Create Alpha Mask
+    const maskCanvas = document.createElement('canvas')
+    maskCanvas.width = width
+    maskCanvas.height = height
+    const maskCtx = maskCanvas.getContext('2d')
+    maskCtx.drawImage(canvas, 0, 0)
+
+    // 2. Erode Alpha (Keep only intersection of offsets)
+    maskCtx.globalCompositeOperation = 'destination-in'
+
+    for (let i = 1; i <= erosion; i++) {
+        maskCtx.drawImage(canvas, i, 0)
+        maskCtx.drawImage(canvas, -i, 0)
+        maskCtx.drawImage(canvas, 0, i)
+        maskCtx.drawImage(canvas, 0, -i)
+    }
+
+    // 3. Blur Mask (Smooth)
+    const blurCanvas = document.createElement('canvas')
+    blurCanvas.width = width
+    blurCanvas.height = height
+    const blurCtx = blurCanvas.getContext('2d')
+    blurCtx.filter = `blur(${blur}px)`
+    blurCtx.drawImage(maskCanvas, 0, 0)
+
+    // 4. Apply Mask to Original
+    const resultCanvas = document.createElement('canvas')
+    resultCanvas.width = width
+    resultCanvas.height = height
+    const resultCtx = resultCanvas.getContext('2d')
+    resultCtx.drawImage(canvas, 0, 0)
+
+    resultCtx.globalCompositeOperation = 'destination-in'
+    resultCtx.drawImage(blurCanvas, 0, 0)
+
+    return resultCanvas
 }
 

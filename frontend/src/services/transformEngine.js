@@ -387,16 +387,17 @@ export const transformEngine = {
 
 
   async applyBendTransform(image, transformConfig) {
-    const { bendConfig, warpVectors, fit = 'cover', verticalAlign = 'center', horizontalAlign = 'center', canvasWidth, canvasHeight, displacementMap, displacementScale = 0, debug = false, showGrid = false } = transformConfig;
-    console.log('applyBendTransform', { debug, showGrid, displacementScale, hasDisplacementMap: !!displacementMap });
+    const { bendConfig, warpVectors, fit = 'cover', verticalAlign = 'center', horizontalAlign = 'center', canvasWidth, canvasHeight, displacementMap, displacementScale = 0, debug = false, showGrid = false, edgeBuffer = 0 } = transformConfig;
+    console.log('applyBendTransform', { debug, showGrid, displacementScale, hasDisplacementMap: !!displacementMap, edgeBuffer });
     const { points: maskQuadrilateral, controlPoints } = bendConfig;
 
     const width = canvasWidth;
     const height = canvasHeight;
     const canvas = createHTMLCanvas(width, height);
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false });
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: true });
     renderer.setSize(width, height, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.setClearColor(0xffffff, 0);
 
     const scene = new THREE.Scene();
     const camera = new THREE.OrthographicCamera(0, width, 0, height, -1000, 1000);
@@ -429,6 +430,14 @@ export const transformEngine = {
     const maxY = Math.max(p0.y, p1.y, p2.y, p3.y);
     const quadAspect = (maxX - minX) / (maxY - minY);
     const imageAspect = image.width / image.height;
+
+    // Edge Buffer Scaling Factors
+    const rectWidth = maxX - minX;
+    const rectHeight = maxY - minY;
+    const scaleX = (edgeBuffer > 0 && rectWidth > 0) ? (rectWidth + edgeBuffer * 2) / rectWidth : 1;
+    const scaleY = (edgeBuffer > 0 && rectHeight > 0) ? (rectHeight + edgeBuffer * 2) / rectHeight : 1;
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
 
     // Use the position in UV calculation
     const { uv_x, uv_y, uv_w, uv_h } = getTextureUVs(imageAspect, quadAspect, fit, verticalAlign, horizontalAlign);
@@ -494,28 +503,35 @@ export const transformEngine = {
             }
 
             // Displacement based on gradient
-            // Darker areas (folds) usually mean "deeper", but for warping we want to shift pixels to simulate the fold curve.
-            // A simple approach is to shift based on the derivative.
-
             const dX = (lumX - lum) / 255;
             const dY = (lumY - lum) / 255;
 
-            // Scale factor needs to be significant to be visible
-            // displacementScale is 0-100 from slider.
-            // Previous 0.5 was too low for high-res images.
-            // Try 5.0 -> Max strength 500.
-            // If gradient is 0.02 (5 levels), shift is 0.02 * 500 = 10px.
             const strength = displacementScale * 5.0;
 
             x += dX * strength;
             y += dY * strength;
-
-
           }
         }
 
+        // Apply Edge Buffer Scaling
+        if (edgeBuffer > 0) {
+          x = centerX + (x - centerX) * scaleX;
+          y = centerY + (y - centerY) * scaleY;
+        }
+
         positions.push(x, y, 0);
-        uvs.push(uv_x + u * uv_w, uv_y + (1 - v) * uv_h);
+
+        let u_val = uv_x + u * uv_w;
+        let v_val = uv_y + (1 - v) * uv_h;
+
+        if (edgeBuffer > 0) {
+          const uvCenterX = uv_x + uv_w / 2;
+          const uvCenterY = uv_y + uv_h / 2;
+          u_val = uvCenterX + (u_val - uvCenterX) * scaleX;
+          v_val = uvCenterY + (v_val - uvCenterY) * scaleY;
+        }
+
+        uvs.push(u_val, v_val);
       }
     }
 
@@ -537,9 +553,12 @@ export const transformEngine = {
 
     const texture = new THREE.CanvasTexture(image);
     texture.colorSpace = THREE.SRGBColorSpace;
-    texture.generateMipmaps = false;
-    texture.minFilter = THREE.LinearFilter;
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
     texture.flipY = false;
+    texture.wrapS = THREE.ClampToEdgeWrapping;
+    texture.wrapT = THREE.ClampToEdgeWrapping;
 
     const material = new THREE.MeshBasicMaterial({ map: debug ? null : texture, transparent: true, wireframe: debug, color: debug ? 0x00ff00 : 0xffffff, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(geometry, material);
@@ -556,8 +575,6 @@ export const transformEngine = {
         depthTest: false // Ensure it renders on top
       });
       const gridMesh = new THREE.Mesh(geometry, gridMaterial);
-      // Slight offset to prevent z-fighting if depthTest was true, but with false it just draws on top if added last (or render order)
-      // Actually with depthTest false it should be fine.
       gridMesh.renderOrder = 1;
       scene.add(gridMesh);
     }
@@ -609,8 +626,8 @@ export const transformEngine = {
 
 // Apply perspective transform using Three.js
 // Apply perspective transform using Three.js
-async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, canvasHeight, warpVectors = [], verticalAlign = 'center', horizontalAlign = 'center', displacementMap = null, displacementScale = 0, debug = false, showGrid = false) {
-  console.log('applyPerspectiveTransform', { debug, showGrid, displacementScale, hasDisplacementMap: !!displacementMap });
+async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, canvasHeight, warpVectors = [], verticalAlign = 'center', horizontalAlign = 'center', displacementMap = null, displacementScale = 0, debug = false, showGrid = false, edgeBuffer = 0) {
+  console.log('applyPerspectiveTransform', { debug, showGrid, displacementScale, hasDisplacementMap: !!displacementMap, edgeBuffer });
   const convertFlatArrayToPoints = (flatArray) => {
     const points = []
     for (let i = 0; i < flatArray.length; i += 2) {
@@ -624,9 +641,10 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
   const width = canvasWidth;
   const height = canvasHeight;
   const canvas = createHTMLCanvas(width, height)
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: true });
   renderer.setSize(width, height, false)
   renderer.outputColorSpace = THREE.SRGBColorSpace
+  renderer.setClearColor(0xffffff, 0)
 
   const scene = new THREE.Scene()
   const camera = new THREE.OrthographicCamera(0, width, 0, height, -1000, 1000)
@@ -645,14 +663,23 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
   const imageAspect = image.width / image.height;
   const quadAspect = quadWidth / quadHeight;
 
+  // Edge Buffer Scaling Factors
+  const scaleX = (edgeBuffer > 0 && quadWidth > 0) ? (quadWidth + edgeBuffer * 2) / quadWidth : 1;
+  const scaleY = (edgeBuffer > 0 && quadHeight > 0) ? (quadHeight + edgeBuffer * 2) / quadHeight : 1;
+  const centerX = (minTargetX + maxTargetX) / 2;
+  const centerY = (minTargetY + maxTargetY) / 2;
+
   // Use the position in UV calculation
   const { uv_x, uv_y, uv_w, uv_h } = getTextureUVs(imageAspect, quadAspect, fit, verticalAlign, horizontalAlign);
 
   const texture = new THREE.CanvasTexture(image)
   texture.colorSpace = THREE.SRGBColorSpace
-  texture.generateMipmaps = false
-  texture.minFilter = THREE.LinearFilter
+  texture.generateMipmaps = true
+  texture.minFilter = THREE.LinearMipmapLinearFilter
+  texture.anisotropy = renderer.capabilities.getMaxAnisotropy()
   texture.flipY = false;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
 
   const geometry = new THREE.BufferGeometry();
   const segments = 32;
@@ -735,8 +762,25 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
         }
       }
 
+      // Apply Edge Buffer Scaling
+      if (edgeBuffer > 0) {
+        x = centerX + (x - centerX) * scaleX;
+        y = centerY + (y - centerY) * scaleY;
+      }
+
       positions.push(x, y, 0);
-      uvs.push(uv_x + u * uv_w, uv_y + (1 - v) * uv_h);
+
+      let u_val = uv_x + u * uv_w;
+      let v_val = uv_y + (1 - v) * uv_h;
+
+      if (edgeBuffer > 0) {
+        const uvCenterX = uv_x + uv_w / 2;
+        const uvCenterY = uv_y + uv_h / 2;
+        u_val = uvCenterX + (u_val - uvCenterX) * scaleX;
+        v_val = uvCenterY + (v_val - uvCenterY) * scaleY;
+      }
+
+      uvs.push(u_val, v_val);
     }
   }
 
