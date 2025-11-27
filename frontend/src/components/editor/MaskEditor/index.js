@@ -1,0 +1,1145 @@
+
+/*
+Visual MaskEditor component for defining transformation areas.
+Allows interactive manipulation of mask corners and generates JSON configuration.
+Refactored into smaller modules.
+*/
+import { transformEngine } from '../../../services/transformEngine.js'
+import { segmentationService } from '../../../services/segmentationService.js'
+import { createEditorUI } from './UI.js'
+import { HistoryManager, captureState, restoreState } from './History.js'
+import { drawOnMask, handleMagicWand, drawPoly, drawShape } from './ClippingMask.js'
+import { fitTransformToMask, generatePreview } from './Transformation.js'
+import { getPointAtUV, getShapeBoundingBox, checkMaskCoverage, drawSmoothPath, getUVAtPoint, calculateBoundaryPoints } from './Shared.js'
+
+export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigChange, onSave, onCancel }) => {
+    // --- State ---
+    const state = {
+        mode: 'clipping', // 'clipping' | 'transform'
+        activeTransformMode: 'none', // 'none', 'perspective', 'warping', 'printArea'
+
+        // Mask State
+        drawMode: 'draw',
+        drawingTool: 'magic',
+        brushSize: 20,
+        threshold: 50,
+        isDrawing: false,
+        lastDrawPos: null,
+        shapeStartPos: null,
+        polyPoints: [],
+
+        // Transform State
+        maskQuadrilateral: [],
+        maskControlPoints: [null, null, null, null],
+        warpVectors: [],
+        printArea: null,
+
+        // Interaction State
+        selectedPoint: null,
+        hoveredEdge: null,
+        hoveredControlPoint: null,
+        draggedControlPoint: null,
+        selectedPrintAreaHandle: null,
+        activeWarpTool: null,
+        isWarping: false,
+
+        // View State
+        scale: 1,
+        offset: { x: 0, y: 0 },
+        isPanning: false,
+        isSpacePressed: false,
+        startPan: { x: 0, y: 0 },
+
+        // Images
+        img: new Image(),
+        sampleImage: null,
+        blendedImage: null,
+        imageLoaded: false,
+
+        // Cache
+        boundaryPoints: [],
+        cachedMaskBB: null,
+        isCollisionActive: false
+    }
+
+    state.img.crossOrigin = 'anonymous'
+
+    // --- UI Setup ---
+    const callbacks = {
+        onSave: async () => {
+            const configStr = generateConfig()
+            if (!configStr) {
+                alert('Please define a clipping mask and transformation mask before saving.')
+                return
+            }
+            if (isMaskEmpty()) {
+                alert('The clipping mask is empty. Please draw a mask before saving.')
+                return
+            }
+            const blob = await new Promise(resolve => maskCanvas.toBlob(resolve, 'image/png'))
+            onSave(configStr, blob)
+        },
+        onCancel,
+        onUndo: () => {
+            const s = historyManager.undo()
+            if (s) restoreStateFromHistory(s)
+        },
+        onRedo: () => {
+            const s = historyManager.redo()
+            if (s) restoreStateFromHistory(s)
+        },
+        onZoomIn: () => {
+            state.scale = Math.min(state.scale * 1.2, 5)
+            updateZoomDisplay()
+            draw()
+        },
+        onZoomOut: () => {
+            state.scale = Math.max(state.scale / 1.2, 0.1)
+            updateZoomDisplay()
+            draw()
+        }
+    }
+
+    const ui = createEditorUI(callbacks)
+    const { container, sidebar, canvas, loadingOverlay, toast, elements } = ui
+    const ctx = canvas.getContext('2d')
+
+    // Mask Canvas (Offscreen)
+    const maskCanvas = document.createElement('canvas')
+    const maskCtx = maskCanvas.getContext('2d')
+
+    // History
+    const historyManager = new HistoryManager(20, updateHistoryButtons)
+
+    // --- Helper Functions ---
+
+    function updateZoomDisplay() {
+        elements.zoomLevel.textContent = `${Math.round(state.scale * 100)}% `
+    }
+
+    function updateHistoryButtons() {
+        elements.undoBtn.disabled = !historyManager.canUndo()
+        elements.redoBtn.disabled = !historyManager.canRedo()
+    }
+
+    function saveEditorState() {
+        state.cachedMaskBB = null
+        const s = captureState(state, maskCanvas, sidebar)
+        historyManager.save(s)
+    }
+
+    function restoreStateFromHistory(s) {
+        restoreState(s, state, maskCtx, sidebar, {
+            switchMode,
+            setActiveTransformMode
+        })
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+        draw()
+        updateHistoryButtons()
+    }
+
+    function showConstraintWarning(show) {
+        if (show) toast.classList.remove('opacity-0')
+        else toast.classList.add('opacity-0')
+    }
+
+    function isMaskEmpty() {
+        const pixelData = maskCtx.getImageData(0, 0, maskCanvas.width, maskCanvas.height).data
+        for (let i = 3; i < pixelData.length; i += 4) {
+            if (pixelData[i] > 0) return false
+        }
+        return true
+    }
+
+    // --- Mode Switching ---
+
+    function switchMode(newMode) {
+        state.mode = newMode
+        state.cachedMaskBB = null
+
+        if (state.mode === 'transform') {
+            state.boundaryPoints = calculateBoundaryPoints(maskCtx, maskCanvas.width, maskCanvas.height)
+
+            // Initialize transform points if empty
+            if (state.maskQuadrilateral.length === 0) {
+                const res = fitTransformToMask(maskCanvas, maskCtx, state.maskQuadrilateral, state.maskControlPoints)
+                state.maskQuadrilateral = res.quad
+                state.maskControlPoints = res.cps
+            }
+        } else if (state.mode === 'clipping') {
+            setActiveTransformMode('none')
+        }
+
+        // Update Tabs UI
+        elements.clippingTab.className = `flex-1 py-3 text-sm font-medium text-center transition-colors ${state.mode === 'clipping' ? 'text-primary-600 border-b-2 border-primary-600 bg-primary-50' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`
+        elements.transformTab.className = `flex-1 py-3 text-sm font-medium text-center transition-colors ${state.mode === 'transform' ? 'text-primary-600 border-b-2 border-primary-600 bg-primary-50' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`
+
+        // Show/Hide Controls
+        if (state.mode === 'clipping') {
+            elements.clippingControls.classList.remove('hidden')
+            elements.transformControls.classList.add('hidden')
+        } else {
+            elements.clippingControls.classList.add('hidden')
+            elements.transformControls.classList.remove('hidden')
+        }
+        draw()
+    }
+
+    function setActiveTransformMode(newMode) {
+        state.activeTransformMode = newMode === state.activeTransformMode ? 'none' : newMode
+        state.isCollisionActive = false
+        showConstraintWarning(false)
+
+        // Update UI Buttons
+        const updateBtn = (btn, active) => {
+            btn.className = active
+                ? 'w-full py-2 px-3 mb-2 text-sm font-medium rounded-lg border border-primary-500 bg-primary-50 text-primary-700 transition-colors'
+                : 'w-full py-2 px-3 mb-2 text-sm font-medium rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-700 transition-colors'
+            btn.textContent = active ? 'Done' : btn.textContent.replace('Done', '').trim() || (newMode === 'perspective' ? 'Edit Perspective' : newMode === 'warping' ? 'Edit Warping' : 'Define Area')
+        }
+
+        updateBtn(elements.perspectiveBtn, state.activeTransformMode === 'perspective')
+        elements.perspectiveTools.classList.toggle('hidden', state.activeTransformMode !== 'perspective')
+
+        updateBtn(elements.warpingBtn, state.activeTransformMode === 'warping')
+        elements.warpingTools.classList.toggle('hidden', state.activeTransformMode !== 'warping')
+
+        updateBtn(elements.printAreaBtn, state.activeTransformMode === 'printArea')
+        elements.printAreaTools.classList.toggle('hidden', state.activeTransformMode !== 'printArea')
+
+        if (state.activeTransformMode === 'printArea') {
+            if (!state.printArea) state.printArea = { x: 0, y: 0, w: 1, h: 1 }
+        } else if (state.activeTransformMode === 'warping') {
+            state.activeWarpTool = null
+            // Reset tool selection UI
+            sidebar.querySelectorAll('#warping-tools button[data-warp-tool]').forEach(btn => {
+                btn.className = 'flex-1 py-1.5 px-2 text-xs font-medium rounded border bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
+            })
+        }
+
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+        draw()
+    }
+
+    // --- Drawing ---
+
+    function draw() {
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
+
+        ctx.save()
+        ctx.translate(state.offset.x, state.offset.y)
+        ctx.scale(state.scale, state.scale)
+
+        if (state.imageLoaded) {
+            ctx.drawImage(state.img, 0, 0, state.img.naturalWidth, state.img.naturalHeight)
+        }
+
+        if (state.blendedImage) {
+            ctx.drawImage(state.blendedImage, 0, 0, state.img.naturalWidth, state.img.naturalHeight)
+        }
+
+        if (state.mode === 'clipping') {
+            drawClippingOverlay()
+        }
+
+        // Draw Controls
+        drawControls()
+
+        ctx.restore()
+    }
+
+    function drawClippingOverlay() {
+        // Tint everything blue except mask
+        const tempCanvas = document.createElement('canvas')
+        tempCanvas.width = maskCanvas.width
+        tempCanvas.height = maskCanvas.height
+        const tempCtx = tempCanvas.getContext('2d')
+
+        tempCtx.drawImage(maskCanvas, 0, 0)
+        tempCtx.globalCompositeOperation = 'source-in'
+        tempCtx.fillStyle = '#3B82F6'
+        tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height)
+
+        ctx.save()
+        ctx.globalAlpha = 0.5
+        ctx.drawImage(tempCanvas, 0, 0, state.img.naturalWidth, state.img.naturalHeight)
+        ctx.restore()
+
+        // Draw Cursor/Preview
+        if (state.lastDrawPos) {
+            ctx.save()
+            ctx.strokeStyle = state.drawMode === 'erase' ? '#EF4444' : 'white'
+            ctx.lineWidth = 1 / state.scale
+            ctx.shadowColor = 'black'
+            ctx.shadowBlur = 2
+
+            if (state.isDrawing && state.shapeStartPos && (state.drawingTool === 'rect' || state.drawingTool === 'circle')) {
+                const w = state.lastDrawPos.x - state.shapeStartPos.x
+                const h = state.lastDrawPos.y - state.shapeStartPos.y
+                ctx.beginPath()
+                if (state.drawingTool === 'rect') ctx.rect(state.shapeStartPos.x, state.shapeStartPos.y, w, h)
+                else {
+                    const r = Math.sqrt(w * w + h * h)
+                    ctx.arc(state.shapeStartPos.x, state.shapeStartPos.y, r, 0, Math.PI * 2)
+                }
+                ctx.stroke()
+            } else if (state.drawingTool === 'brush') {
+                ctx.beginPath()
+                ctx.arc(state.lastDrawPos.x, state.lastDrawPos.y, state.brushSize / 2, 0, Math.PI * 2)
+                ctx.stroke()
+            }
+            ctx.restore()
+        }
+
+        if ((state.drawingTool === 'poly' || state.drawingTool === 'curve') && state.polyPoints.length > 0) {
+            ctx.save()
+            ctx.strokeStyle = state.drawMode === 'erase' ? '#EF4444' : '#3B82F6'
+            ctx.lineWidth = 2 / state.scale
+            ctx.fillStyle = state.drawMode === 'erase' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(59, 130, 246, 0.2)'
+
+            ctx.beginPath()
+            const pts = [...state.polyPoints]
+            if (state.lastDrawPos) pts.push(state.lastDrawPos)
+
+            if (state.drawingTool === 'curve' && pts.length > 1) {
+                drawSmoothPath(ctx, pts)
+            } else {
+                ctx.moveTo(pts[0].x, pts[0].y)
+                for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y)
+            }
+            ctx.stroke()
+
+            state.polyPoints.forEach(p => {
+                ctx.beginPath()
+                ctx.arc(p.x, p.y, 4 / state.scale, 0, Math.PI * 2)
+                ctx.fillStyle = '#fff'
+                ctx.fill()
+                ctx.stroke()
+            })
+            ctx.restore()
+        }
+    }
+
+    function drawControls() {
+        ctx.save()
+        ctx.globalCompositeOperation = 'source-over'
+        ctx.lineCap = 'round'
+        ctx.lineJoin = 'round'
+
+        // Perspective
+        if (state.activeTransformMode === 'perspective' && state.maskQuadrilateral.length > 0) {
+            ctx.lineWidth = 2 / state.scale
+            ctx.strokeStyle = '#6366F1'
+            ctx.beginPath()
+            ctx.moveTo(state.maskQuadrilateral[0].x, state.maskQuadrilateral[0].y)
+            state.maskQuadrilateral.forEach((p, i) => {
+                const p2 = state.maskQuadrilateral[(i + 1) % 4]
+                ctx.lineTo(p2.x, p2.y)
+            })
+            ctx.closePath()
+            ctx.stroke()
+
+            state.maskQuadrilateral.forEach((p, i) => {
+                ctx.fillStyle = state.selectedPoint === i ? '#F59E0B' : '#6366F1'
+                ctx.beginPath()
+                ctx.arc(p.x, p.y, 8 / state.scale, 0, Math.PI * 2)
+                ctx.fill()
+            })
+        }
+
+        // Warping
+        if (state.activeTransformMode === 'warping' && state.maskQuadrilateral.length > 0) {
+            // Outline
+            ctx.strokeStyle = '#10B981'
+            ctx.lineWidth = 2 / state.scale
+            ctx.beginPath()
+            ctx.moveTo(state.maskQuadrilateral[0].x, state.maskQuadrilateral[0].y)
+            for (let i = 0; i < 4; i++) {
+                const p2 = state.maskQuadrilateral[(i + 1) % 4]
+                const cp = state.maskControlPoints[i]
+                if (cp) ctx.quadraticCurveTo(cp.x, cp.y, p2.x, p2.y)
+                else ctx.lineTo(p2.x, p2.y)
+            }
+            ctx.closePath()
+            ctx.stroke()
+
+            // Handles
+            for (let i = 0; i < 4; i++) {
+                const cp = state.maskControlPoints[i]
+                const p1 = state.maskQuadrilateral[i]
+                const p2 = state.maskQuadrilateral[(i + 1) % 4]
+
+                if (cp) {
+                    ctx.save()
+                    ctx.strokeStyle = '#10B981'
+                    ctx.lineWidth = 1 / state.scale
+                    ctx.setLineDash([5 / state.scale, 5 / state.scale])
+                    ctx.beginPath()
+                    ctx.moveTo(p1.x, p1.y)
+                    ctx.lineTo(cp.x, cp.y)
+                    ctx.lineTo(p2.x, p2.y)
+                    ctx.stroke()
+                    ctx.restore()
+
+                    ctx.beginPath()
+                    ctx.fillStyle = '#10B981'
+                    ctx.arc(cp.x, cp.y, 6 / state.scale, 0, Math.PI * 2)
+                    ctx.fill()
+                } else {
+                    const midX = (p1.x + p2.x) / 2
+                    const midY = (p1.y + p2.y) / 2
+                    ctx.beginPath()
+                    ctx.fillStyle = 'rgba(16, 185, 129, 0.5)'
+                    ctx.arc(midX, midY, 5 / state.scale, 0, Math.PI * 2)
+                    ctx.fill()
+                }
+            }
+
+            // Warp Vectors
+            state.warpVectors.forEach(v => {
+                ctx.beginPath()
+                ctx.moveTo(v.start.x, v.start.y)
+                ctx.lineTo(v.end.x, v.end.y)
+                ctx.strokeStyle = '#EF4444'
+                ctx.lineWidth = 2 / state.scale
+                ctx.stroke()
+
+                const angle = Math.atan2(v.end.y - v.start.y, v.end.x - v.start.x)
+                const headLen = 10 / state.scale
+                ctx.beginPath()
+                ctx.moveTo(v.end.x, v.end.y)
+                ctx.lineTo(v.end.x - headLen * Math.cos(angle - Math.PI / 6), v.end.y - headLen * Math.sin(angle - Math.PI / 6))
+                ctx.lineTo(v.end.x - headLen * Math.cos(angle + Math.PI / 6), v.end.y - headLen * Math.sin(angle + Math.PI / 6))
+                ctx.fillStyle = '#EF4444'
+                ctx.fill()
+            })
+        }
+
+        // Print Area
+        if (state.activeTransformMode === 'printArea' && state.printArea) {
+            const pTL = getPointAtUV(state.printArea.x, state.printArea.y, state.maskQuadrilateral)
+            const pTR = getPointAtUV(state.printArea.x + state.printArea.w, state.printArea.y, state.maskQuadrilateral)
+            const pBR = getPointAtUV(state.printArea.x + state.printArea.w, state.printArea.y + state.printArea.h, state.maskQuadrilateral)
+            const pBL = getPointAtUV(state.printArea.x, state.printArea.y + state.printArea.h, state.maskQuadrilateral)
+
+            ctx.save()
+            ctx.setLineDash([5 / state.scale, 5 / state.scale])
+            ctx.strokeStyle = '#F59E0B'
+            ctx.lineWidth = 2 / state.scale
+            ctx.beginPath()
+            ctx.moveTo(pTL.x, pTL.y)
+            ctx.lineTo(pTR.x, pTR.y)
+            ctx.lineTo(pBR.x, pBR.y)
+            ctx.lineTo(pBL.x, pBL.y)
+            ctx.closePath()
+            ctx.stroke()
+            ctx.restore()
+
+            const handles = [pTL, pTR, pBR, pBL, { x: (pTL.x + pBR.x) / 2, y: (pTL.y + pBR.y) / 2 }]
+            handles.forEach(h => {
+                ctx.beginPath()
+                ctx.fillStyle = '#F59E0B'
+                ctx.arc(h.x, h.y, 6 / state.scale, 0, Math.PI * 2)
+                ctx.fill()
+                ctx.strokeStyle = 'white'
+                ctx.lineWidth = 2 / state.scale
+                ctx.stroke()
+            })
+        }
+
+        // Collision Warning
+        if (state.isCollisionActive) {
+            const tempC = document.createElement('canvas')
+            tempC.width = maskCanvas.width
+            tempC.height = maskCanvas.height
+            const tCtx = tempC.getContext('2d')
+            tCtx.drawImage(maskCanvas, 0, 0)
+            tCtx.globalCompositeOperation = 'source-in'
+            tCtx.fillStyle = '#EF4444'
+            tCtx.fillRect(0, 0, tempC.width, tempC.height)
+            ctx.drawImage(tempC, 0, 0, state.img.naturalWidth, state.img.naturalHeight)
+        }
+
+        ctx.restore()
+    }
+
+    // --- Transformation & Preview ---
+
+    let needsPerspectiveUpdate = false
+    let isUpdatingTransform = false
+    let mouseMoveTimeout = null
+
+    async function updateTransform() {
+        if (isUpdatingTransform) {
+            needsPerspectiveUpdate = true
+            return
+        }
+        if (!needsPerspectiveUpdate) return
+
+        isUpdatingTransform = true
+        needsPerspectiveUpdate = false
+
+        try {
+            state.blendedImage = await generatePreview(state.img, state.sampleImage, maskCanvas, {
+                ...state,
+                ui: {
+                    placement: sidebar.querySelector('input[name="image_placement_mode"]:checked')?.value || 'auto',
+                    verticalAlign: sidebar.querySelector('input[name="vertical_alignment"]:checked')?.value || 'center',
+                    horizontalAlign: sidebar.querySelector('input[name="horizontal_alignment"]:checked')?.value || 'center',
+                    displacementScale: parseInt(sidebar.querySelector('#displacement-strength')?.value || 0, 10),
+                    enableSampleImage: sidebar.querySelector('#enable_sample_image')?.checked
+                }
+            })
+            draw()
+        } catch (error) {
+            console.error('Error generating preview:', error)
+            state.blendedImage = null
+            draw()
+        } finally {
+            isUpdatingTransform = false
+            if (needsPerspectiveUpdate) requestAnimationFrame(updateTransform)
+        }
+    }
+
+    function generateConfig() {
+        if (state.maskQuadrilateral.length !== 4) return null
+
+        const normQuad = state.maskQuadrilateral.map(p => ({ x: p.x / state.img.naturalWidth, y: p.y / state.img.naturalHeight }))
+        const normCPs = state.maskControlPoints.map(cp => cp ? { x: cp.x / state.img.naturalWidth, y: cp.y / state.img.naturalHeight } : null)
+        const normWarp = state.warpVectors.map(v => ({
+            start: { x: v.start.x / state.img.naturalWidth, y: v.start.y / state.img.naturalHeight },
+            end: { x: v.end.x / state.img.naturalWidth, y: v.end.y / state.img.naturalHeight }
+        }))
+
+        const placement = sidebar.querySelector('input[name="image_placement_mode"]:checked')?.value || 'auto'
+        const vAlign = sidebar.querySelector('input[name="vertical_alignment"]:checked')?.value || 'center'
+        const hAlign = sidebar.querySelector('input[name="horizontal_alignment"]:checked')?.value || 'center'
+        const dispScale = parseInt(sidebar.querySelector('#displacement-strength')?.value || 0, 10)
+        const enableSample = sidebar.querySelector('#enable_sample_image')?.checked
+        const sampleFile = sidebar.querySelector('#sample_image')?.files[0]
+
+        const hasBend = state.maskControlPoints.some(cp => cp !== null)
+        const type = hasBend ? 'bend' : 'perspective'
+
+        let transformConfig = {
+            type,
+            placement,
+            verticalAlign: vAlign,
+            horizontalAlign: hAlign,
+            printArea: state.printArea,
+            warpVectors: normWarp,
+            displacementScale: dispScale
+        }
+
+        if (type === 'bend') {
+            transformConfig.bendConfig = { points: normQuad, controlPoints: normCPs }
+        } else {
+            transformConfig.targetPoints = normQuad.reduce((acc, p) => [...acc, p.x, p.y], [])
+        }
+
+        const config = {
+            mask: {
+                type: 'polygon',
+                points: normQuad,
+                controlPoints: normCPs
+            },
+            transform: transformConfig,
+            sampleImage: enableSample ? { enabled: true, fileName: sampleFile ? sampleFile.name : null } : { enabled: false }
+        }
+
+        const json = JSON.stringify(config, null, 2)
+        if (onConfigChange) onConfigChange(json)
+        return json
+    }
+
+    // --- Event Listeners ---
+
+    // Tabs
+    elements.clippingTab.onclick = () => switchMode('clipping')
+    elements.transformTab.onclick = () => switchMode('transform')
+
+    // Clipping Tools
+    sidebar.querySelectorAll('[data-op]').forEach(btn => {
+        btn.onclick = () => {
+            state.drawMode = btn.dataset.op
+            sidebar.querySelectorAll('[data-op]').forEach(b => {
+                const active = b.dataset.op === state.drawMode
+                b.className = `flex-1 flex items-center justify-center py-2 px-3 rounded-lg border transition-all ${active ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'}`
+            })
+        }
+    })
+
+    sidebar.querySelectorAll('[data-tool]').forEach(btn => {
+        btn.onclick = () => {
+            state.drawingTool = btn.dataset.tool
+            sidebar.querySelectorAll('[data-tool]').forEach(b => {
+                const active = b.dataset.tool === state.drawingTool
+                b.className = `flex flex-col items-center justify-center p-2 rounded-lg border transition-all ${active ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'}`
+            })
+            sidebar.querySelector('#brush-size-section').classList.toggle('hidden', state.drawingTool !== 'brush')
+            sidebar.querySelector('#threshold-section').classList.toggle('hidden', state.drawingTool !== 'magic')
+        }
+    })
+
+    sidebar.querySelector('#brush-size').oninput = (e) => {
+        state.brushSize = parseInt(e.target.value)
+        sidebar.querySelector('#brush-size-val').textContent = `${state.brushSize}px`
+    }
+    sidebar.querySelector('#threshold').oninput = (e) => {
+        state.threshold = parseInt(e.target.value)
+        sidebar.querySelector('#threshold-val').textContent = state.threshold
+    }
+    elements.clearBtn.onclick = () => {
+        if (confirm('Are you sure you want to clear the mask?')) {
+            maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height)
+            saveEditorState()
+            draw()
+            needsPerspectiveUpdate = true
+            requestAnimationFrame(updateTransform)
+        }
+    }
+
+    // Transform Tools
+    elements.perspectiveBtn.onclick = () => setActiveTransformMode('perspective')
+    elements.warpingBtn.onclick = () => setActiveTransformMode('warping')
+    elements.printAreaBtn.onclick = () => setActiveTransformMode('printArea')
+
+    elements.resetTransformBtn.onclick = () => {
+        const res = fitTransformToMask(maskCanvas, maskCtx, state.maskQuadrilateral, state.maskControlPoints, true)
+        state.maskQuadrilateral = res.quad
+        state.maskControlPoints = res.cps
+        state.isCollisionActive = false
+        showConstraintWarning(false)
+        draw()
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+    }
+
+    elements.resetEdgesBtn.onclick = () => {
+        state.maskControlPoints = [null, null, null, null]
+        draw()
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+        saveEditorState()
+    }
+
+    elements.resetPrintAreaBtn.onclick = () => {
+        state.printArea = { x: 0, y: 0, w: 1, h: 1 }
+        draw()
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+        saveEditorState()
+    }
+
+    sidebar.querySelectorAll('[data-warp-tool]').forEach(btn => {
+        btn.onclick = () => {
+            state.activeWarpTool = state.activeWarpTool === btn.dataset.warpTool ? null : btn.dataset.warpTool
+            sidebar.querySelectorAll('[data-warp-tool]').forEach(b => {
+                b.className = `flex-1 py-1.5 px-2 text-xs font-medium rounded border transition-colors ${b.dataset.warpTool === state.activeWarpTool ? 'bg-primary-50 border-primary-500 text-primary-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`
+            })
+        }
+    })
+
+    // Sample Image & Config
+    elements.sampleToggle.onchange = (e) => {
+        elements.sampleControls.style.display = e.target.checked ? 'block' : 'none'
+        needsPerspectiveUpdate = true
+        draw()
+        requestAnimationFrame(updateTransform)
+    }
+
+    elements.sampleInput.onchange = (e) => {
+        const file = e.target.files[0]
+        if (file) {
+            const url = URL.createObjectURL(file)
+            const img = new Image()
+            img.onload = () => {
+                state.sampleImage = img
+                needsPerspectiveUpdate = true
+                draw()
+                requestAnimationFrame(updateTransform)
+            }
+            img.src = url
+        }
+    }
+
+    sidebar.querySelectorAll('input[name="image_placement_mode"], input[name="vertical_alignment"], input[name="horizontal_alignment"]').forEach(input => {
+        input.onchange = () => {
+            needsPerspectiveUpdate = true
+            requestAnimationFrame(updateTransform)
+            saveEditorState()
+        }
+    })
+
+    if (elements.displacementVal) {
+        sidebar.querySelector('#displacement-strength').onchange = () => {
+            needsPerspectiveUpdate = true
+            requestAnimationFrame(updateTransform)
+            saveEditorState()
+        }
+    }
+
+    // --- Canvas Interaction ---
+
+    function getMousePos(e) {
+        const rect = canvas.getBoundingClientRect()
+        return {
+            x: (e.clientX - rect.left - state.offset.x) / state.scale,
+            y: (e.clientY - rect.top - state.offset.y) / state.scale
+        }
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+        if (e.button === 1 || state.isSpacePressed) {
+            state.isPanning = true
+            state.startPan = { x: e.clientX - state.offset.x, y: e.clientY - state.offset.y }
+            canvas.style.cursor = 'grabbing'
+            return
+        }
+
+        const { x, y } = getMousePos(e)
+
+        if (state.mode === 'clipping') {
+            state.isDrawing = true
+            state.lastDrawPos = { x, y }
+            if (state.drawingTool === 'rect' || state.drawingTool === 'circle') {
+                state.shapeStartPos = { x, y }
+            } else if (state.drawingTool === 'poly' || state.drawingTool === 'curve') {
+                if (state.polyPoints.length > 2) {
+                    const start = state.polyPoints[0]
+                    const dist = Math.sqrt((x - start.x) ** 2 + (y - start.y) ** 2)
+                    if (dist < 10 / state.scale) {
+                        drawPoly(state.polyPoints, state.drawingTool === 'curve', maskCtx, { drawMode: state.drawMode })
+                        state.polyPoints = []
+                        saveEditorState()
+                        needsPerspectiveUpdate = true
+                        requestAnimationFrame(updateTransform)
+                        draw()
+                        return
+                    }
+                }
+                state.polyPoints.push({ x, y })
+                draw()
+            } else if (state.drawingTool === 'magic') {
+                handleMagicWand(x, y, state.img, maskCtx, maskCanvas, { threshold: state.threshold, drawMode: state.drawMode }, { loadingOverlay, magicBtn: elements.magicBtn, canvas }, { saveState: saveEditorState, draw })
+            } else {
+                drawOnMask(x, y, maskCtx, { drawMode: state.drawMode, brushSize: state.brushSize })
+                draw()
+            }
+        } else if (state.mode === 'transform') {
+            if (state.activeTransformMode === 'warping') {
+                // Check Control Points
+                state.draggedControlPoint = null
+                for (let i = 0; i < 4; i++) {
+                    const cp = state.maskControlPoints[i]
+                    if (cp) {
+                        if (Math.sqrt((x - cp.x) ** 2 + (y - cp.y) ** 2) < 10 / state.scale) {
+                            state.draggedControlPoint = i
+                            canvas.style.cursor = 'grabbing'
+                            return
+                        }
+                    } else {
+                        const p1 = state.maskQuadrilateral[i]
+                        const p2 = state.maskQuadrilateral[(i + 1) % 4]
+                        const midX = (p1.x + p2.x) / 2
+                        const midY = (p1.y + p2.y) / 2
+                        if (Math.sqrt((x - midX) ** 2 + (y - midY) ** 2) < 10 / state.scale) {
+                            state.maskControlPoints[i] = { x: midX, y: midY }
+                            state.draggedControlPoint = i
+                            canvas.style.cursor = 'grabbing'
+                            draw()
+                            return
+                        }
+                    }
+                }
+
+                if (state.activeWarpTool === 'add') {
+                    state.isWarping = true
+                    state.warpVectors.push({ start: { x, y }, end: { x, y } })
+                } else if (state.activeWarpTool === 'remove') {
+                    const hitDist = 10 / state.scale
+                    const index = state.warpVectors.findIndex(v => {
+                        const dStart = Math.sqrt((v.start.x - x) ** 2 + (v.start.y - y) ** 2)
+                        const dEnd = Math.sqrt((v.end.x - x) ** 2 + (v.end.y - y) ** 2)
+                        return dStart < hitDist || dEnd < hitDist
+                    })
+                    if (index !== -1) {
+                        state.warpVectors.splice(index, 1)
+                        draw()
+                        needsPerspectiveUpdate = true
+                        requestAnimationFrame(updateTransform)
+                        saveEditorState()
+                    }
+                }
+                return
+            }
+
+            if (state.activeTransformMode === 'printArea' && state.printArea) {
+                // Handle Print Area Handles
+                const pa = state.printArea
+                const pTL = getPointAtUV(pa.x, pa.y, state.maskQuadrilateral)
+                const pTR = getPointAtUV(pa.x + pa.w, pa.y, state.maskQuadrilateral)
+                const pBR = getPointAtUV(pa.x + pa.w, pa.y + pa.h, state.maskQuadrilateral)
+                const pBL = getPointAtUV(pa.x, pa.y + pa.h, state.maskQuadrilateral)
+                const pCenter = { x: (pTL.x + pBR.x) / 2, y: (pTL.y + pBR.y) / 2 }
+
+                const handles = [
+                    { x: pTL.x, y: pTL.y, id: 'tl' },
+                    { x: pTR.x, y: pTR.y, id: 'tr' },
+                    { x: pBR.x, y: pBR.y, id: 'br' },
+                    { x: pBL.x, y: pBL.y, id: 'bl' },
+                    { x: pCenter.x, y: pCenter.y, id: 'center' }
+                ]
+
+                const hitDist = 10 / state.scale
+                for (const h of handles) {
+                    if (Math.sqrt((h.x - x) ** 2 + (h.y - y) ** 2) < hitDist) {
+                        state.selectedPrintAreaHandle = h.id
+                        return
+                    }
+                }
+                return
+            }
+
+            if (state.activeTransformMode === 'perspective') {
+                state.selectedPoint = null
+                state.maskQuadrilateral.forEach((p, i) => {
+                    if (Math.sqrt((x - p.x) ** 2 + (y - p.y) ** 2) < 15 / state.scale) {
+                        state.selectedPoint = i
+                        canvas.style.cursor = 'grabbing'
+                    }
+                })
+            }
+        }
+    })
+
+    canvas.addEventListener('mousemove', (e) => {
+        if (state.isPanning) {
+            state.offset.x = e.clientX - state.startPan.x
+            state.offset.y = e.clientY - state.startPan.y
+            draw()
+            return
+        }
+
+        const { x, y } = getMousePos(e)
+
+        if (state.mode === 'clipping') {
+            if (state.isDrawing) {
+                if (state.drawingTool === 'brush' || state.drawingTool === 'erase') {
+                    drawOnMask(x, y, maskCtx, { drawMode: state.drawMode, brushSize: state.brushSize })
+                    draw()
+                } else {
+                    draw()
+                }
+            }
+            state.lastDrawPos = { x, y }
+            if (!state.isDrawing) draw()
+        } else if (state.mode === 'transform') {
+            if (state.activeTransformMode === 'warping' && state.isWarping) {
+                const v = state.warpVectors[state.warpVectors.length - 1]
+                if (v) {
+                    v.end = { x, y }
+                    draw()
+                }
+            } else if (state.activeTransformMode === 'warping' && state.draggedControlPoint !== null) {
+                state.maskControlPoints[state.draggedControlPoint] = { x, y }
+                draw()
+            } else if (state.activeTransformMode === 'printArea' && state.selectedPrintAreaHandle) {
+                const { u, v } = getUVAtPoint(x, y, state.maskQuadrilateral)
+                const cu = Math.max(0, Math.min(1, u))
+                const cv = Math.max(0, Math.min(1, v))
+
+                if (state.selectedPrintAreaHandle === 'tl') {
+                    const right = state.printArea.x + state.printArea.w
+                    const bottom = state.printArea.y + state.printArea.h
+                    state.printArea.x = Math.min(cu, right - 0.05)
+                    state.printArea.y = Math.min(cv, bottom - 0.05)
+                    state.printArea.w = right - state.printArea.x
+                    state.printArea.h = bottom - state.printArea.y
+                } else if (state.selectedPrintAreaHandle === 'tr') {
+                    const left = state.printArea.x
+                    const bottom = state.printArea.y + state.printArea.h
+                    state.printArea.w = Math.max(0.05, cu - left)
+                    state.printArea.y = Math.min(cv, bottom - 0.05)
+                    state.printArea.h = bottom - state.printArea.y
+                } else if (state.selectedPrintAreaHandle === 'bl') {
+                    const right = state.printArea.x + state.printArea.w
+                    const top = state.printArea.y
+                    state.printArea.x = Math.min(cu, right - 0.05)
+                    state.printArea.h = Math.max(0.05, cv - top)
+                    state.printArea.w = right - state.printArea.x
+                } else if (state.selectedPrintAreaHandle === 'br') {
+                    const left = state.printArea.x
+                    const top = state.printArea.y
+                    state.printArea.w = Math.max(0.05, cu - left)
+                    state.printArea.h = Math.max(0.05, cv - top)
+                } else if (state.selectedPrintAreaHandle === 'center') {
+                    const centerU = state.printArea.x + state.printArea.w / 2
+                    const centerV = state.printArea.y + state.printArea.h / 2
+                    const du = cu - centerU
+                    const dv = cv - centerV
+                    let newX = state.printArea.x + du
+                    let newY = state.printArea.y + dv
+                    if (newX < 0) newX = 0
+                    if (newY < 0) newY = 0
+                    if (newX + state.printArea.w > 1) newX = 1 - state.printArea.w
+                    if (newY + state.printArea.h > 1) newY = 1 - state.printArea.h
+                    state.printArea.x = newX
+                    state.printArea.y = newY
+                }
+                draw()
+            } else if (state.activeTransformMode === 'perspective' && state.selectedPoint !== null) {
+                state.maskQuadrilateral[state.selectedPoint] = { x, y }
+                const isCovered = checkMaskCoverage(state.maskQuadrilateral, state.boundaryPoints)
+                state.isCollisionActive = !isCovered
+                showConstraintWarning(!isCovered)
+                draw()
+                if (!elements.sampleToggle.checked) {
+                    if (mouseMoveTimeout) clearTimeout(mouseMoveTimeout)
+                    mouseMoveTimeout = setTimeout(() => {
+                        needsPerspectiveUpdate = true
+                        requestAnimationFrame(updateTransform)
+                    }, 300)
+                }
+            } else {
+                // Hover
+                state.hoveredEdge = null
+                for (let i = 0; i < state.maskQuadrilateral.length; i++) {
+                    const p1 = state.maskQuadrilateral[i]
+                    const p2 = state.maskQuadrilateral[(i + 1) % 4]
+                    // Simple distance to segment check
+                    const l2 = (p2.x - p1.x) ** 2 + (p2.y - p1.y) ** 2
+                    if (l2 === 0) continue
+                    let t = ((x - p1.x) * (p2.x - p1.x) + (y - p1.y) * (p2.y - p1.y)) / l2
+                    t = Math.max(0, Math.min(1, t))
+                    const dist = Math.sqrt((x - (p1.x + t * (p2.x - p1.x))) ** 2 + (y - (p1.y + t * (p2.y - p1.y))) ** 2)
+                    if (dist < 20 / state.scale) {
+                        state.hoveredEdge = i
+                        break
+                    }
+                }
+
+                let newHoveredControlPoint = null
+                state.maskControlPoints.forEach((cp, i) => {
+                    if (cp) {
+                        if (Math.sqrt((x - cp.x) ** 2 + (y - cp.y) ** 2) < 15 / state.scale) newHoveredControlPoint = i
+                    } else if (state.hoveredEdge === i) {
+                        const p1 = state.maskQuadrilateral[i]
+                        const p2 = state.maskQuadrilateral[(i + 1) % 4]
+                        const mid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }
+                        if (Math.sqrt((x - mid.x) ** 2 + (y - mid.y) ** 2) < 15 / state.scale) newHoveredControlPoint = i
+                    }
+                })
+
+                if (newHoveredControlPoint !== state.hoveredControlPoint) {
+                    state.hoveredControlPoint = newHoveredControlPoint
+                    canvas.style.cursor = state.hoveredControlPoint !== null ? 'move' : (state.hoveredEdge !== null ? 'grab' : 'crosshair')
+                    draw()
+                }
+            }
+        }
+    })
+
+    canvas.addEventListener('mouseup', () => {
+        if (state.isPanning) {
+            state.isPanning = false
+            canvas.style.cursor = 'crosshair'
+            return
+        }
+
+        if (state.mode === 'clipping' && state.isDrawing) {
+            if (state.drawingTool === 'rect' || state.drawingTool === 'circle') {
+                drawShape(state.shapeStartPos, state.lastDrawPos, state.drawingTool, maskCtx, { drawMode: state.drawMode })
+                saveEditorState()
+            } else if (state.drawingTool === 'brush') {
+                saveEditorState()
+            }
+            state.isDrawing = false
+            needsPerspectiveUpdate = true
+            requestAnimationFrame(updateTransform)
+        } else if (state.mode === 'transform') {
+            if (state.activeTransformMode === 'warping' && state.isWarping) {
+                state.isWarping = false
+                const v = state.warpVectors[state.warpVectors.length - 1]
+                if (v && Math.sqrt((v.start.x - v.end.x) ** 2 + (v.start.y - v.end.y) ** 2) < 2) {
+                    state.warpVectors.pop()
+                    draw()
+                } else {
+                    needsPerspectiveUpdate = true
+                    requestAnimationFrame(updateTransform)
+                    saveEditorState()
+                }
+            } else if (state.selectedPoint !== null || state.selectedPrintAreaHandle !== null || state.draggedControlPoint !== null) {
+                state.selectedPoint = null
+                state.selectedPrintAreaHandle = null
+                state.draggedControlPoint = null
+                canvas.style.cursor = 'crosshair'
+                saveEditorState()
+                needsPerspectiveUpdate = true
+                requestAnimationFrame(updateTransform)
+            }
+        }
+    })
+
+    canvas.addEventListener('mouseleave', () => {
+        state.isPanning = false
+        if (state.isDrawing) {
+            state.isDrawing = false
+            if (state.drawingTool === 'brush') saveEditorState()
+        }
+        if (state.isWarping) {
+            state.isWarping = false
+            state.warpVectors.pop()
+            draw()
+        }
+        state.selectedPoint = null
+        state.draggedControlPoint = null
+        canvas.style.cursor = 'crosshair'
+    })
+
+    canvas.addEventListener('wheel', (e) => {
+        e.preventDefault()
+        const zoomIntensity = 0.1
+        const direction = e.deltaY > 0 ? -1 : 1
+        const factor = 1 + (zoomIntensity * direction)
+        const rect = canvas.getBoundingClientRect()
+        const mouseX = e.clientX - rect.left
+        const mouseY = e.clientY - rect.top
+        const newScale = Math.min(Math.max(state.scale * factor, 0.1), 5)
+
+        state.offset.x = mouseX - (mouseX - state.offset.x) * (newScale / state.scale)
+        state.offset.y = mouseY - (mouseY - state.offset.y) * (newScale / state.scale)
+        state.scale = newScale
+        updateZoomDisplay()
+        draw()
+    }, { passive: false })
+
+    window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' && !state.isSpacePressed) {
+            state.isSpacePressed = true
+            canvas.style.cursor = 'grab'
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
+            e.preventDefault()
+            callbacks.onUndo()
+        }
+        if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.shiftKey && e.key === 'Z'))) {
+            e.preventDefault()
+            callbacks.onRedo()
+        }
+        if (e.code === 'Escape' && (state.drawingTool === 'poly' || state.drawingTool === 'curve')) {
+            if (state.polyPoints.length > 2) {
+                drawPoly(state.polyPoints, state.drawingTool === 'curve', maskCtx, { drawMode: state.drawMode })
+                saveEditorState()
+            }
+            state.polyPoints = []
+            draw()
+        }
+    })
+
+    window.addEventListener('keyup', (e) => {
+        if (e.code === 'Space') {
+            state.isSpacePressed = false
+            state.isPanning = false
+            canvas.style.cursor = 'crosshair'
+        }
+    })
+
+    // --- Initialization ---
+
+    state.img.onload = () => {
+        state.imageLoaded = true
+        maskCanvas.width = state.img.naturalWidth
+        maskCanvas.height = state.img.naturalHeight
+
+        if (canvas.width && canvas.height) {
+            const fitScale = Math.min(canvas.width / state.img.naturalWidth, canvas.height / state.img.naturalHeight) * 0.9
+            state.scale = fitScale
+            state.offset.x = (canvas.width - state.img.naturalWidth * state.scale) / 2
+            state.offset.y = (canvas.height - state.img.naturalHeight * state.scale) / 2
+        }
+
+        // Load Config
+        if (configJson && configJson.trim()) {
+            try {
+                const config = JSON.parse(configJson)
+                if (config.mask && config.mask.points) {
+                    state.maskQuadrilateral = config.mask.points.map(p => ({ x: p.x * state.img.naturalWidth, y: p.y * state.img.naturalHeight }))
+                    if (config.mask.controlPoints) {
+                        state.maskControlPoints = config.mask.controlPoints.map(cp => cp ? { x: cp.x * state.img.naturalWidth, y: cp.y * state.img.naturalHeight } : null)
+                    }
+                    if (config.transform) {
+                        if (config.transform.printArea) state.printArea = config.transform.printArea
+                        if (config.transform.warpVectors) {
+                            state.warpVectors = config.transform.warpVectors.map(v => ({
+                                start: { x: v.start.x * state.img.naturalWidth, y: v.start.y * state.img.naturalHeight },
+                                end: { x: v.end.x * state.img.naturalWidth, y: v.end.y * state.img.naturalHeight }
+                            }))
+                        }
+                        // Restore UI settings
+                        const { placement, verticalAlign, horizontalAlign, displacementScale } = config.transform
+                        if (placement) {
+                            const r = sidebar.querySelector(`input[name="image_placement_mode"][value="${placement}"]`)
+                            if (r) r.checked = true
+                        }
+                        if (verticalAlign) {
+                            const r = sidebar.querySelector(`input[name="vertical_alignment"][value="${verticalAlign}"]`)
+                            if (r) r.checked = true
+                        }
+                        if (horizontalAlign) {
+                            const r = sidebar.querySelector(`input[name="horizontal_alignment"][value="${horizontalAlign}"]`)
+                            if (r) r.checked = true
+                        }
+                        if (displacementScale) {
+                            const s = sidebar.querySelector('#displacement-strength')
+                            if (s) s.value = displacementScale
+                        }
+                    }
+                }
+            } catch (e) { console.error('Error loading config:', e) }
+        }
+
+        // Load Mask Image
+        if (maskImageUrl) {
+            const maskImg = new Image()
+            maskImg.crossOrigin = 'anonymous'
+            maskImg.onload = () => {
+                maskCtx.drawImage(maskImg, 0, 0, maskCanvas.width, maskCanvas.height)
+                historyManager.clear()
+                saveEditorState()
+                draw()
+            }
+            maskImg.src = maskImageUrl
+        } else {
+            if (state.maskQuadrilateral.length === 0) {
+                // Init default mask?
+                // For now, leave empty
+            }
+            historyManager.clear()
+            saveEditorState()
+            draw()
+        }
+    }
+    state.img.src = baseImageUrl
+
+    const resizeObserver = new ResizeObserver(() => {
+        if (ui.mainArea.clientWidth && ui.mainArea.clientHeight) {
+            canvas.width = ui.mainArea.clientWidth
+            canvas.height = ui.mainArea.clientHeight
+            if (state.imageLoaded) {
+                const fitScale = Math.min(canvas.width / state.img.naturalWidth, canvas.height / state.img.naturalHeight) * 0.9
+                state.scale = fitScale
+                state.offset.x = (canvas.width - state.img.naturalWidth * state.scale) / 2
+                state.offset.y = (canvas.height - state.img.naturalHeight * state.scale) / 2
+            }
+            draw()
+            updateZoomDisplay()
+        }
+    })
+    resizeObserver.observe(ui.mainArea)
+
+    return container
+}

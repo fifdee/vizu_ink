@@ -2,7 +2,7 @@
  * Mockup Editor component for admin users.
  */
 import api from '../../services/api.js'
-import { MaskEditor } from '../editor/MaskEditor.js'
+import { MaskEditor } from '../editor/MaskEditor/index.js'
 import { transformEngine } from '../../services/transformEngine.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
 import { aiService } from '../../services/aiService.js'

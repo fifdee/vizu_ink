@@ -2,7 +2,7 @@
  * Mockup Creator component for admin users.
  */
 import { createMockup } from '../../services/mockupApi.js'
-import { MaskEditor } from '../editor/MaskEditor.js'
+import { MaskEditor } from '../editor/MaskEditor/index.js'
 
 export const MockupCreator = () => {
   const container = document.createElement('div')

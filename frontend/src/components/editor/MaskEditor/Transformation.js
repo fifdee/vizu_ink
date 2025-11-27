@@ -1,0 +1,331 @@
+
+import { transformEngine } from '../../../services/transformEngine.js'
+import { getShapeBoundingBox, getPointAtUV } from './Shared.js'
+
+export function fitTransformToMask(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset = false) {
+    // Find bounding box of non-transparent pixels in maskCanvas
+    const w = maskCanvas.width
+    const h = maskCanvas.height
+    const imgData = maskCtx.getImageData(0, 0, w, h).data
+    let minX = w, minY = h, maxX = 0, maxY = 0
+    let found = false
+
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            const alpha = imgData[(y * w + x) * 4 + 3]
+            if (alpha > 0) { // Non-transparent
+                if (x < minX) minX = x
+                if (x > maxX) maxX = x
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+                found = true
+            }
+        }
+    }
+
+    if (!found) return { quad: currentQuad, cps: currentCPs }
+
+    // Ensure we don't collapse if single pixel
+    if (maxX <= minX) maxX = minX + 10
+    if (maxY <= minY) maxY = minY + 10
+
+    const maskBB = { minX, maxX, minY, maxY }
+
+    let newQuad = [...currentQuad]
+    let newCPs = [...currentCPs]
+
+    // If empty or reset requested
+    if (currentQuad.length === 0 || forceReset) {
+        newQuad = [
+            { x: minX, y: minY },
+            { x: maxX, y: minY },
+            { x: maxX, y: maxY },
+            { x: minX, y: maxY }
+        ]
+        newCPs = [null, null, null, null]
+    } else {
+        // Smart Expand: Ensure current shape covers maskBB
+        const shapeBB = getShapeBoundingBox(currentQuad, currentCPs)
+
+        const diffLeft = maskBB.minX - shapeBB.minX
+        const diffRight = maskBB.maxX - shapeBB.maxX
+        const diffTop = maskBB.minY - shapeBB.minY
+        const diffBottom = maskBB.maxY - shapeBB.maxY
+
+        // Apply expansion if needed (only expand, never shrink)
+        if (diffLeft < 0) {
+            newQuad[0].x += diffLeft
+            newQuad[3].x += diffLeft
+            if (newCPs[3]) newCPs[3].x += diffLeft
+        }
+        if (diffRight > 0) {
+            newQuad[1].x += diffRight
+            newQuad[2].x += diffRight
+            if (newCPs[1]) newCPs[1].x += diffRight
+        }
+        if (diffTop < 0) {
+            newQuad[0].y += diffTop
+            newQuad[1].y += diffTop
+            if (newCPs[0]) newCPs[0].y += diffTop
+        }
+        if (diffBottom > 0) {
+            newQuad[2].y += diffBottom
+            newQuad[3].y += diffBottom
+            if (newCPs[2]) newCPs[2].y += diffBottom
+        }
+    }
+
+    return { quad: newQuad, cps: newCPs }
+}
+
+export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
+    const {
+        maskQuadrilateral, maskControlPoints, warpVectors, printArea,
+        ui: { placement, verticalAlign, horizontalAlign, displacementScale, enableSampleImage },
+        activeTransformMode
+    } = state
+
+    const hasSampleImage = !!sampleImage
+
+    // 1. We use a real image ONLY if enabled AND uploaded.
+    const shouldUseRealImage = enableSampleImage && hasSampleImage
+
+    // 2. We show the mesh ONLY if Warping mode is active.
+    const isWarpingActive = activeTransformMode === 'warping'
+
+    // Optimization: If there is no real image to show AND we are not warping (no mesh), 
+    // then there is nothing to render.
+    if (!shouldUseRealImage && !isWarpingActive) {
+        return null
+    }
+
+    // Prepare Input Image: Use sample if valid, otherwise dummy transparent canvas
+    let productImg = shouldUseRealImage ? sampleImage : null
+    if (!productImg) {
+        const dummy = document.createElement('canvas')
+        dummy.width = baseImg.naturalWidth
+        dummy.height = baseImg.naturalHeight
+        productImg = dummy
+    }
+
+    const previewCanvas = document.createElement('canvas')
+    previewCanvas.width = baseImg.naturalWidth
+    previewCanvas.height = baseImg.naturalHeight
+    const prevCtx = previewCanvas.getContext('2d')
+    prevCtx.imageSmoothingEnabled = true
+    prevCtx.imageSmoothingQuality = 'high'
+
+    // Draw Base Image
+    prevCtx.drawImage(baseImg, 0, 0, baseImg.naturalWidth, baseImg.naturalHeight)
+
+    // Transform Product
+    let transformedCanvas = null
+
+    // Resolve Auto Mode
+    let fit = placement
+    if (placement === 'auto') {
+        const hasTransparency = transformEngine.detectTransparency(productImg)
+        fit = hasTransparency ? 'fit' : 'cover'
+    }
+
+    // Handle Print Area for "Fit" mode
+    let imageToTransform = productImg
+    let transformFit = fit
+
+    // Points are already in image space
+    const scaledQuad = maskQuadrilateral
+    const scaledCPs = maskControlPoints
+
+    if (fit === 'fit' && printArea) {
+        const texWidth = baseImg.naturalWidth
+        const texHeight = baseImg.naturalHeight
+        const texCanvas = document.createElement('canvas')
+        texCanvas.width = texWidth
+        texCanvas.height = texHeight
+        const texCtx = texCanvas.getContext('2d')
+
+        const paX = printArea.x * texWidth
+        const paY = printArea.y * texHeight
+        const paW = printArea.w * texWidth
+        const paH = printArea.h * texHeight
+
+        const pTL = getPointAtUV(printArea.x, printArea.y, scaledQuad)
+        const pTR = getPointAtUV(printArea.x + printArea.w, printArea.y, scaledQuad)
+        const pBL = getPointAtUV(printArea.x, printArea.y + printArea.h, scaledQuad)
+        const pBR = getPointAtUV(printArea.x + printArea.w, printArea.y + printArea.h, scaledQuad)
+
+        const dist = (p1, p2) => Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2))
+        const avgWidth = (dist(pTL, pTR) + dist(pBL, pBR)) / 2
+        const avgHeight = (dist(pTL, pBL) + dist(pTR, pBR)) / 2
+
+        const screenAspect = (avgHeight > 0) ? avgWidth / avgHeight : 1
+        const imgAspect = productImg.width / productImg.height
+
+        let drawW, drawH, drawX, drawY
+
+        if (imgAspect > screenAspect) {
+            drawW = paW
+            drawH = paH * screenAspect / imgAspect
+            drawX = paX
+            // Vertical Alignment
+            if (verticalAlign === 'top') {
+                drawY = paY
+            } else if (verticalAlign === 'bottom') {
+                drawY = paY + (paH - drawH)
+            } else {
+                drawY = paY + (paH - drawH) / 2
+            }
+        } else {
+            drawH = paH
+            drawW = paW * imgAspect / screenAspect
+            drawY = paY
+            // Horizontal Alignment
+            if (horizontalAlign === 'left') {
+                drawX = paX
+            } else if (horizontalAlign === 'right') {
+                drawX = paX + (paW - drawW)
+            } else {
+                drawX = paX + (paW - drawW) / 2
+            }
+        }
+
+        texCtx.clearRect(0, 0, texWidth, texHeight)
+        texCtx.drawImage(productImg, drawX, drawY, drawW, drawH)
+
+        imageToTransform = texCanvas
+        transformFit = 'fill'
+    }
+
+    // Normalize warp vectors
+    const normalizedWarpVectors = warpVectors.map(v => ({
+        start: { x: v.start.x / baseImg.naturalWidth, y: v.start.y / baseImg.naturalHeight },
+        end: { x: v.end.x / baseImg.naturalWidth, y: v.end.y / baseImg.naturalHeight }
+    }))
+
+    // Generate Displacement Map
+    let displacementMap = null
+    if (displacementScale > 0) {
+        const dispCanvas = document.createElement('canvas')
+        dispCanvas.width = baseImg.naturalWidth
+        dispCanvas.height = baseImg.naturalHeight
+        const dispCtx = dispCanvas.getContext('2d')
+        dispCtx.drawImage(baseImg, 0, 0)
+        displacementMap = dispCtx.getImageData(0, 0, baseImg.naturalWidth, baseImg.naturalHeight)
+    }
+
+    const type = maskControlPoints.some(cp => cp !== null) ? 'bend' : 'perspective'
+
+    if (type === 'bend') {
+        transformedCanvas = await transformEngine.applyTransform(imageToTransform, {
+            type: 'bend',
+            bendConfig: { points: scaledQuad, controlPoints: scaledCPs },
+            warpVectors: normalizedWarpVectors,
+            canvasWidth: baseImg.naturalWidth,
+            canvasHeight: baseImg.naturalHeight,
+            fit: transformFit,
+            verticalAlign,
+            horizontalAlign,
+            printArea,
+            debug: false,
+            showGrid: isWarpingActive,
+            displacementMap,
+            displacementScale
+        })
+    } else {
+        const targetPoints = scaledQuad.reduce((acc, p) => [...acc, p.x, p.y], [])
+        transformedCanvas = await transformEngine.applyTransform(imageToTransform, {
+            type: 'perspective',
+            targetPoints: targetPoints,
+            warpVectors: normalizedWarpVectors,
+            canvasWidth: baseImg.naturalWidth,
+            canvasHeight: baseImg.naturalHeight,
+            fit: transformFit,
+            verticalAlign,
+            horizontalAlign,
+            printArea,
+            debug: false,
+            showGrid: isWarpingActive,
+            displacementMap,
+            displacementScale
+        })
+    }
+
+    if (transformedCanvas) {
+        if (shouldUseRealImage) {
+            // SCENARIO 1: Real Image. Apply Masking & Shading.
+
+            // Apply Clipping Mask (Raster)
+            const tempCtx = document.createElement('canvas').getContext('2d')
+            tempCtx.canvas.width = previewCanvas.width
+            tempCtx.canvas.height = previewCanvas.height
+
+            // Draw Mask
+            tempCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+
+            // Composite Product
+            tempCtx.globalCompositeOperation = 'source-in'
+            tempCtx.drawImage(transformedCanvas, 0, 0)
+
+            // Draw to Preview
+            prevCtx.drawImage(tempCtx.canvas, 0, 0)
+        } else {
+            // SCENARIO 2: No Real Image (e.g. Unchecked).
+            // Draw Raw Output. If debug=true, this is the wireframe on transparent.
+            prevCtx.drawImage(transformedCanvas, 0, 0)
+        }
+    }
+
+    // Apply Shading (ONLY for real images)
+    if (shouldUseRealImage) {
+        const tempCanvas = document.createElement('canvas')
+        tempCanvas.width = previewCanvas.width
+        tempCanvas.height = previewCanvas.height
+        const tempCtx = tempCanvas.getContext('2d')
+        tempCtx.drawImage(baseImg, 0, 0, previewCanvas.width, previewCanvas.height)
+        const baseData = tempCtx.getImageData(0, 0, previewCanvas.width, previewCanvas.height).data
+
+        const shadingCanvas = document.createElement('canvas')
+        shadingCanvas.width = previewCanvas.width
+        shadingCanvas.height = previewCanvas.height
+        const shadingCtx = shadingCanvas.getContext('2d')
+        const shadingID = shadingCtx.createImageData(previewCanvas.width, previewCanvas.height)
+        const sData = shadingID.data
+
+        let totalLum = 0, count = 0
+        for (let i = 0; i < baseData.length; i += 16) {
+            totalLum += baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+            count++
+        }
+        const avgLum = count > 0 ? totalLum / count : 128
+
+        for (let i = 0; i < baseData.length; i += 4) {
+            const gray = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+            let val = (gray - avgLum) * 1.2 + 128
+            val = Math.max(0, Math.min(255, val))
+            sData[i] = val; sData[i + 1] = val; sData[i + 2] = val; sData[i + 3] = 255
+        }
+        shadingCtx.putImageData(shadingID, 0, 0)
+
+        if (transformedCanvas) {
+            shadingCtx.globalCompositeOperation = 'destination-in'
+            shadingCtx.drawImage(transformedCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+        }
+
+        shadingCtx.globalCompositeOperation = 'destination-in'
+        shadingCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+
+        prevCtx.save()
+        prevCtx.globalCompositeOperation = 'hard-light'
+        prevCtx.globalAlpha = 0.8
+        prevCtx.drawImage(shadingCanvas, 0, 0)
+        prevCtx.restore()
+    }
+
+    const blendedImage = new Image()
+    blendedImage.src = previewCanvas.toDataURL()
+    await new Promise(resolve => {
+        blendedImage.onload = resolve
+    })
+
+    return blendedImage
+}
