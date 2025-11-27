@@ -296,6 +296,9 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
     }
 
     if (transformedCanvas) {
+        // Refine Edges (Erosion + Smoothing) - Same as mockupRenderer.js
+        transformedCanvas = refineEdge(transformedCanvas, 1, 0)
+
         if (shouldUseRealImage) {
             // SCENARIO 1: Real Image. Apply Masking & Shading.
 
@@ -373,4 +376,46 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
     })
 
     return blendedImage
+}
+
+function refineEdge(canvas, erosion = 2, blur = 1) {
+    const width = canvas.width
+    const height = canvas.height
+
+    // 1. Create Alpha Mask
+    const maskCanvas = document.createElement('canvas')
+    maskCanvas.width = width
+    maskCanvas.height = height
+    const maskCtx = maskCanvas.getContext('2d')
+    maskCtx.drawImage(canvas, 0, 0)
+
+    // 2. Erode Alpha (Keep only intersection of offsets)
+    maskCtx.globalCompositeOperation = 'destination-in'
+
+    for (let i = 1; i <= erosion; i++) {
+        maskCtx.drawImage(canvas, i, 0)
+        maskCtx.drawImage(canvas, -i, 0)
+        maskCtx.drawImage(canvas, 0, i)
+        maskCtx.drawImage(canvas, 0, -i)
+    }
+
+    // 3. Blur Mask (Smooth)
+    const blurCanvas = document.createElement('canvas')
+    blurCanvas.width = width
+    blurCanvas.height = height
+    const blurCtx = blurCanvas.getContext('2d')
+    blurCtx.filter = `blur(${blur}px)`
+    blurCtx.drawImage(maskCanvas, 0, 0)
+
+    // 4. Apply Mask to Original
+    const resultCanvas = document.createElement('canvas')
+    resultCanvas.width = width
+    resultCanvas.height = height
+    const resultCtx = resultCanvas.getContext('2d')
+    resultCtx.drawImage(canvas, 0, 0)
+
+    resultCtx.globalCompositeOperation = 'destination-in'
+    resultCtx.drawImage(blurCanvas, 0, 0)
+
+    return resultCanvas
 }
