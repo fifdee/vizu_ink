@@ -59,10 +59,18 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         // Cache
         boundaryPoints: [],
         cachedMaskBB: null,
-        isCollisionActive: false
+        isCollisionActive: false,
+
+        // Fold State
+        foldExclusionCanvas: null, // Canvas for excluded areas
+        foldEraserSize: 20
     }
 
     state.img.crossOrigin = 'anonymous'
+
+    // Init Fold Exclusion Canvas
+    state.foldExclusionCanvas = document.createElement('canvas')
+    // Context will be created on init/resize
 
     // --- UI Setup ---
     const callbacks = {
@@ -216,6 +224,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             sidebar.querySelectorAll('#warping-tools button[data-warp-tool]').forEach(btn => {
                 btn.className = 'flex-1 py-1.5 px-2 text-xs font-medium rounded border bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
             })
+            elements.eraserSizeSection.classList.add('hidden')
         }
 
         needsPerspectiveUpdate = true
@@ -463,6 +472,23 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             ctx.drawImage(tempC, 0, 0, state.img.naturalWidth, state.img.naturalHeight)
         }
 
+        // Fold Exclusion Overlay (Red tint)
+        if (state.activeTransformMode === 'warping' && state.activeWarpTool === 'eraser') {
+            ctx.save()
+            ctx.globalAlpha = 0.3
+            ctx.drawImage(state.foldExclusionCanvas, 0, 0, state.img.naturalWidth, state.img.naturalHeight)
+
+            // Draw Eraser Cursor
+            if (state.lastDrawPos) {
+                ctx.beginPath()
+                ctx.arc(state.lastDrawPos.x, state.lastDrawPos.y, state.foldEraserSize / 2, 0, Math.PI * 2)
+                ctx.strokeStyle = '#EF4444' // Red
+                ctx.lineWidth = 3 / state.scale
+                ctx.stroke()
+            }
+            ctx.restore()
+        }
+
         ctx.restore()
     }
 
@@ -531,7 +557,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             horizontalAlign: hAlign,
             printArea: state.printArea,
             warpVectors: normWarp,
-            displacementScale: dispScale
+            displacementScale: dispScale,
+            foldExclusionMask: state.foldExclusionCanvas ? state.foldExclusionCanvas.toDataURL() : null
         }
 
         if (type === 'bend') {
@@ -607,6 +634,37 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     elements.warpingBtn.onclick = () => setActiveTransformMode('warping')
     elements.printAreaBtn.onclick = () => setActiveTransformMode('printArea')
 
+    // Sample Image Listeners
+    elements.sampleToggle.onchange = () => {
+        elements.sampleControls.classList.toggle('hidden', !elements.sampleToggle.checked)
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+        saveEditorState()
+    }
+
+    elements.sampleInput.onchange = (e) => {
+        const file = e.target.files[0]
+        if (file) {
+            const reader = new FileReader()
+            reader.onload = (evt) => {
+                const img = new Image()
+                img.onload = () => {
+                    state.sampleImage = img
+                    needsPerspectiveUpdate = true
+                    requestAnimationFrame(updateTransform)
+                    saveEditorState()
+                }
+                img.src = evt.target.result
+            }
+            reader.readAsDataURL(file)
+        } else {
+            state.sampleImage = null
+            needsPerspectiveUpdate = true
+            requestAnimationFrame(updateTransform)
+            saveEditorState()
+        }
+    }
+
     elements.resetTransformBtn.onclick = () => {
         const res = fitTransformToMask(maskCanvas, maskCtx, state.maskQuadrilateral, state.maskControlPoints, true)
         state.maskQuadrilateral = res.quad
@@ -636,46 +694,47 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
     sidebar.querySelectorAll('[data-warp-tool]').forEach(btn => {
         btn.onclick = () => {
+            if (btn.dataset.warpTool === 'reset_fold') {
+                const ctx = state.foldExclusionCanvas.getContext('2d')
+                ctx.clearRect(0, 0, state.foldExclusionCanvas.width, state.foldExclusionCanvas.height)
+
+                // Reset slider
+                const slider = sidebar.querySelector('#displacement-strength')
+                if (slider) {
+                    slider.value = 0
+                    if (elements.displacementVal) elements.displacementVal.textContent = '0'
+                }
+
+                saveEditorState()
+                needsPerspectiveUpdate = true
+                requestAnimationFrame(updateTransform)
+                draw()
+                return
+            }
+
             state.activeWarpTool = state.activeWarpTool === btn.dataset.warpTool ? null : btn.dataset.warpTool
             sidebar.querySelectorAll('[data-warp-tool]').forEach(b => {
+                if (b.dataset.warpTool === 'reset_fold') return
                 b.className = `flex-1 py-1.5 px-2 text-xs font-medium rounded border transition-colors ${b.dataset.warpTool === state.activeWarpTool ? 'bg-primary-50 border-primary-500 text-primary-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`
             })
+
+            elements.eraserSizeSection.classList.toggle('hidden', state.activeWarpTool !== 'eraser')
+            draw()
         }
     })
 
-    // Sample Image & Config
-    elements.sampleToggle.onchange = (e) => {
-        elements.sampleControls.style.display = e.target.checked ? 'block' : 'none'
-        needsPerspectiveUpdate = true
+    elements.eraserSizeInput.oninput = (e) => {
+        state.foldEraserSize = parseInt(e.target.value)
+        elements.eraserSizeVal.textContent = `${state.foldEraserSize}px`
         draw()
-        requestAnimationFrame(updateTransform)
     }
-
-    elements.sampleInput.onchange = (e) => {
-        const file = e.target.files[0]
-        if (file) {
-            const url = URL.createObjectURL(file)
-            const img = new Image()
-            img.onload = () => {
-                state.sampleImage = img
-                needsPerspectiveUpdate = true
-                draw()
-                requestAnimationFrame(updateTransform)
-            }
-            img.src = url
-        }
-    }
-
-    sidebar.querySelectorAll('input[name="image_placement_mode"], input[name="vertical_alignment"], input[name="horizontal_alignment"]').forEach(input => {
-        input.onchange = () => {
-            needsPerspectiveUpdate = true
-            requestAnimationFrame(updateTransform)
-            saveEditorState()
-        }
-    })
 
     if (elements.displacementVal) {
-        sidebar.querySelector('#displacement-strength').onchange = () => {
+        const slider = sidebar.querySelector('#displacement-strength')
+        slider.oninput = (e) => {
+            elements.displacementVal.textContent = e.target.value
+        }
+        slider.onchange = () => {
             needsPerspectiveUpdate = true
             requestAnimationFrame(updateTransform)
             saveEditorState()
@@ -773,6 +832,14 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                         requestAnimationFrame(updateTransform)
                         saveEditorState()
                     }
+                } else if (state.activeWarpTool === 'eraser') {
+                    state.isWarping = true
+                    const ctx = state.foldExclusionCanvas.getContext('2d')
+                    ctx.fillStyle = '#FF0000'
+                    ctx.beginPath()
+                    ctx.arc(x, y, state.foldEraserSize / 2, 0, Math.PI * 2)
+                    ctx.fill()
+                    draw()
                 }
                 return
             }
@@ -817,14 +884,15 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     })
 
     canvas.addEventListener('mousemove', (e) => {
+        const { x, y } = getMousePos(e)
+        state.lastDrawPos = { x, y } // Always update for cursor tracking
+
         if (state.isPanning) {
             state.offset.x = e.clientX - state.startPan.x
             state.offset.y = e.clientY - state.startPan.y
             draw()
             return
         }
-
-        const { x, y } = getMousePos(e)
 
         if (state.mode === 'clipping') {
             if (state.isDrawing) {
@@ -842,6 +910,13 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                 const v = state.warpVectors[state.warpVectors.length - 1]
                 if (v) {
                     v.end = { x, y }
+                    draw()
+                } else if (state.activeWarpTool === 'eraser') {
+                    const ctx = state.foldExclusionCanvas.getContext('2d')
+                    ctx.fillStyle = '#FF0000'
+                    ctx.beginPath()
+                    ctx.arc(x, y, state.foldEraserSize / 2, 0, Math.PI * 2)
+                    ctx.fill()
                     draw()
                 }
             } else if (state.activeTransformMode === 'warping' && state.draggedControlPoint !== null) {
@@ -937,6 +1012,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                 if (newHoveredControlPoint !== state.hoveredControlPoint) {
                     state.hoveredControlPoint = newHoveredControlPoint
                     canvas.style.cursor = state.hoveredControlPoint !== null ? 'move' : (state.hoveredEdge !== null ? 'grab' : 'crosshair')
+                    draw()
+                } else if (state.activeTransformMode === 'warping' && state.activeWarpTool === 'eraser') {
                     draw()
                 }
             }
@@ -1054,6 +1131,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         state.imageLoaded = true
         maskCanvas.width = state.img.naturalWidth
         maskCanvas.height = state.img.naturalHeight
+        state.foldExclusionCanvas.width = state.img.naturalWidth
+        state.foldExclusionCanvas.height = state.img.naturalHeight
 
         if (canvas.width && canvas.height) {
             const fitScale = Math.min(canvas.width / state.img.naturalWidth, canvas.height / state.img.naturalHeight) * 0.9
@@ -1093,9 +1172,25 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                             const r = sidebar.querySelector(`input[name="horizontal_alignment"][value="${horizontalAlign}"]`)
                             if (r) r.checked = true
                         }
-                        if (displacementScale) {
+                        if (displacementScale !== undefined) {
                             const s = sidebar.querySelector('#displacement-strength')
-                            if (s) s.value = displacementScale
+                            if (s) {
+                                s.value = displacementScale
+                                if (elements.displacementVal) elements.displacementVal.textContent = displacementScale
+                            }
+                        }
+                        if (config.sampleImage && config.sampleImage.enabled !== undefined) {
+                            elements.sampleToggle.checked = config.sampleImage.enabled
+                            elements.sampleControls.classList.toggle('hidden', !config.sampleImage.enabled)
+                        }
+                        if (config.transform.foldExclusionMask) {
+                            const img = new Image()
+                            img.onload = () => {
+                                const ctx = state.foldExclusionCanvas.getContext('2d')
+                                ctx.drawImage(img, 0, 0, state.foldExclusionCanvas.width, state.foldExclusionCanvas.height)
+                                draw()
+                            }
+                            img.src = config.transform.foldExclusionMask
                         }
                     }
                 }

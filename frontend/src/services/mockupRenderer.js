@@ -27,6 +27,15 @@ export async function renderMockup(mockup, productImg, options = {}) {
         }
     }
 
+    let foldExclusionImg = null
+    if (config.transform && config.transform.foldExclusionMask) {
+        try {
+            foldExclusionImg = await loadImage(config.transform.foldExclusionMask)
+        } catch (e) {
+            console.error("Failed to load fold exclusion mask", e)
+        }
+    }
+
     // Setup Canvas
     const imgWidth = baseImg.naturalWidth || baseImg.width
     const imgHeight = baseImg.naturalHeight || baseImg.height
@@ -62,7 +71,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             const bendConfig = config.transform.bendConfig
             const denormalizedPoints = bendConfig.points.map(p => ({ x: p.x * imgWidth, y: p.y * imgHeight }))
             const denormalizedControlPoints = bendConfig.controlPoints.map(cp => cp ? { x: cp.x * imgWidth, y: cp.y * imgHeight } : null)
-            const displacementMap = generateDisplacementMap(baseImg, imgWidth, imgHeight)
+            const displacementMap = generateDisplacementMap(baseImg, imgWidth, imgHeight, foldExclusionImg)
             const displacementScale = config.transform.displacementScale || 0
 
             transformedCanvas = await transformEngine.applyTransform(cleanProductImgCanvas, {
@@ -80,7 +89,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             const targetPointsFlat = Array.isArray(config.mask.points[0]) ? config.mask.points : config.mask.points.reduce((acc, p) => [...acc, p.x, p.y], [])
             const denormalizedTargetPoints = targetPointsFlat.map((c, i) => (i % 2 === 0) ? c * imgWidth : c * imgHeight)
 
-            const displacementMap = generateDisplacementMap(baseImg, imgWidth, imgHeight)
+            const displacementMap = generateDisplacementMap(baseImg, imgWidth, imgHeight, foldExclusionImg)
             const displacementScale = config.transform.displacementScale || 0
 
             transformedCanvas = await transformEngine.applyTransform(cleanProductImgCanvas, {
@@ -352,12 +361,32 @@ function loadImage(url) {
     })
 }
 
-function generateDisplacementMap(img, width, height) {
+function generateDisplacementMap(img, width, height, exclusionImg) {
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
     const ctx = canvas.getContext('2d')
     ctx.drawImage(img, 0, 0, width, height)
+    
+    if (exclusionImg) {
+        const dData = ctx.getImageData(0, 0, width, height)
+        const eCanvas = document.createElement('canvas')
+        eCanvas.width = width
+        eCanvas.height = height
+        const eCtx = eCanvas.getContext('2d')
+        eCtx.drawImage(exclusionImg, 0, 0, width, height)
+        const eData = eCtx.getImageData(0, 0, width, height).data
+
+        for (let i = 0; i < dData.data.length; i += 4) {
+            if (eData[i + 3] > 0) {
+                dData.data[i] = 128
+                dData.data[i + 1] = 128
+                dData.data[i + 2] = 128
+            }
+        }
+        ctx.putImageData(dData, 0, 0)
+    }
+    
     return ctx.getImageData(0, 0, width, height)
 }
 

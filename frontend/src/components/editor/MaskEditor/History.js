@@ -73,6 +73,13 @@ export function captureState(editorState, maskCanvas, sidebar) {
     const hAlign = sidebar.querySelector('input[name="horizontal_alignment"]:checked')?.value || 'center'
     const displacementScale = parseInt(sidebar.querySelector('#displacement-strength')?.value || 0, 10)
 
+    // 4. Capture Fold Exclusion Mask
+    let foldExclusionData = null
+    if (editorState.foldExclusionCanvas) {
+        const ctx = editorState.foldExclusionCanvas.getContext('2d')
+        foldExclusionData = ctx.getImageData(0, 0, editorState.foldExclusionCanvas.width, editorState.foldExclusionCanvas.height)
+    }
+
     return {
         mode: editorState.mode, // Save current mode to auto-switch back
         activeTransformMode: editorState.activeTransformMode, // Save active transform tool
@@ -83,7 +90,8 @@ export function captureState(editorState, maskCanvas, sidebar) {
             verticalAlign: vAlign,
             horizontalAlign: hAlign,
             displacementScale
-        }
+        },
+        foldExclusionData: foldExclusionData
     }
 }
 
@@ -128,5 +136,15 @@ export function restoreState(savedState, editorState, maskCtx, sidebar, callback
             const valDisplay = sidebar.querySelector('#displacement-val')
             if (valDisplay) valDisplay.textContent = savedState.ui.displacementScale || 0
         }
+    }
+
+    // 5. Restore Fold Exclusion Mask
+    if (savedState.foldExclusionData && editorState.foldExclusionCanvas) {
+        const ctx = editorState.foldExclusionCanvas.getContext('2d')
+        ctx.putImageData(savedState.foldExclusionData, 0, 0)
+    } else if (editorState.foldExclusionCanvas) {
+        // Clear if no data
+        const ctx = editorState.foldExclusionCanvas.getContext('2d')
+        ctx.clearRect(0, 0, editorState.foldExclusionCanvas.width, editorState.foldExclusionCanvas.height)
     }
 }

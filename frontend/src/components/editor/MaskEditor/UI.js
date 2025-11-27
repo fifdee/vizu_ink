@@ -142,12 +142,45 @@ export function createEditorUI(callbacks) {
   warpingTools.id = 'warping-tools'
   warpingTools.className = 'hidden space-y-2'
   const warpToolGrid = document.createElement('div')
-  warpToolGrid.className = 'flex space-x-2'
+  warpToolGrid.className = 'flex space-x-2 hidden' // Hidden as requested
   const warpAddBtn = createWarpToolBtn('add', 'Add warp vector', false)
   const warpRemoveBtn = createWarpToolBtn('remove', 'Remove Warp')
   warpToolGrid.appendChild(warpAddBtn)
   warpToolGrid.appendChild(warpRemoveBtn)
   warpingTools.appendChild(warpToolGrid)
+
+  // Fold Eraser Tools
+  const foldToolsGrid = document.createElement('div')
+  foldToolsGrid.className = 'flex space-x-2'
+  const foldEraserBtn = createWarpToolBtn('eraser', 'Fold Eraser')
+  const resetFoldBtn = createWarpToolBtn('reset_fold', 'Reset Fold')
+  foldToolsGrid.appendChild(foldEraserBtn)
+  foldToolsGrid.appendChild(resetFoldBtn)
+  warpingTools.appendChild(foldToolsGrid)
+
+  // Eraser Size
+  const eraserSizeSection = document.createElement('div')
+  eraserSizeSection.id = 'fold-eraser-size-section'
+  eraserSizeSection.className = 'hidden mt-2'
+  eraserSizeSection.innerHTML = `
+    <div class="flex justify-between mb-1">
+      <label class="text-xs font-medium text-gray-700">Folding Eraser Size</label>
+      <span class="text-xs text-gray-500" id="fold-eraser-size-val">20px</span>
+    </div>
+    <input type="range" id="fold-eraser-size" min="1" max="100" value="20" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+  `
+  warpingTools.appendChild(eraserSizeSection)
+
+  const displacementSection = document.createElement('div')
+  displacementSection.className = 'mt-3 pt-3 border-t border-gray-100'
+  displacementSection.innerHTML = `
+    <div class="flex justify-between mb-1">
+      <label class="text-xs font-medium text-gray-700">Fold Strength</label>
+      <span class="text-xs text-gray-500" id="displacement-val">0</span>
+    </div>
+    <input type="range" id="displacement-strength" min="0" max="100" value="0" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+  `
+  warpingTools.appendChild(displacementSection)
 
   const resetEdgesBtn = document.createElement('button')
   resetEdgesBtn.id = 'reset-edges-bending'
@@ -155,16 +188,6 @@ export function createEditorUI(callbacks) {
   resetEdgesBtn.textContent = 'Reset Edges Bending'
   warpingTools.appendChild(resetEdgesBtn)
 
-  const displacementSection = document.createElement('div')
-  displacementSection.className = 'mt-3 pt-3 border-t border-gray-100'
-  displacementSection.innerHTML = `
-    <div class="flex justify-between mb-1">
-      <label class="text-xs font-medium text-gray-700">Displacement Strength</label>
-      <span class="text-xs text-gray-500" id="displacement-val">0</span>
-    </div>
-    <input type="range" id="displacement-strength" min="0" max="100" value="0" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
-  `
-  warpingTools.appendChild(displacementSection)
   warpingSection.appendChild(warpingTools)
   transformControls.appendChild(warpingSection)
 
@@ -388,7 +411,12 @@ export function createEditorUI(callbacks) {
       undoBtn: historyControls.querySelector('#undo-btn'),
       redoBtn: historyControls.querySelector('#redo-btn'),
       zoomLevel: zoomControls.querySelector('#zoom-level'),
-      displacementVal: warpingTools.querySelector('#displacement-val')
+      displacementVal: warpingTools.querySelector('#displacement-val'),
+      foldEraserBtn,
+      resetFoldBtn,
+      eraserSizeSection,
+      eraserSizeInput: eraserSizeSection.querySelector('#fold-eraser-size'),
+      eraserSizeVal: eraserSizeSection.querySelector('#fold-eraser-size-val')
     }
   }
 }

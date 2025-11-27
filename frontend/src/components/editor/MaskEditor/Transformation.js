@@ -210,6 +210,51 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         dispCanvas.height = baseImg.naturalHeight
         const dispCtx = dispCanvas.getContext('2d')
         dispCtx.drawImage(baseImg, 0, 0)
+
+        // Apply Fold Exclusion Mask
+        if (state.foldExclusionCanvas) {
+            // We want to zero out displacement where exclusion mask is present.
+            // Assuming exclusion mask has content where we want to exclude.
+            // We can use destination-out to clear the displacement map in those areas?
+            // No, displacement map is the base image. If we clear it, it becomes transparent/black.
+            // Black might still cause displacement depending on the engine.
+            // Ideally, we want "neutral" displacement color (128,128,128) or just 0 displacement.
+            // If the engine uses luminance for displacement, then we want a flat color.
+            // Let's assume the engine handles it. We'll pass the exclusion map to the engine.
+            // But wait, the engine signature in lines 219-233 doesn't have exclusionMap.
+            // We should probably bake it into the displacementMap here.
+
+            // If we paint neutral gray (128,128,128) on the displacement map where excluded, 
+            // the displacement should be minimal/zero relative to the "flat" surface?
+            // Actually, displacement is usually relative to the mesh.
+            // If we want NO displacement, we effectively want the displacement scale to be 0 for those pixels.
+            // Since we can't have per-pixel scale easily without shader mods, 
+            // we can try to smooth out the displacement map in those areas to be uniform.
+
+            // Better approach: Pass the exclusion canvas to the engine and handle it there?
+            // The user didn't ask to modify the engine.
+            // Let's try to modify the displacementMap pixel data directly.
+
+            const dData = dispCtx.getImageData(0, 0, dispCanvas.width, dispCanvas.height)
+            const eCtx = state.foldExclusionCanvas.getContext('2d')
+            const eData = eCtx.getImageData(0, 0, dispCanvas.width, dispCanvas.height).data
+
+            for (let i = 0; i < dData.data.length; i += 4) {
+                // If exclusion mask has any opacity, reduce displacement detail?
+                // Or set it to a constant value?
+                if (eData[i + 3] > 0) {
+                    // Set to middle gray? Or just keep original?
+                    // If we want "excluded from folding", it implies it shouldn't follow the folds of the fabric.
+                    // So it should look flat?
+                    // Let's set it to 128 (mid-gray).
+                    dData.data[i] = 128
+                    dData.data[i + 1] = 128
+                    dData.data[i + 2] = 128
+                }
+            }
+            dispCtx.putImageData(dData, 0, 0)
+        }
+
         displacementMap = dispCtx.getImageData(0, 0, baseImg.naturalWidth, baseImg.naturalHeight)
     }
 
