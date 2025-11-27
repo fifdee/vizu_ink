@@ -1,7 +1,7 @@
 /*
  * Mockup Editor component for admin users.
  */
-import api from '../../services/api.js'
+import { getMockupDetail, updateMockup } from '../../services/mockupApi.js'
 import { MaskEditor } from '../editor/MaskEditor/index.js'
 import { transformEngine } from '../../services/transformEngine.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
@@ -43,8 +43,7 @@ export const MockupEditor = ({ mockupId }) => {
 
 async function loadMockup(mockupId, card) {
   try {
-    const response = await api.get(`/admin/mockups/${mockupId}/`)
-    const mockup = response.data
+    const mockup = await getMockupDetail(mockupId)
     renderEditor(card, mockup)
   } catch (error) {
     card.innerHTML = ''
@@ -445,7 +444,7 @@ function renderEditor(card, mockup) {
     if (extraData.preview_thumbnail) formData.append('preview_thumbnail', extraData.preview_thumbnail, 'preview.webp')
 
     try {
-      await api.patch(`/admin/mockups/${mockup.id}/`, formData)
+      await updateMockup(mockup.id, formData)
       if (!extraData.mask_image && !extraData.base_image) {
         showMessage('Saved', 'success')
       }

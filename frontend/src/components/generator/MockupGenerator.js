@@ -6,7 +6,7 @@
  * - Tag Filtering
  * - Batch Processing
  */
-import api from '../../services/api.js'
+import { getPublicMockups, getAllMockups, getMockupDetail } from '../../services/mockupApi.js'
 import { BatchProcessor } from '../../services/BatchProcessor.js'
 import { transformEngine } from '../../services/transformEngine.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
@@ -175,21 +175,39 @@ export const MockupGenerator = () => {
       loadMoreBtn.classList.add('hidden')
     }
 
-    const url = state.nextPage || `/mockups/?search=${encodeURIComponent(state.searchQuery)}`
-
     try {
-      const response = await api.get(url)
-      const data = response.data
+      // Fetch both public and user's own templates
+      // Note: This simple implementation fetches the first page of both. 
+      // For a more robust solution with pagination, we'd need more complex state management.
+      // For now, we'll fetch public ones (paginated) and ALL user ones (assuming reasonable count)
 
-      let newMockups = data.results || data
+      const [publicData, userData] = await Promise.all([
+        getPublicMockups({ search: state.searchQuery }),
+        getAllMockups({ search: state.searchQuery })
+      ])
+
+      let newMockups = [...(publicData.results || []), ...(userData.results || [])]
+
+      // Deduplicate by ID
+      newMockups = Array.from(new Map(newMockups.map(m => [m.id, m])).values())
 
       // Filter out drafts (incomplete mockups)
       newMockups = newMockups.filter(m => m.base_image_url && m.mask_image)
 
-      state.mockups = [...state.mockups, ...newMockups]
-      state.nextPage = data.next
+      if (reset) {
+        state.mockups = newMockups
+      } else {
+        // If not reset, we need to be careful not to duplicate existing ones
+        // This logic is a bit simplified for the "Load More" case which currently only supports public pagination
+        // Ideally we'd disable "Load More" or handle it better, but for now let's just append unique ones
+        const existingIds = new Set(state.mockups.map(m => m.id))
+        const uniqueNew = newMockups.filter(m => !existingIds.has(m.id))
+        state.mockups = [...state.mockups, ...uniqueNew]
+      }
 
-      renderMockups(newMockups)
+      state.nextPage = publicData.next // Only paginate public ones for now
+
+      renderMockups(state.mockups) // Re-render all to ensure order/dedup
 
       // Update counts
       header.querySelector('#results-count').textContent = `Showing ${state.mockups.length} templates`
@@ -197,7 +215,7 @@ export const MockupGenerator = () => {
       // Handle Load More
       if (state.nextPage) {
         loadMoreBtn.classList.remove('hidden')
-        state.nextPage = state.nextPage.replace('http://localhost:8000', '') // Ensure relative path if needed
+        state.nextPage = state.nextPage.replace('http://localhost:8000', '')
       } else {
         loadMoreBtn.classList.add('hidden')
       }
@@ -384,19 +402,9 @@ export const MockupGenerator = () => {
     // Fetch full details if mask_image is missing (likely due to list view optimization)
     if (!mockup.mask_image) {
       try {
-        let response = await api.get(`/mockups/${mockup.id}/`)
-        if (response.data.mask_image) {
-          mockup = response.data
-        } else {
-          // Fallback to admin endpoint if public one doesn't return mask (and user has permission)
-          try {
-            response = await api.get(`/admin/mockups/${mockup.id}/`)
-            if (response.data.mask_image) {
-              mockup = response.data
-            }
-          } catch (err) {
-            // Admin fetch failed, stick with what we have
-          }
+        const fullMockup = await getMockupDetail(mockup.id)
+        if (fullMockup.mask_image) {
+          mockup = fullMockup
         }
       } catch (e) {
         console.error("Failed to fetch full mockup details", e)

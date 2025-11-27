@@ -1,14 +1,14 @@
 /*
  * Mockup List component for admin users.
  */
-import { getAllMockups, deleteMockup } from '../../services/mockupApi.js'
+import { getAllMockups, deleteMockup, createTemplate } from '../../services/mockupApi.js'
 import api from '../../services/api.js'
 
 import { isAdmin } from '../../services/auth.js'
 
 export const MyTemplates = () => {
   const container = document.createElement('div')
-  container.className = 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 h-full overflow-y-auto'
+  container.className = 'w-full px-4 sm:px-6 lg:px-8 py-8 h-full overflow-y-auto'
 
   // Header
   const header = document.createElement('div')
@@ -44,7 +44,27 @@ export const MyTemplates = () => {
   `
   mockupsGrid.appendChild(loading)
 
-  loadMockups(mockupsGrid)
+  const loadMoreBtn = document.createElement('div')
+  loadMoreBtn.className = 'col-span-full text-center py-8 hidden'
+  loadMoreBtn.innerHTML = `<button class="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">Load More Templates</button>`
+
+  let nextPageUrl = null
+
+  loadMoreBtn.querySelector('button').onclick = () => {
+    if (nextPageUrl) {
+      loadMockups(mockupsGrid, nextPageUrl, false)
+    }
+  }
+
+  loadMockups(mockupsGrid, null, true, (next) => {
+    nextPageUrl = next
+    if (next) {
+      loadMoreBtn.classList.remove('hidden')
+      mockupsGrid.appendChild(loadMoreBtn)
+    } else {
+      loadMoreBtn.classList.add('hidden')
+    }
+  })
 
   container.appendChild(header)
   container.appendChild(mockupsGrid)
@@ -52,12 +72,28 @@ export const MyTemplates = () => {
   return container
 }
 
-async function loadMockups(grid) {
+async function loadMockups(grid, url = null, reset = true, onNextPage = null) {
   try {
-    const mockups = await getAllMockups()
-    grid.innerHTML = ''
+    // If reset, clear grid but keep loading spinner if it was there (or re-add it)
+    if (reset) {
+      grid.innerHTML = ''
+      const loading = document.createElement('div')
+      loading.className = 'col-span-full flex justify-center py-12'
+      loading.innerHTML = `<div class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>`
+      grid.appendChild(loading)
+    }
 
-    if (mockups.results.length === 0) {
+    const mockups = await getAllMockups(url ? { url } : {}) // Pass URL if exists, otherwise empty params
+
+    if (reset) {
+      grid.innerHTML = ''
+    } else {
+      // Remove load more button temporarily if it's inside grid (it is)
+      const btn = grid.querySelector('.col-span-full.text-center.py-8')
+      if (btn) btn.remove()
+    }
+
+    if (mockups.results.length === 0 && reset) {
       const emptyState = document.createElement('div')
       emptyState.className = 'col-span-full text-center py-16 bg-white rounded-lg border border-dashed border-gray-300'
       emptyState.innerHTML = `
@@ -78,6 +114,7 @@ async function loadMockups(grid) {
       if (emptyCreateBtn) {
         emptyCreateBtn.onclick = () => createNewMockup(emptyCreateBtn)
       }
+      if (onNextPage) onNextPage(null)
       return
     }
 
@@ -85,8 +122,16 @@ async function loadMockups(grid) {
       const card = createMockupCard(mockup)
       grid.appendChild(card)
     })
+
+    if (onNextPage) {
+      // Ensure relative path if needed, or just pass full URL
+      let next = mockups.next
+      if (next) next = next.replace('http://localhost:8000', '')
+      onNextPage(next)
+    }
+
   } catch (error) {
-    grid.innerHTML = ''
+    if (reset) grid.innerHTML = ''
     const errorDiv = document.createElement('div')
     errorDiv.className = 'col-span-full bg-red-50 border border-red-200 rounded-md p-4 text-center text-red-600'
     errorDiv.textContent = `Failed to load mockups: ${error.message}`
@@ -100,13 +145,13 @@ async function createNewMockup(btnElement) {
     btnElement.disabled = true
     btnElement.innerHTML = `<div class="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div> Creating...`
 
-    const response = await api.post('/admin/mockups/', {
+    const response = await createTemplate({
       tags: [],
       config_json: '{}',
       is_public: true
     })
 
-    window.location.hash = `#mockup-templates/edit/${response.data.id}`
+    window.location.hash = `#mockup-templates/edit/${response.id}`
   } catch (error) {
     console.error('Failed to create template:', error)
     alert('Failed to create template. Please try again.')

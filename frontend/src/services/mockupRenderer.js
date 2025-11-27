@@ -104,7 +104,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             })
         }
     } else if (config.mask && config.mask.points) {
-        transformedCanvas = productImg
+        transformedCanvas = cleanProductImgCanvas
     }
 
     if (transformedCanvas) {

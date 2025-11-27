@@ -18,7 +18,10 @@ from .serializers import (
 from .permissions import (
     IsOwnerOrAdminOrPublicReadOnly,
     IsAdminOrReadOnly,
-    IsOwnerOrAdmin
+    IsOwnerOrAdminOrPublicReadOnly,
+    IsAdminOrReadOnly,
+    IsOwnerOrAdmin,
+    IsAdmin
 )
 
 
@@ -120,7 +123,7 @@ class MockupViewSet(viewsets.ModelViewSet):
 
 class AdminMockupViewSet(viewsets.ModelViewSet):
     queryset = Mockup.objects.all()
-    permission_classes = [IsAdminOrReadOnly]
+    permission_classes = [IsAdmin]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ['is_public', 'creator']
     search_fields = ['name', 'description']

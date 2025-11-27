@@ -25,6 +25,9 @@ class MockupAdmin(admin.ModelAdmin):
         ('Widoczność', {
             'fields': ('is_public',)
         }),
+        ('Status', {
+            'fields': ('status',)
+        }),
         ('Daty', {
             'fields': ('created_at', 'updated_at'),
             'classes': ('collapse',)
