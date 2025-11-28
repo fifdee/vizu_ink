@@ -1,4 +1,5 @@
 import { generationHistory } from '../../services/GenerationHistoryService.js'
+import JSZip from 'jszip'
 
 export const RecentGenerations = () => {
     const container = document.createElement('div')
@@ -12,12 +13,23 @@ export const RecentGenerations = () => {
         <h1 class="text-2xl font-bold text-gray-900">Recently Generated</h1>
         <p class="text-sm text-gray-500 mt-1">
             Files are stored on this device only. Clearing browser data will remove them.
+            <span class="text-xs bg-gray-100 px-2 py-0.5 rounded ml-2">Limit: 1000 items</span>
         </p>
     </div>
-    <button id="clear-history-btn" class="text-red-600 hover:text-red-800 text-sm font-medium flex items-center">
-        <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-        Clear History
-    </button>
+    <div class="flex items-center space-x-4">
+        <button id="download-page-btn" class="text-primary-600 hover:text-primary-800 text-sm font-medium flex items-center">
+            <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+            Download Page (50)
+        </button>
+        <button id="download-all-btn" class="text-primary-600 hover:text-primary-800 text-sm font-medium flex items-center">
+            <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+            Download All
+        </button>
+        <button id="clear-history-btn" class="text-red-600 hover:text-red-800 text-sm font-medium flex items-center">
+            <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+            Clear History
+        </button>
+    </div>
   `
 
     // Grid
@@ -27,14 +39,40 @@ export const RecentGenerations = () => {
     container.appendChild(header)
     container.appendChild(grid)
 
+    // Pagination Controls
+    const pagination = document.createElement('div')
+    pagination.className = 'flex justify-between items-center mt-8 pt-4 border-t border-gray-200 hidden'
+    pagination.innerHTML = `
+        <span class="text-sm text-gray-700" id="page-info">
+            Showing <span class="font-medium" id="page-start">1</span> to <span class="font-medium" id="page-end">10</span> of <span class="font-medium" id="total-items">20</span> results
+        </span>
+        <div class="flex space-x-3">
+            <button id="prev-btn" class="relative inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+                Previous
+            </button>
+            <button id="next-btn" class="relative inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+                Next
+            </button>
+        </div>
+    `
+    container.appendChild(pagination)
+
+    // State
+    let currentPage = 1
+    const pageSize = 50
+    let totalItems = 0
+
     // Load Data
     loadHistory()
 
     async function loadHistory() {
         grid.innerHTML = '<div class="col-span-full text-center py-12"><div class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div></div>'
+        pagination.classList.add('hidden')
 
         try {
-            const items = await generationHistory.getAll()
+            totalItems = await generationHistory.count()
+            const items = await generationHistory.getPaginated(currentPage, pageSize)
+
             grid.innerHTML = ''
 
             if (items.length === 0) {
@@ -54,6 +92,41 @@ export const RecentGenerations = () => {
                 const card = createCard(item)
                 grid.appendChild(card)
             })
+
+            // Update Pagination
+            if (totalItems > pageSize) {
+                pagination.classList.remove('hidden')
+                const start = (currentPage - 1) * pageSize + 1
+                const end = Math.min(currentPage * pageSize, totalItems)
+
+                pagination.querySelector('#page-start').textContent = start
+                pagination.querySelector('#page-end').textContent = end
+                pagination.querySelector('#total-items').textContent = totalItems
+
+                const prevBtn = pagination.querySelector('#prev-btn')
+                const nextBtn = pagination.querySelector('#next-btn')
+
+                prevBtn.disabled = currentPage === 1
+                nextBtn.disabled = end >= totalItems
+
+                // Remove old listeners to prevent duplicates (simple way: clone node or re-assign)
+                // Since we re-create pagination HTML on init but this function runs multiple times...
+                // Wait, pagination HTML is created once. We need to handle listeners carefully.
+                // Better to assign listeners once outside or use onclick property.
+                prevBtn.onclick = () => {
+                    if (currentPage > 1) {
+                        currentPage--
+                        loadHistory()
+                    }
+                }
+
+                nextBtn.onclick = () => {
+                    if (end < totalItems) {
+                        currentPage++
+                        loadHistory()
+                    }
+                }
+            }
 
         } catch (error) {
             console.error('Failed to load history:', error)
@@ -116,6 +189,79 @@ export const RecentGenerations = () => {
         if (confirm('Are you sure you want to clear all history? This cannot be undone.')) {
             await generationHistory.clear()
             loadHistory()
+        }
+    }
+
+    // Bulk Download Logic
+    const downloadPageBtn = header.querySelector('#download-page-btn')
+    const downloadAllBtn = header.querySelector('#download-all-btn')
+
+    downloadPageBtn.onclick = async () => {
+        const items = await generationHistory.getPaginated(currentPage, pageSize)
+        if (items.length === 0) {
+            alert('No items to download.')
+            return
+        }
+        await downloadZip(items, `mockups_page_${currentPage}.zip`)
+    }
+
+    downloadAllBtn.onclick = async () => {
+        if (!confirm('Download all items? This might take a while.')) return
+
+        // Fetch all items (we might need a getAll method or iterate)
+        // Since we have getAll in service (even if legacy), let's use it or implement a proper getAll
+        // Service has getAll(limit), let's assume we can pass a large limit or add a true getAll
+        // Actually, getAll(limit) defaults to 50. Let's use count to get total and then getAll(total)
+        const total = await generationHistory.count()
+        const items = await generationHistory.getAll(total)
+
+        if (items.length === 0) {
+            alert('No items to download.')
+            return
+        }
+        await downloadZip(items, `all_mockups_${new Date().toISOString().slice(0, 10)}.zip`)
+    }
+
+    async function downloadZip(items, filename) {
+        // Show Progress Overlay
+        const overlay = document.createElement('div')
+        overlay.className = 'fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50'
+        overlay.innerHTML = `
+            <div class="bg-white p-6 rounded-lg shadow-xl text-center">
+                <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-600 mx-auto mb-4"></div>
+                <h3 class="text-lg font-medium text-gray-900">Creating ZIP...</h3>
+                <p class="text-sm text-gray-500 mt-2" id="zip-progress">Processing 0/${items.length}</p>
+            </div>
+        `
+        document.body.appendChild(overlay)
+
+        try {
+            const zip = new JSZip()
+            const progressText = overlay.querySelector('#zip-progress')
+
+            items.forEach((item, index) => {
+                const name = item.fileName || `mockup_${item.mockupId}_${index}.png`
+                zip.file(name, item.blob)
+                if (index % 10 === 0) {
+                    progressText.textContent = `Processing ${index + 1}/${items.length}`
+                }
+            })
+
+            progressText.textContent = 'Compressing...'
+
+            const content = await zip.generateAsync({ type: 'blob' })
+
+            // Trigger Download
+            const link = document.createElement('a')
+            link.href = URL.createObjectURL(content)
+            link.download = filename
+            link.click()
+
+        } catch (error) {
+            console.error('ZIP Error:', error)
+            alert('Failed to create ZIP file.')
+        } finally {
+            document.body.removeChild(overlay)
         }
     }
 

@@ -54,12 +54,25 @@ class GenerationHistoryService {
 
             const request = store.add(item)
 
-            request.onsuccess = () => resolve(request.result)
+            request.onsuccess = async () => {
+                try {
+                    await this.enforceLimit(1000)
+                    resolve(request.result)
+                } catch (e) {
+                    console.error('Error enforcing limit:', e)
+                    resolve(request.result) // Resolve anyway
+                }
+            }
             request.onerror = () => reject(request.error)
         })
     }
 
     async getAll(limit = 50) {
+        // Legacy method, keeping for compatibility if needed, but getPaginated is preferred
+        return this.getPaginated(1, limit)
+    }
+
+    async getPaginated(page = 1, pageSize = 50) {
         await this.initPromise
         return new Promise((resolve, reject) => {
             const transaction = this.db.transaction([STORE_NAME], 'readonly')
@@ -67,14 +80,67 @@ class GenerationHistoryService {
             const index = store.index('timestamp')
             const request = index.openCursor(null, 'prev') // Newest first
             const results = []
+            let hasSkipped = false
+            const skip = (page - 1) * pageSize
 
             request.onsuccess = (event) => {
                 const cursor = event.target.result
-                if (cursor && results.length < limit) {
+                if (!cursor) {
+                    resolve(results)
+                    return
+                }
+
+                if (skip > 0 && !hasSkipped) {
+                    hasSkipped = true
+                    cursor.advance(skip)
+                    return
+                }
+
+                if (results.length < pageSize) {
                     results.push(cursor.value)
                     cursor.continue()
                 } else {
                     resolve(results)
+                }
+            }
+
+            request.onerror = () => reject(request.error)
+        })
+    }
+
+    async count() {
+        await this.initPromise
+        return new Promise((resolve, reject) => {
+            const transaction = this.db.transaction([STORE_NAME], 'readonly')
+            const store = transaction.objectStore(STORE_NAME)
+            const request = store.count()
+
+            request.onsuccess = () => resolve(request.result)
+            request.onerror = () => reject(request.error)
+        })
+    }
+
+    async enforceLimit(limit) {
+        const count = await this.count()
+        if (count <= limit) return
+
+        const deleteCount = count - limit
+        return new Promise((resolve, reject) => {
+            const transaction = this.db.transaction([STORE_NAME], 'readwrite')
+            const store = transaction.objectStore(STORE_NAME)
+            const index = store.index('timestamp')
+            const request = index.openCursor(null, 'next') // Oldest first
+
+            let deleted = 0
+
+            request.onsuccess = (event) => {
+                const cursor = event.target.result
+                if (cursor && deleted < deleteCount) {
+                    cursor.delete()
+                    deleted++
+                    cursor.continue()
+                } else {
+                    resolve()
                 }
             }
 
