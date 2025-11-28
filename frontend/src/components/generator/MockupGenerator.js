@@ -11,6 +11,7 @@ import { BatchProcessor } from '../../services/BatchProcessor.js'
 import { transformEngine } from '../../services/transformEngine.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
 import { generationHistory } from '../../services/GenerationHistoryService.js'
+import JSZip from 'jszip'
 
 export const MockupGenerator = () => {
   // Main Container
@@ -86,6 +87,13 @@ export const MockupGenerator = () => {
             </button>
         </div>
         
+        <button id="download-zip-btn" class="w-full mt-2 btn-secondary flex items-center justify-center space-x-2 hidden bg-white border border-gray-300 text-gray-700 py-2 px-4 rounded hover:bg-gray-50 transition-colors">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            <span>Download ZIP</span>
+        </button>
+
         <div id="progress-container" class="hidden mt-4">
             <div class="flex justify-between text-xs text-gray-600 mb-1">
                 <span id="progress-text">Generating...</span>
@@ -138,6 +146,7 @@ export const MockupGenerator = () => {
   const placeholder = sidebar.querySelector('#upload-placeholder')
   const generateBtn = sidebar.querySelector('#generate-all-btn')
   const stopBtn = sidebar.querySelector('#stop-btn')
+  const downloadZipBtn = sidebar.querySelector('#download-zip-btn')
 
   fileInput.addEventListener('change', handleFileSelect)
 
@@ -170,6 +179,7 @@ export const MockupGenerator = () => {
 
     // Reset generation history
     state.generatedMockups.clear()
+    downloadZipBtn.classList.add('hidden')
 
     // Update Preview
     if (validFiles.length === 1) {
@@ -487,7 +497,73 @@ export const MockupGenerator = () => {
         progressContainer.classList.add('hidden')
         progressBar.style.width = '0%'
       }, 3000)
+
+      if (state.generatedMockups.size > 0) {
+        downloadZipBtn.classList.remove('hidden')
+      }
     }
+
+    downloadZipBtn.addEventListener('click', async () => {
+      const generatedIds = Array.from(state.generatedMockups)
+      if (generatedIds.length === 0) return
+
+      // Show Progress Overlay
+      const overlay = document.createElement('div')
+      overlay.className = 'fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50'
+      overlay.innerHTML = `
+            <div class="bg-white p-6 rounded-lg shadow-xl text-center">
+                <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-600 mx-auto mb-4"></div>
+                <h3 class="text-lg font-medium text-gray-900">Creating ZIP...</h3>
+                <p class="text-sm text-gray-500 mt-2" id="zip-progress">Processing 0/${generatedIds.length}</p>
+            </div>
+        `
+      document.body.appendChild(overlay)
+
+      try {
+        const zip = new JSZip()
+        const progressText = overlay.querySelector('#zip-progress')
+
+        // Collect blobs from DOM images
+        // Note: We can't easily get blobs from DOM img src if it's a blob URL unless we fetch it back
+        // But blob URLs are internal. fetch(blobUrl) works.
+
+        let processed = 0
+        for (const id of generatedIds) {
+          const img = grid.querySelector(`#preview-${id}`)
+          if (img && img.src) {
+            try {
+              const response = await fetch(img.src)
+              const blob = await response.blob()
+              // Construct filename: mockup_{id}.png
+              // If we have file info, maybe better name?
+              // id is composite: mockupId-fileIndex
+              const name = `mockup_${id}.png`
+              zip.file(name, blob)
+            } catch (e) {
+              console.error(`Failed to fetch blob for ${id}`, e)
+            }
+          }
+          processed++
+          if (processed % 5 === 0) {
+            progressText.textContent = `Processing ${processed}/${generatedIds.length}`
+          }
+        }
+
+        progressText.textContent = 'Compressing...'
+        const content = await zip.generateAsync({ type: 'blob' })
+
+        const link = document.createElement('a')
+        link.href = URL.createObjectURL(content)
+        link.download = `generated_mockups_${new Date().toISOString().slice(0, 10)}.zip`
+        link.click()
+
+      } catch (error) {
+        console.error('ZIP Error:', error)
+        alert('Failed to create ZIP file.')
+      } finally {
+        document.body.removeChild(overlay)
+      }
+    })
 
     await batchProcessor.start(async (item) => {
       const card = grid.querySelector(`[data-id="${item.id}"]`)
