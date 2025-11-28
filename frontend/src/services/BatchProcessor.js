@@ -22,6 +22,7 @@ export class BatchProcessor {
         this.isProcessing = true
 
         for (let i = 0; i < this.queue.length; i++) {
+            if (!this.isProcessing) break;
             this.currentIndex = i
 
             if (this.onProgress) {
@@ -35,7 +36,7 @@ export class BatchProcessor {
             try {
                 const result = await processFn(this.queue[i], i)
                 if (this.onItemComplete) {
-                    this.onItemComplete(result, i)
+                    this.onItemComplete(this.queue[i], result)
                 }
             } catch (error) {
                 if (this.onError) {

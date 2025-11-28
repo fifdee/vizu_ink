@@ -8,6 +8,7 @@ import { MyTemplates } from './components/admin/MyTemplates.js'
 import { MockupCreator } from './components/admin/MockupCreator.js'
 import { MockupEditor } from './components/admin/MockupEditor.js'
 import { MockupGenerator } from './components/generator/MockupGenerator.js'
+import { RecentGenerations } from './components/user/RecentGenerations.js'
 import { Layout } from './components/common/Layout.js'
 
 export default function App() {
@@ -30,6 +31,8 @@ export default function App() {
 
     if (hash === '#generator') {
       pageContent = MockupGenerator()
+    } else if (hash === '#recent-generations') {
+      pageContent = RecentGenerations()
     } else if (hash.startsWith('#mockup-templates/create')) {
       pageContent = MockupCreator()
     } else if (hash.startsWith('#mockup-templates/edit/')) {

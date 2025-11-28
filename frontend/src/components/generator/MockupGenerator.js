@@ -10,6 +10,7 @@ import { getPublicMockups, getAllMockups, getMockupDetail } from '../../services
 import { BatchProcessor } from '../../services/BatchProcessor.js'
 import { transformEngine } from '../../services/transformEngine.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
+import { generationHistory } from '../../services/GenerationHistoryService.js'
 
 export const MockupGenerator = () => {
   // Main Container
@@ -24,7 +25,8 @@ export const MockupGenerator = () => {
     nextPage: null,
     isLoading: false,
     searchQuery: '',
-    generatedCount: 0
+    generatedCount: 0,
+    generatedMockups: new Set()
   }
 
   const batchProcessor = new BatchProcessor()
@@ -71,13 +73,18 @@ export const MockupGenerator = () => {
 
       <!-- 3. Actions -->
       <div class="pt-4 border-t border-gray-100">
-        <button id="generate-all-btn" disabled
-            class="w-full btn-primary flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed bg-blue-600 text-white py-2 px-4 rounded hover:bg-blue-700 transition-colors">
-            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
-            </svg>
-            <span>Generate All</span>
-        </button>
+        <div class="flex space-x-2">
+            <button id="generate-all-btn" disabled
+                class="flex-1 btn-primary flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed bg-blue-600 text-white py-2 px-4 rounded hover:bg-blue-700 transition-colors">
+                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+                </svg>
+                <span>Generate All</span>
+            </button>
+            <button id="stop-btn" class="hidden px-4 py-2 bg-red-100 text-red-700 rounded hover:bg-red-200 transition-colors font-medium flex items-center justify-center" title="Stop Generation">
+                <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+            </button>
+        </div>
         
         <div id="progress-container" class="hidden mt-4">
             <div class="flex justify-between text-xs text-gray-600 mb-1">
@@ -130,6 +137,7 @@ export const MockupGenerator = () => {
   const previewImg = sidebar.querySelector('#product-preview')
   const placeholder = sidebar.querySelector('#upload-placeholder')
   const generateBtn = sidebar.querySelector('#generate-all-btn')
+  const stopBtn = sidebar.querySelector('#stop-btn')
 
   fileInput.addEventListener('change', handleFileSelect)
 
@@ -144,6 +152,20 @@ export const MockupGenerator = () => {
 
     state.productImage = file
     state.productUrl = URL.createObjectURL(file)
+
+    // Reset batch processor to prevent race conditions
+    batchProcessor.stop()
+    batchProcessor.reset()
+    stopBtn.classList.add('hidden')
+    progressContainer.classList.add('hidden')
+    generateBtn.disabled = false
+
+    // Reset generation history for new file
+    state.generatedMockups.clear()
+
+    // Hide status badges and show generate buttons
+    container.querySelectorAll('.status-badge').forEach(el => el.classList.add('hidden'))
+    container.querySelectorAll('.generate-single-btn').forEach(el => el.classList.remove('hidden'))
 
     previewImg.src = state.productUrl
     previewImg.classList.remove('hidden')
@@ -252,10 +274,9 @@ export const MockupGenerator = () => {
 
                 <!-- Overlay Actions -->
                 <div class="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-2 z-20">
-                    <button class="p-2 bg-primary-600 rounded-full hover:bg-primary-700 text-white shadow-lg generate-single-btn transform hover:scale-110 transition-transform" title="Generate Mockup">
+                    <button class="p-2 bg-primary-600 rounded-full hover:bg-primary-700 text-white shadow-lg generate-single-btn transform hover:scale-110 transition-transform ${state.generatedMockups.has(mockup.id) ? 'hidden' : ''}" title="Generate Mockup">
                         <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
                         </svg>
                     </button>
                     <button class="p-2 bg-white rounded-full hover:bg-gray-100 text-gray-900 shadow-lg download-btn hidden transform hover:scale-110 transition-transform" title="Download">
@@ -303,6 +324,14 @@ export const MockupGenerator = () => {
           downloadBtn.classList.remove('hidden')
 
           badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>`
+
+          // Save to history
+          const signature = `${state.productImage.name}-${state.productImage.size}-${state.productImage.lastModified}`
+          await generationHistory.save(mockup, result.blob, signature)
+
+          // Mark as generated
+          state.generatedMockups.add(mockup.id)
+          generateSingleBtn.classList.add('hidden')
         } catch (err) {
           console.error(err)
           badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-red-100 text-red-800">Error</span>`
@@ -331,18 +360,36 @@ export const MockupGenerator = () => {
   const progressContainer = sidebar.querySelector('#progress-container')
 
   generateBtn.addEventListener('click', startBatchGeneration)
+  stopBtn.addEventListener('click', () => {
+    batchProcessor.stop()
+    stopBtn.classList.add('hidden')
+    generateBtn.disabled = false
+    progressText.textContent = 'Stopped'
+  })
 
   async function startBatchGeneration() {
     if (!state.productImage || state.mockups.length === 0) return
 
     generateBtn.disabled = true
+    stopBtn.classList.remove('hidden')
     progressContainer.classList.remove('hidden')
 
     // Filter out mockups that are already generated? No, regenerate all for now or maybe just current view?
     // Requirement: "Generate All" usually implies all visible or all selected. 
     // Let's generate all currently loaded mockups.
 
-    batchProcessor.addToQueue(state.mockups)
+    // Filter mockups
+    const mockupsToGenerate = state.mockups.filter(m => !state.generatedMockups.has(m.id))
+
+    if (mockupsToGenerate.length === 0) {
+      alert('All visible templates have already been generated for this image.')
+      generateBtn.disabled = false
+      stopBtn.classList.add('hidden')
+      progressContainer.classList.add('hidden')
+      return
+    }
+
+    batchProcessor.addToQueue(mockupsToGenerate)
 
     batchProcessor.onProgress = (progress) => {
       progressBar.style.width = `${progress.percent}%`
@@ -350,8 +397,7 @@ export const MockupGenerator = () => {
       progressText.textContent = `Generating ${progress.current}/${progress.total}`
     }
 
-    batchProcessor.onItemComplete = (result, index) => {
-      const mockup = state.mockups[index]
+    batchProcessor.onItemComplete = async (mockup, result) => {
       const card = grid.querySelector(`[data-id="${mockup.id}"]`)
       if (card) {
         const img = card.querySelector(`#preview-${mockup.id}`)
@@ -360,9 +406,25 @@ export const MockupGenerator = () => {
         const downloadBtn = card.querySelector('.download-btn')
         downloadBtn.classList.remove('hidden')
 
+        // Remove placeholder so result is visible on hover
+        const placeholder = card.querySelector('.placeholder-overlay')
+        if (placeholder) placeholder.remove()
+
         const badge = card.querySelector('.status-badge')
         badge.classList.remove('hidden')
         badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>`
+        // Save to history
+        const signature = `${state.productImage.name}-${state.productImage.size}-${state.productImage.lastModified}`
+        // Note: result here is from renderMockup which returns { blob, url }
+        // But batchProcessor might wrap it? No, batchProcessor passes return value of processFn.
+        // processFn is generateMockup which returns result object.
+        await generationHistory.save(mockup, result.blob, signature)
+
+        // Mark as generated
+        state.generatedMockups.add(mockup.id)
+
+        const generateSingleBtn = card.querySelector('.generate-single-btn')
+        if (generateSingleBtn) generateSingleBtn.classList.add('hidden')
       }
     }
 
@@ -379,6 +441,7 @@ export const MockupGenerator = () => {
 
     batchProcessor.onComplete = () => {
       generateBtn.disabled = false
+      stopBtn.classList.add('hidden')
       progressText.textContent = 'Completed!'
       setTimeout(() => {
         progressContainer.classList.add('hidden')
