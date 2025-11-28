@@ -90,7 +90,7 @@ export const RecentGenerations = () => {
         card.querySelector('.download-btn').onclick = () => {
             const link = document.createElement('a')
             link.href = url
-            link.download = item.fileName || `mockup_${item.mockupId}.webp`
+            link.download = item.fileName || `mockup_${item.mockupId}.png`
             link.click()
         }
 

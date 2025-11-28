@@ -49,7 +49,7 @@ class GenerationHistoryService {
                 blob: blob,
                 timestamp: Date.now(),
                 productSignature: productSignature,
-                fileName: `mockup_${mockup.id}_${Date.now()}.webp`
+                fileName: `mockup_${mockup.id}_${Date.now()}.png`
             }
 
             const request = store.add(item)

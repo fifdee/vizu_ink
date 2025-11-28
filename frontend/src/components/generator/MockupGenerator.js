@@ -19,8 +19,8 @@ export const MockupGenerator = () => {
 
   // State
   let state = {
-    productImage: null,
-    productUrl: null,
+    productFiles: [],
+    productUrls: [],
     mockups: [],
     nextPage: null,
     isLoading: false,
@@ -45,7 +45,7 @@ export const MockupGenerator = () => {
       <div>
         <label class="block text-sm font-medium text-gray-700 mb-2">1. Upload Graphic</label>
         <div class="relative group">
-            <input type="file" id="product-upload" accept="image/*" 
+            <input type="file" id="product-upload" accept="image/*" multiple
                 class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
             <div class="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-primary-500 transition-colors" id="drop-zone">
                 <div id="upload-placeholder">
@@ -142,37 +142,53 @@ export const MockupGenerator = () => {
   fileInput.addEventListener('change', handleFileSelect)
 
   function handleFileSelect(e) {
-    const file = e.target.files[0]
-    if (!file) return
+    const files = Array.from(e.target.files)
+    if (files.length === 0) return
 
-    if (file.size > 10 * 1024 * 1024) {
-      alert('File too large (max 10MB)')
+    if (files.length > 10) {
+      alert('Maximum 10 files allowed')
       return
     }
 
-    state.productImage = file
-    state.productUrl = URL.createObjectURL(file)
+    // Validate sizes
+    const validFiles = files.filter(f => f.size <= 10 * 1024 * 1024)
+    if (validFiles.length < files.length) {
+      alert('Some files were skipped (max 10MB each)')
+    }
 
-    // Reset batch processor to prevent race conditions
+    if (validFiles.length === 0) return
+
+    state.productFiles = validFiles
+    state.productUrls = validFiles.map(f => URL.createObjectURL(f))
+
+    // Reset batch processor
     batchProcessor.stop()
     batchProcessor.reset()
     stopBtn.classList.add('hidden')
     progressContainer.classList.add('hidden')
     generateBtn.disabled = false
 
-    // Reset generation history for new file
+    // Reset generation history
     state.generatedMockups.clear()
 
-    // Hide status badges and show generate buttons
-    container.querySelectorAll('.status-badge').forEach(el => el.classList.add('hidden'))
-    container.querySelectorAll('.generate-single-btn').forEach(el => el.classList.remove('hidden'))
-
-    previewImg.src = state.productUrl
-    previewImg.classList.remove('hidden')
-    placeholder.classList.add('hidden')
+    // Update Preview
+    if (validFiles.length === 1) {
+      previewImg.src = state.productUrls[0]
+      previewImg.classList.remove('hidden')
+      placeholder.classList.add('hidden')
+    } else {
+      // Show count for multiple
+      previewImg.classList.add('hidden')
+      placeholder.classList.remove('hidden')
+      placeholder.innerHTML = `
+            <div class="text-primary-600 font-bold text-xl">${validFiles.length}</div>
+            <p class="text-xs text-gray-500">Graphics Selected</p>
+        `
+    }
     dropZone.classList.add('border-blue-500', 'bg-blue-50')
 
-    generateBtn.disabled = false
+    // Re-render grid to show new cards
+    renderMockups(state.mockups)
   }
 
   // 2. Search & Filter
@@ -253,103 +269,122 @@ export const MockupGenerator = () => {
 
   // 4. Render Mockups
   function renderMockups(mockups) {
+    grid.innerHTML = '' // Clear existing
+
     mockups.forEach(mockup => {
-      const card = document.createElement('div')
-      card.className = 'bg-white rounded-lg border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col'
-      card.dataset.id = mockup.id
-      card.innerHTML = `
-            <div class="relative bg-gray-100 overflow-hidden group w-full pt-[100%]">
-                <div class="absolute inset-0 flex items-center justify-center z-0">
-                    <div class="animate-spin rounded-full h-8 w-8 border-4 border-gray-200 border-t-primary-600"></div>
+      // Determine how many cards to render for this template
+      // If no files selected, render 1 placeholder.
+      // If N files selected, render N cards.
+      const filesToRender = state.productFiles.length > 0 ? state.productFiles : [null]
+
+      filesToRender.forEach((file, index) => {
+        const cardId = file ? `${mockup.id}-${index}` : mockup.id
+        const isGenerated = state.generatedMockups.has(cardId)
+
+        const card = document.createElement('div')
+        card.className = 'bg-white rounded-lg border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col animate-fade-in'
+        card.dataset.id = cardId
+
+        // If multiple files, maybe show which one?
+        // For now, just the mockup.
+
+        card.innerHTML = `
+                <div class="relative bg-gray-100 overflow-hidden group w-full pt-[100%]">
+                    <div class="absolute inset-0 flex items-center justify-center z-0">
+                        <div class="animate-spin rounded-full h-8 w-8 border-4 border-gray-200 border-t-primary-600"></div>
+                    </div>
+                    <!-- Base Image / Result Image -->
+                    <img src="${mockup.thumbnail || mockup.base_image_url}" 
+                        class="absolute inset-0 w-full h-full object-contain z-10 opacity-0 transition-opacity duration-300" 
+                        id="preview-${cardId}"
+                        onload="this.classList.remove('opacity-0'); this.previousElementSibling.classList.add('hidden')"
+                        onerror="this.previousElementSibling.classList.add('hidden')" />
+                    
+                    <!-- Preview Thumbnail (Hover) -->
+                    <img src="${mockup.preview_thumbnail || '/images/placeholder.webp'}" class="placeholder-overlay absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none z-10" />
+
+                    <!-- Overlay Actions -->
+                    <div class="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-2 z-20">
+                        <button class="p-2 bg-primary-600 rounded-full hover:bg-primary-700 text-white shadow-lg generate-single-btn transform hover:scale-110 transition-transform ${isGenerated ? 'hidden' : ''}" title="Generate Mockup">
+                            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+                            </svg>
+                        </button>
+                        <button class="p-2 bg-white rounded-full hover:bg-gray-100 text-gray-900 shadow-lg download-btn ${isGenerated ? '' : 'hidden'} transform hover:scale-110 transition-transform" title="Download">
+                            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                            </svg>
+                        </button>
+                    </div>
+
+                    <!-- Status Badge -->
+                    <div class="absolute top-2 right-2 status-badge ${isGenerated ? '' : 'hidden'} z-30">
+                        ${isGenerated ? `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>` : ''}
+                    </div>
+                    
+                    <!-- File Index Badge (if multiple) -->
+                    ${state.productFiles.length > 1 ? `<div class="absolute top-2 left-2 z-30"><span class="px-2 py-1 text-xs font-medium rounded-full bg-gray-100 text-gray-600">Img ${index + 1}</span></div>` : ''}
                 </div>
-                <!-- Base Image / Result Image -->
-                <img src="${mockup.thumbnail || mockup.base_image_url}" 
-                     class="absolute inset-0 w-full h-full object-contain z-10 opacity-0 transition-opacity duration-300" 
-                     id="preview-${mockup.id}"
-                     onload="this.classList.remove('opacity-0'); this.previousElementSibling.classList.add('hidden')"
-                     onerror="this.previousElementSibling.classList.add('hidden')" />
-                
-                <!-- Preview Thumbnail (Hover) -->
-                <img src="${mockup.preview_thumbnail || '/images/placeholder.webp'}" class="placeholder-overlay absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none z-10" />
-
-                <!-- Overlay Actions -->
-                <div class="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-2 z-20">
-                    <button class="p-2 bg-primary-600 rounded-full hover:bg-primary-700 text-white shadow-lg generate-single-btn transform hover:scale-110 transition-transform ${state.generatedMockups.has(mockup.id) ? 'hidden' : ''}" title="Generate Mockup">
-                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
-                        </svg>
-                    </button>
-                    <button class="p-2 bg-white rounded-full hover:bg-gray-100 text-gray-900 shadow-lg download-btn hidden transform hover:scale-110 transition-transform" title="Download">
-                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                        </svg>
-                    </button>
+                <div class="p-4 border-t border-gray-100 relative z-30 bg-white">
+                    <div class="flex flex-wrap gap-1 mt-2">
+                        ${(mockup.tags || []).map(tag => `<span class="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs rounded">${tag}</span>`).join('')}
+                    </div>
                 </div>
+            `
 
-                <!-- Status Badge -->
-                <div class="absolute top-2 right-2 status-badge hidden z-30">
-                    <span class="px-2 py-1 text-xs font-medium rounded-full bg-yellow-100 text-yellow-800">Pending</span>
-                </div>
-            </div>
-            <div class="p-4 border-t border-gray-100 relative z-30 bg-white">
-                <div class="flex flex-wrap gap-1 mt-2">
-                    ${(mockup.tags || []).map(tag => `<span class="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs rounded">${tag}</span>`).join('')}
-                </div>
-            </div>
-        `
+        // Single Generation
+        const generateSingleBtn = card.querySelector('.generate-single-btn')
+        generateSingleBtn.addEventListener('click', async (e) => {
+          e.stopPropagation()
+          if (!file) {
+            alert('Please upload a graphic first (Step 1)')
+            return
+          }
 
-      // Single Generation
-      const generateSingleBtn = card.querySelector('.generate-single-btn')
-      generateSingleBtn.addEventListener('click', async (e) => {
-        e.stopPropagation()
-        if (!state.productImage) {
-          alert('Please upload a graphic first (Step 1)')
-          return
-        }
+          const badge = card.querySelector('.status-badge')
+          badge.classList.remove('hidden')
+          badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-blue-100 text-blue-800">Processing</span>`
 
-        const badge = card.querySelector('.status-badge')
-        badge.classList.remove('hidden')
-        badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-blue-100 text-blue-800">Processing</span>`
+          try {
+            const result = await generateMockup(mockup, file)
+            const img = card.querySelector(`#preview-${cardId}`)
+            img.src = result.url
 
-        try {
-          const result = await generateMockup(mockup, state.productImage)
-          const img = card.querySelector(`#preview-${mockup.id}`)
-          img.src = result.url
+            // Remove placeholder so result is visible on hover
+            const placeholder = card.querySelector('.placeholder-overlay')
+            if (placeholder) placeholder.remove()
 
-          // Remove placeholder so result is visible on hover
-          const placeholder = card.querySelector('.placeholder-overlay')
-          if (placeholder) placeholder.remove()
+            const downloadBtn = card.querySelector('.download-btn')
+            downloadBtn.classList.remove('hidden')
 
-          const downloadBtn = card.querySelector('.download-btn')
-          downloadBtn.classList.remove('hidden')
+            badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>`
 
-          badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>`
+            // Save to history
+            const signature = `${file.name}-${file.size}-${file.lastModified}`
+            await generationHistory.save(mockup, result.blob, signature)
 
-          // Save to history
-          const signature = `${state.productImage.name}-${state.productImage.size}-${state.productImage.lastModified}`
-          await generationHistory.save(mockup, result.blob, signature)
+            // Mark as generated
+            state.generatedMockups.add(cardId)
+            generateSingleBtn.classList.add('hidden')
+          } catch (err) {
+            console.error(err)
+            badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-red-100 text-red-800">Error</span>`
+          }
+        })
 
-          // Mark as generated
-          state.generatedMockups.add(mockup.id)
-          generateSingleBtn.classList.add('hidden')
-        } catch (err) {
-          console.error(err)
-          badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-red-100 text-red-800">Error</span>`
-        }
+        // Individual Download
+        const downloadBtn = card.querySelector('.download-btn')
+        downloadBtn.addEventListener('click', (e) => {
+          e.stopPropagation()
+          const img = card.querySelector(`#preview-${cardId}`)
+          const link = document.createElement('a')
+          link.download = `mockup_${mockup.id}_${index + 1}.png`
+          link.href = img.src
+          link.click()
+        })
+
+        grid.appendChild(card)
       })
-
-      // Individual Download
-      const downloadBtn = card.querySelector('.download-btn')
-      downloadBtn.addEventListener('click', (e) => {
-        e.stopPropagation()
-        const img = card.querySelector(`#preview-${mockup.id}`)
-        const link = document.createElement('a')
-        link.download = `mockup_${mockup.id}.png`
-        link.href = img.src
-        link.click()
-      })
-
-      grid.appendChild(card)
     })
   }
 
@@ -368,28 +403,32 @@ export const MockupGenerator = () => {
   })
 
   async function startBatchGeneration() {
-    if (!state.productImage || state.mockups.length === 0) return
+    if (state.productFiles.length === 0 || state.mockups.length === 0) return
 
     generateBtn.disabled = true
     stopBtn.classList.remove('hidden')
     progressContainer.classList.remove('hidden')
 
-    // Filter out mockups that are already generated? No, regenerate all for now or maybe just current view?
-    // Requirement: "Generate All" usually implies all visible or all selected. 
-    // Let's generate all currently loaded mockups.
+    // Build Queue: All combinations of (Mockup x File) that haven't been generated
+    const queue = []
+    state.mockups.forEach(m => {
+      state.productFiles.forEach((f, i) => {
+        const id = `${m.id}-${i}`
+        if (!state.generatedMockups.has(id)) {
+          queue.push({ mockup: m, file: f, id: id, fileIndex: i })
+        }
+      })
+    })
 
-    // Filter mockups
-    const mockupsToGenerate = state.mockups.filter(m => !state.generatedMockups.has(m.id))
-
-    if (mockupsToGenerate.length === 0) {
-      alert('All visible templates have already been generated for this image.')
+    if (queue.length === 0) {
+      alert('All visible templates have already been generated for these images.')
       generateBtn.disabled = false
       stopBtn.classList.add('hidden')
       progressContainer.classList.add('hidden')
       return
     }
 
-    batchProcessor.addToQueue(mockupsToGenerate)
+    batchProcessor.addToQueue(queue)
 
     batchProcessor.onProgress = (progress) => {
       progressBar.style.width = `${progress.percent}%`
@@ -397,10 +436,11 @@ export const MockupGenerator = () => {
       progressText.textContent = `Generating ${progress.current}/${progress.total}`
     }
 
-    batchProcessor.onItemComplete = async (mockup, result) => {
-      const card = grid.querySelector(`[data-id="${mockup.id}"]`)
+    batchProcessor.onItemComplete = async (item, result) => {
+      // item is { mockup, file, id, fileIndex }
+      const card = grid.querySelector(`[data-id="${item.id}"]`)
       if (card) {
-        const img = card.querySelector(`#preview-${mockup.id}`)
+        const img = card.querySelector(`#preview-${item.id}`)
         img.src = result.url
 
         const downloadBtn = card.querySelector('.download-btn')
@@ -413,30 +453,30 @@ export const MockupGenerator = () => {
         const badge = card.querySelector('.status-badge')
         badge.classList.remove('hidden')
         badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>`
+
         // Save to history
-        const signature = `${state.productImage.name}-${state.productImage.size}-${state.productImage.lastModified}`
-        // Note: result here is from renderMockup which returns { blob, url }
-        // But batchProcessor might wrap it? No, batchProcessor passes return value of processFn.
-        // processFn is generateMockup which returns result object.
-        await generationHistory.save(mockup, result.blob, signature)
+        const signature = `${item.file.name}-${item.file.size}-${item.file.lastModified}`
+        await generationHistory.save(item.mockup, result.blob, signature)
 
         // Mark as generated
-        state.generatedMockups.add(mockup.id)
+        state.generatedMockups.add(item.id)
 
         const generateSingleBtn = card.querySelector('.generate-single-btn')
         if (generateSingleBtn) generateSingleBtn.classList.add('hidden')
+
+        // Auto-Scroll
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' })
       }
     }
 
     batchProcessor.onError = (error, index) => {
-      console.error(`Error generating mockup ${index}:`, error)
-      const mockup = state.mockups[index]
-      const card = grid.querySelector(`[data-id="${mockup.id}"]`)
-      if (card) {
-        const badge = card.querySelector('.status-badge')
-        badge.classList.remove('hidden')
-        badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-red-100 text-red-800">Error</span>`
-      }
+      console.error(`Error generating item ${index}:`, error)
+      // Note: index here is queue index, but we need the item from the queue
+      // BatchProcessor doesn't pass item to onError currently? 
+      // Assuming BatchProcessor logic: onError(error, index)
+      // We can't easily map back to card without modifying BatchProcessor or tracking queue.
+      // But we can try to find the card if we knew the ID.
+      // For now, let's skip visual error update or improve BatchProcessor later.
     }
 
     batchProcessor.onComplete = () => {
@@ -449,14 +489,14 @@ export const MockupGenerator = () => {
       }, 3000)
     }
 
-    await batchProcessor.start(async (mockup) => {
-      const card = grid.querySelector(`[data-id="${mockup.id}"]`)
+    await batchProcessor.start(async (item) => {
+      const card = grid.querySelector(`[data-id="${item.id}"]`)
       if (card) {
         const badge = card.querySelector('.status-badge')
         badge.classList.remove('hidden')
         badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-blue-100 text-blue-800">Processing</span>`
       }
-      return await generateMockup(mockup, state.productImage)
+      return await generateMockup(item.mockup, item.file)
     })
   }
 

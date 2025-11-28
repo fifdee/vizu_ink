@@ -109,7 +109,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
     if (transformedCanvas) {
         // Refine Edges (Erosion + Smoothing)
-        transformedCanvas = refineEdge(transformedCanvas, 1, 0)
+        transformedCanvas = refineEdge(transformedCanvas, 1, 1)
 
         const productLayer = document.createElement('canvas')
         productLayer.width = canvas.width
@@ -306,9 +306,9 @@ export async function renderMockup(mockup, productImg, options = {}) {
         finalCanvas.toBlob((blob) => {
             resolve({
                 blob,
-                url: finalCanvas.toDataURL('image/webp', 0.8)
+                url: finalCanvas.toDataURL('image/png')
             })
-        }, 'image/webp', 0.8)
+        }, 'image/png')
     })
 }
 
