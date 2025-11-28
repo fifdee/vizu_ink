@@ -85,7 +85,7 @@ class MockupListSerializer(serializers.ModelSerializer):
     class Meta:
         model = Mockup
         fields = ('id', 'tags', 'thumbnail', 'preview_thumbnail', 'base_image_url', 'mask_image', 'is_public',
-                  'created_at', 'creator_username', 'config_json')
+                  'created_at', 'creator_username', 'config_json', 'status')
         read_only_fields = fields
 
     def get_base_image_url(self, obj):

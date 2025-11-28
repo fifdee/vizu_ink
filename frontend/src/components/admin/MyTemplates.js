@@ -162,10 +162,10 @@ async function createNewMockup(btnElement) {
 
 function createMockupCard(mockup) {
   const card = document.createElement('div')
-  card.className = 'group bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden flex flex-col'
+  card.className = 'group bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col relative hover:z-10'
 
   const imgContainer = document.createElement('div')
-  imgContainer.className = 'relative bg-gray-100 overflow-hidden w-full pt-[100%]'
+  imgContainer.className = 'relative bg-gray-100 overflow-hidden w-full pt-[100%] rounded-t-xl'
 
   const img = document.createElement('img')
   const imgSrc = mockup.thumbnail || mockup.base_image_url
@@ -257,13 +257,31 @@ function createMockupCard(mockup) {
   const isLocked = mockup.status === 'approved' && !isAdmin()
 
   if (isLocked) {
-    editBtn.disabled = true
-    editBtn.classList.add('opacity-50', 'cursor-not-allowed')
-    editBtn.title = 'Approved templates cannot be edited'
+    const createTooltipWrapper = (btn, text) => {
+      const wrapper = document.createElement('div')
+      wrapper.className = 'relative group/btn flex-1'
 
-    deleteBtn.disabled = true
-    deleteBtn.classList.add('opacity-50', 'cursor-not-allowed')
-    deleteBtn.title = 'Approved templates cannot be deleted'
+      btn.disabled = true
+      btn.classList.add('opacity-50', 'cursor-not-allowed', 'w-full')
+      btn.classList.remove('ml-2', 'flex-1') // Remove layout classes that might conflict
+
+      const tooltip = document.createElement('div')
+      tooltip.className = 'absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-3 py-1.5 bg-gray-900 text-white text-xs font-medium rounded-lg shadow-xl opacity-0 group-hover/btn:opacity-100 transition-all duration-200 pointer-events-none whitespace-nowrap z-50 translate-y-2 group-hover/btn:translate-y-0'
+      tooltip.textContent = text
+
+      // Arrow
+      const arrow = document.createElement('div')
+      arrow.className = 'absolute top-full left-1/2 transform -translate-x-1/2 -mt-1 border-4 border-transparent border-t-gray-900'
+      tooltip.appendChild(arrow)
+
+      wrapper.appendChild(btn)
+      wrapper.appendChild(tooltip)
+      return wrapper
+    }
+
+    actions.appendChild(createTooltipWrapper(editBtn, 'Approved templates cannot be edited'))
+    actions.appendChild(createTooltipWrapper(deleteBtn, 'Approved templates cannot be deleted'))
+
   } else {
     editBtn.onclick = () => window.location.hash = `#mockup-templates/edit/${mockup.id}`
 
@@ -277,10 +295,9 @@ function createMockupCard(mockup) {
         }
       }
     }
+    actions.appendChild(editBtn)
+    actions.appendChild(deleteBtn)
   }
-
-  actions.appendChild(editBtn)
-  actions.appendChild(deleteBtn)
 
   content.appendChild(header)
   content.appendChild(meta)
