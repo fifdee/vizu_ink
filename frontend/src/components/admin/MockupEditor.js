@@ -287,11 +287,11 @@ function renderEditor(card, mockup) {
 
     try {
       // 1. Base Image (High Res)
-      const resizedBlob = await resizeImage(file, 2048, 2048)
+      const resizedBlob = await resizeImage(file, 2048, 2048, 0.8)
       const resizedFile = new File([resizedBlob], file.name.replace(/\.[^/.]+$/, "") + ".webp", { type: 'image/webp' })
 
       // 2. Thumbnail (Max 512x512)
-      const thumbBlob = await resizeImage(file, 512, 512)
+      const thumbBlob = await resizeImage(file, 512, 512, 0.7)
       const thumbFile = new File([thumbBlob], "thumbnail.webp", { type: 'image/webp' })
 
       uploadStatus.textContent = 'Uploading...'
@@ -635,7 +635,7 @@ function renderEditor(card, mockup) {
 
 // --- UTILS ---
 
-function resizeImage(file, maxWidth, maxHeight) {
+function resizeImage(file, maxWidth, maxHeight, quality = 0.85) {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => {
@@ -662,7 +662,7 @@ function resizeImage(file, maxWidth, maxHeight) {
 
       canvas.toBlob((blob) => {
         resolve(blob)
-      }, 'image/webp', 0.85)
+      }, 'image/webp', quality)
     }
     img.onerror = reject
     img.src = URL.createObjectURL(file)

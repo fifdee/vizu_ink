@@ -306,9 +306,9 @@ export async function renderMockup(mockup, productImg, options = {}) {
         finalCanvas.toBlob((blob) => {
             resolve({
                 blob,
-                url: finalCanvas.toDataURL('image/png')
+                url: finalCanvas.toDataURL('image/webp', 0.8)
             })
-        }, 'image/png')
+        }, 'image/webp', 0.8)
     })
 }
 
