@@ -221,6 +221,10 @@ export const MockupGenerator = () => {
       grid.innerHTML = ''
       state.isLoading = true
       loadMoreBtn.classList.add('hidden')
+
+      // Reset generated state on filter
+      state.generatedMockups.clear()
+      if (downloadZipBtn) downloadZipBtn.classList.add('hidden')
     }
 
     try {

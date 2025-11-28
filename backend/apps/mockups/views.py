@@ -39,8 +39,8 @@ class MockupViewSet(viewsets.ModelViewSet):
     queryset = Mockup.objects.all()
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ['is_public', 'creator']
-    search_fields = ['name', 'description']
-    ordering_fields = ['created_at', 'name']
+    search_fields = ['tags']
+    ordering_fields = ['created_at']
 
     def get_serializer_class(self):
         if self.action == 'create':
@@ -126,8 +126,8 @@ class AdminMockupViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAdmin]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ['is_public', 'creator']
-    search_fields = ['name', 'description']
-    ordering_fields = ['created_at', 'name']
+    search_fields = ['tags']
+    ordering_fields = ['created_at']
 
     def get_serializer_class(self):
         if self.action == 'create':
