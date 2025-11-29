@@ -63,7 +63,10 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
         // Fold State
         foldExclusionCanvas: null, // Canvas for excluded areas
-        foldEraserSize: 20
+        foldEraserSize: 20,
+
+        // Product Color
+        productColor: null // null means original
     }
 
     state.img.crossOrigin = 'anonymous'
@@ -516,7 +519,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                     verticalAlign: sidebar.querySelector('input[name="vertical_alignment"]:checked')?.value || 'center',
                     horizontalAlign: sidebar.querySelector('input[name="horizontal_alignment"]:checked')?.value || 'center',
                     displacementScale: parseInt(sidebar.querySelector('#displacement-strength')?.value || 0, 10),
-                    enableSampleImage: sidebar.querySelector('#enable_sample_image')?.checked
+                    enableSampleImage: sidebar.querySelector('#enable_sample_image')?.checked,
+                    productColor: state.productColor
                 }
             })
             draw()
@@ -558,7 +562,10 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             printArea: state.printArea,
             warpVectors: normWarp,
             displacementScale: dispScale,
-            foldExclusionMask: state.foldExclusionCanvas ? state.foldExclusionCanvas.toDataURL() : null
+            warpVectors: normWarp,
+            displacementScale: dispScale,
+            foldExclusionMask: state.foldExclusionCanvas ? state.foldExclusionCanvas.toDataURL() : null,
+            productColor: state.productColor
         }
 
         if (type === 'bend') {
@@ -735,6 +742,25 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             elements.displacementVal.textContent = e.target.value
         }
         slider.onchange = () => {
+            needsPerspectiveUpdate = true
+            requestAnimationFrame(updateTransform)
+            saveEditorState()
+        }
+    }
+
+    // Product Color Listeners
+    if (elements.productColorInput) {
+        elements.productColorInput.oninput = (e) => {
+            state.productColor = e.target.value
+            needsPerspectiveUpdate = true
+            requestAnimationFrame(updateTransform)
+        }
+        elements.productColorInput.onchange = () => {
+            saveEditorState()
+        }
+        elements.resetColorBtn.onclick = () => {
+            state.productColor = null
+            elements.productColorInput.value = '#ffffff' // Visual reset
             needsPerspectiveUpdate = true
             requestAnimationFrame(updateTransform)
             saveEditorState()
@@ -1192,6 +1218,12 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                             }
                             img.src = config.transform.foldExclusionMask
                         }
+                        if (config.transform.productColor) {
+                            state.productColor = config.transform.productColor
+                            if (elements.productColorInput) {
+                                elements.productColorInput.value = state.productColor
+                            }
+                        }
                     }
                 }
             } catch (e) { console.error('Error loading config:', e) }
@@ -1204,7 +1236,10 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             maskImg.onload = () => {
                 maskCtx.drawImage(maskImg, 0, 0, maskCanvas.width, maskCanvas.height)
                 historyManager.clear()
+                historyManager.clear()
                 saveEditorState()
+                needsPerspectiveUpdate = true
+                requestAnimationFrame(updateTransform)
                 draw()
             }
             maskImg.src = maskImageUrl
@@ -1214,7 +1249,10 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                 // For now, leave empty
             }
             historyManager.clear()
+            historyManager.clear()
             saveEditorState()
+            needsPerspectiveUpdate = true
+            requestAnimationFrame(updateTransform)
             draw()
         }
     }

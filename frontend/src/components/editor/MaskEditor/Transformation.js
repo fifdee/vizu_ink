@@ -82,7 +82,7 @@ export function fitTransformToMask(maskCanvas, maskCtx, currentQuad, currentCPs,
 export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
     const {
         maskQuadrilateral, maskControlPoints, warpVectors, printArea,
-        ui: { placement, verticalAlign, horizontalAlign, displacementScale, enableSampleImage },
+        ui: { placement, verticalAlign, horizontalAlign, displacementScale, enableSampleImage, productColor },
         activeTransformMode
     } = state
 
@@ -94,9 +94,9 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
     // 2. We show the mesh ONLY if Warping mode is active.
     const isWarpingActive = activeTransformMode === 'warping'
 
-    // Optimization: If there is no real image to show AND we are not warping (no mesh), 
+    // Optimization: If there is no real image to show AND we are not warping (no mesh) AND no product color, 
     // then there is nothing to render.
-    if (!shouldUseRealImage && !isWarpingActive) {
+    if (!shouldUseRealImage && !isWarpingActive && !productColor) {
         return null
     }
 
@@ -149,6 +149,30 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
 
     // Draw Base Image
     prevCtx.drawImage(baseImg, 0, 0, baseImg.naturalWidth, baseImg.naturalHeight)
+
+    // Apply Product Color (if set)
+    if (productColor) {
+        const colorCanvas = document.createElement('canvas')
+        colorCanvas.width = baseImg.naturalWidth
+        colorCanvas.height = baseImg.naturalHeight
+        const colorCtx = colorCanvas.getContext('2d')
+
+        // Fill with color
+        colorCtx.fillStyle = productColor
+        colorCtx.fillRect(0, 0, colorCanvas.width, colorCanvas.height)
+
+        // Mask to Clipping Mask
+        colorCtx.globalCompositeOperation = 'destination-in'
+        colorCtx.filter = 'blur(1px)'
+        colorCtx.drawImage(maskCanvas, 0, 0)
+        colorCtx.filter = 'none'
+
+        // Blend with Base (Multiply)
+        prevCtx.save()
+        prevCtx.globalCompositeOperation = 'multiply'
+        prevCtx.drawImage(colorCanvas, 0, 0)
+        prevCtx.restore()
+    }
 
     // Transform Product
     let transformedCanvas = null

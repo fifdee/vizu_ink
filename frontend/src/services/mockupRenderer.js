@@ -50,6 +50,36 @@ export async function renderMockup(mockup, productImg, options = {}) {
     // 1. Background
     ctx.drawImage(baseImg, 0, 0, imgWidth, imgHeight)
 
+    // 1.5 Product Color (if set)
+    if (config.transform && config.transform.productColor) {
+        const colorCanvas = document.createElement('canvas')
+        colorCanvas.width = imgWidth
+        colorCanvas.height = imgHeight
+        const colorCtx = colorCanvas.getContext('2d')
+
+        // Fill with color
+        colorCtx.fillStyle = config.transform.productColor
+        colorCtx.fillRect(0, 0, imgWidth, imgHeight)
+
+        // Mask to Clipping Mask
+        colorCtx.globalCompositeOperation = 'destination-in'
+        colorCtx.filter = 'blur(1px)'
+        if (maskImg) {
+            colorCtx.drawImage(maskImg, 0, 0, imgWidth, imgHeight)
+        } else if (config.mask && config.mask.points) {
+            drawSmartClipPath(colorCtx, config, imgWidth, imgHeight)
+            colorCtx.fill()
+        }
+        colorCtx.filter = 'none'
+        colorCtx.globalCompositeOperation = 'source-over'
+
+        // Blend with Base (Multiply)
+        ctx.save()
+        ctx.globalCompositeOperation = 'multiply'
+        ctx.drawImage(colorCanvas, 0, 0)
+        ctx.restore()
+    }
+
     // 2. Product Transformation
     const cleanProductImgCanvas = document.createElement('canvas');
     cleanProductImgCanvas.width = productImg.width;

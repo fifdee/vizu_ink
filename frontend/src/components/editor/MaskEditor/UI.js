@@ -191,6 +191,30 @@ export function createEditorUI(callbacks) {
   warpingSection.appendChild(warpingTools)
   transformControls.appendChild(warpingSection)
 
+  // Product Color
+  const colorSection = document.createElement('div')
+  colorSection.className = 'pb-4 border-b border-gray-200'
+  colorSection.appendChild(createSectionHeader('Product Color'))
+
+  const colorControlDiv = document.createElement('div')
+  colorControlDiv.className = 'flex items-center space-x-3'
+
+  const colorInput = document.createElement('input')
+  colorInput.type = 'color'
+  colorInput.id = 'product-color'
+  colorInput.className = 'h-8 w-14 p-0 border-0 rounded cursor-pointer'
+  colorInput.value = '#ffffff' // Default, though we'll handle null logic in index.js
+
+  const resetColorBtn = document.createElement('button')
+  resetColorBtn.id = 'reset-color'
+  resetColorBtn.className = 'text-xs text-gray-600 hover:text-gray-900 underline'
+  resetColorBtn.textContent = 'Reset to Original'
+
+  colorControlDiv.appendChild(colorInput)
+  colorControlDiv.appendChild(resetColorBtn)
+  colorSection.appendChild(colorControlDiv)
+  transformControls.appendChild(colorSection)
+
   // Placement Mode
   const placementSection = document.createElement('div')
   placementSection.className = 'pb-4 border-b border-gray-200'
@@ -416,7 +440,9 @@ export function createEditorUI(callbacks) {
       resetFoldBtn,
       eraserSizeSection,
       eraserSizeInput: eraserSizeSection.querySelector('#fold-eraser-size'),
-      eraserSizeVal: eraserSizeSection.querySelector('#fold-eraser-size-val')
+      eraserSizeVal: eraserSizeSection.querySelector('#fold-eraser-size-val'),
+      productColorInput: colorInput,
+      resetColorBtn
     }
   }
 }
