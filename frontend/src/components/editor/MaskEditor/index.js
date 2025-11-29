@@ -23,6 +23,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         drawingTool: 'magic',
         brushSize: 20,
         threshold: 50,
+        edgeSoftness: 2,
         isDrawing: false,
         lastDrawPos: null,
         shapeStartPos: null,
@@ -520,7 +521,10 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                     horizontalAlign: sidebar.querySelector('input[name="horizontal_alignment"]:checked')?.value || 'center',
                     displacementScale: parseInt(sidebar.querySelector('#displacement-strength')?.value || 0, 10),
                     enableSampleImage: sidebar.querySelector('#enable_sample_image')?.checked,
-                    productColor: state.productColor
+                    displacementScale: parseInt(sidebar.querySelector('#displacement-strength')?.value || 0, 10),
+                    enableSampleImage: sidebar.querySelector('#enable_sample_image')?.checked,
+                    productColor: state.productColor,
+                    edgeSoftness: state.edgeSoftness
                 }
             })
             draw()
@@ -578,7 +582,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             mask: {
                 type: 'polygon',
                 points: normQuad,
-                controlPoints: normCPs
+                controlPoints: normCPs,
+                edgeSoftness: state.edgeSoftness
             },
             transform: transformConfig,
             sampleImage: enableSample ? { enabled: true, fileName: sampleFile ? sampleFile.name : null } : { enabled: false }
@@ -625,6 +630,15 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
     sidebar.querySelector('#threshold').oninput = (e) => {
         state.threshold = parseInt(e.target.value)
         sidebar.querySelector('#threshold-val').textContent = state.threshold
+    }
+    sidebar.querySelector('#edge-softness').oninput = (e) => {
+        state.edgeSoftness = parseFloat(e.target.value)
+        sidebar.querySelector('#softness-val').textContent = `${state.edgeSoftness}px`
+    }
+    sidebar.querySelector('#edge-softness').onchange = () => {
+        saveEditorState()
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
     }
     elements.clearBtn.onclick = () => {
         if (confirm('Are you sure you want to clear the mask?')) {
@@ -1175,6 +1189,13 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                     state.maskQuadrilateral = config.mask.points.map(p => ({ x: p.x * state.img.naturalWidth, y: p.y * state.img.naturalHeight }))
                     if (config.mask.controlPoints) {
                         state.maskControlPoints = config.mask.controlPoints.map(cp => cp ? { x: cp.x * state.img.naturalWidth, y: cp.y * state.img.naturalHeight } : null)
+                    }
+                    if (config.mask.edgeSoftness !== undefined) {
+                        state.edgeSoftness = config.mask.edgeSoftness
+                        if (elements.softnessInput) {
+                            elements.softnessInput.value = state.edgeSoftness
+                            elements.softnessVal.textContent = `${state.edgeSoftness}px`
+                        }
                     }
                     if (config.transform) {
                         if (config.transform.printArea) state.printArea = config.transform.printArea

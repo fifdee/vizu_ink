@@ -92,6 +92,18 @@ export function createEditorUI(callbacks) {
   `
   clippingControls.appendChild(thresholdSection)
 
+  // Edge Softness
+  const softnessSection = document.createElement('div')
+  softnessSection.id = 'softness-section'
+  softnessSection.innerHTML = `
+    <div class="flex justify-between mb-2">
+      <label class="text-sm font-medium text-gray-700">Edge Softness</label>
+      <span class="text-sm text-gray-500" id="softness-val">2px</span>
+    </div>
+    <input type="range" id="edge-softness" min="0" max="10" value="2" step="0.5" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+  `
+  clippingControls.appendChild(softnessSection)
+
   // Clear Action
   const clipActions = document.createElement('div')
   clipActions.className = 'pt-4 border-t border-gray-100'
@@ -441,6 +453,8 @@ export function createEditorUI(callbacks) {
       eraserSizeSection,
       eraserSizeInput: eraserSizeSection.querySelector('#fold-eraser-size'),
       eraserSizeVal: eraserSizeSection.querySelector('#fold-eraser-size-val'),
+      softnessInput: softnessSection.querySelector('#edge-softness'),
+      softnessVal: softnessSection.querySelector('#softness-val'),
       productColorInput: colorInput,
       resetColorBtn
     }

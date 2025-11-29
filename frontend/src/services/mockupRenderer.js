@@ -63,7 +63,8 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
         // Mask to Clipping Mask
         colorCtx.globalCompositeOperation = 'destination-in'
-        colorCtx.filter = 'blur(1px)'
+        const edgeSoftness = config.mask?.edgeSoftness || 0
+        colorCtx.filter = `blur(${edgeSoftness}px)`
         if (maskImg) {
             colorCtx.drawImage(maskImg, 0, 0, imgWidth, imgHeight)
         } else if (config.mask && config.mask.points) {
@@ -346,12 +347,15 @@ export async function renderMockup(mockup, productImg, options = {}) {
 function maskLayer(layerCanvas, maskImg, config) {
     const ctx = layerCanvas.getContext('2d')
     ctx.globalCompositeOperation = 'destination-in'
+    const edgeSoftness = config.mask?.edgeSoftness || 0
+    ctx.filter = `blur(${edgeSoftness}px)`
     if (maskImg) {
         ctx.drawImage(maskImg, 0, 0, layerCanvas.width, layerCanvas.height)
     } else if (config.mask && config.mask.points) {
         drawSmartClipPath(ctx, config, layerCanvas.width, layerCanvas.height)
         ctx.fill()
     }
+    ctx.filter = 'none'
     ctx.globalCompositeOperation = 'source-over'
     return layerCanvas
 }

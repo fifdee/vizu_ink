@@ -76,13 +76,14 @@ export function fitTransformToMask(maskCanvas, maskCtx, currentQuad, currentCPs,
         }
     }
 
+
     return { quad: newQuad, cps: newCPs }
 }
 
 export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
     const {
         maskQuadrilateral, maskControlPoints, warpVectors, printArea,
-        ui: { placement, verticalAlign, horizontalAlign, displacementScale, enableSampleImage, productColor },
+        ui: { placement, verticalAlign, horizontalAlign, displacementScale, enableSampleImage, productColor, edgeSoftness },
         activeTransformMode
     } = state
 
@@ -163,7 +164,7 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
 
         // Mask to Clipping Mask
         colorCtx.globalCompositeOperation = 'destination-in'
-        colorCtx.filter = 'blur(1px)'
+        colorCtx.filter = `blur(${edgeSoftness || 0}px)`
         colorCtx.drawImage(maskCanvas, 0, 0)
         colorCtx.filter = 'none'
 
@@ -364,7 +365,9 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
             tempCtx.canvas.height = previewCanvas.height
 
             // Draw Mask
+            tempCtx.filter = `blur(${edgeSoftness || 0}px)`
             tempCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+            tempCtx.filter = 'none'
 
             // Composite Product
             tempCtx.globalCompositeOperation = 'source-in'
@@ -413,7 +416,9 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         }
 
         shadingCtx.globalCompositeOperation = 'destination-in'
+        shadingCtx.filter = `blur(${edgeSoftness || 0}px)`
         shadingCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+        shadingCtx.filter = 'none'
 
         prevCtx.save()
         prevCtx.globalCompositeOperation = 'hard-light'
@@ -452,7 +457,9 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         }
 
         texCtx.globalCompositeOperation = 'destination-in'
+        texCtx.filter = `blur(${edgeSoftness || 0}px)`
         texCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+        texCtx.filter = 'none'
 
         prevCtx.save()
         prevCtx.globalCompositeOperation = 'hard-light'
@@ -492,7 +499,9 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         }
 
         softHlCtx.globalCompositeOperation = 'destination-in'
+        softHlCtx.filter = `blur(${edgeSoftness || 0}px)`
         softHlCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+        softHlCtx.filter = 'none'
 
         prevCtx.save()
         prevCtx.globalCompositeOperation = 'screen'
