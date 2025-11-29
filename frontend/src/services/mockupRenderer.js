@@ -156,29 +156,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
         const baseData = tempCtx.getImageData(0, 0, canvas.width, canvas.height).data
 
         // Auto-Exposure
-        let totalLum = 0;
-        let count = 0;
-        let minX = 0, maxX = canvas.width, minY = 0, maxY = canvas.height;
-
-        if (config.mask && config.mask.points) {
-            const points = config.mask.points.map(p => ({ x: p.x * canvas.width, y: p.y * canvas.height }))
-            minX = Math.floor(Math.min(...points.map(p => p.x)))
-            maxX = Math.floor(Math.max(...points.map(p => p.x)))
-            minY = Math.floor(Math.min(...points.map(p => p.y)))
-            maxY = Math.floor(Math.max(...points.map(p => p.y)))
-        }
-
-        for (let y = minY; y < maxY; y += 10) {
-            for (let x = minX; x < maxX; x += 10) {
-                const idx = (y * canvas.width + x) * 4;
-                if (idx < baseData.length) {
-                    const lum = baseData[idx] * 0.299 + baseData[idx + 1] * 0.587 + baseData[idx + 2] * 0.114;
-                    totalLum += lum;
-                    count++;
-                }
-            }
-        }
-        const avgLuminance = count > 0 ? totalLum / count : 128;
+        const avgLuminance = calculateAverageLuminance(baseImg, maskImg, config)
 
         // Volume (Shading)
         const shadingCanvas = document.createElement('canvas')
@@ -588,4 +566,40 @@ export function getBrightnessCorrection(baseImg, maskImg, config) {
     factor = Math.max(0.8, Math.min(1.5, factor)) // Limit range
 
     return factor
+}
+
+export function calculateAverageLuminance(baseImg, maskImg, config) {
+    const size = 64
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d')
+
+    // Draw Base
+    ctx.drawImage(baseImg, 0, 0, size, size)
+    const baseData = ctx.getImageData(0, 0, size, size).data
+
+    // Draw Mask
+    const maskCanvas = document.createElement('canvas')
+    maskCanvas.width = size
+    maskCanvas.height = size
+    const maskCtx = maskCanvas.getContext('2d')
+    if (maskImg) {
+        maskCtx.drawImage(maskImg, 0, 0, size, size)
+    } else if (config.mask && config.mask.points) {
+        drawSmartClipPath(maskCtx, config, size, size)
+        maskCtx.fill()
+    }
+    const maskData = maskCtx.getImageData(0, 0, size, size).data
+
+    let totalLum = 0
+    let count = 0
+    for (let i = 0; i < baseData.length; i += 4) {
+        if (maskData[i + 3] > 128) {
+            const lum = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+            totalLum += lum
+            count++
+        }
+    }
+    return count > 0 ? totalLum / count : 128
 }

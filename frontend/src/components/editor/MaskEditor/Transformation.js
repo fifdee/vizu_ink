@@ -1,7 +1,7 @@
 
 import { transformEngine } from '../../../services/transformEngine.js'
 import { getShapeBoundingBox, getPointAtUV } from './Shared.js'
-import { getBrightnessCorrection } from '../../../services/mockupRenderer.js'
+import { getBrightnessCorrection, calculateAverageLuminance } from '../../../services/mockupRenderer.js'
 
 export function fitTransformToMask(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset = false) {
     // Find bounding box of non-transparent pixels in maskCanvas
@@ -373,30 +373,7 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
 
         // Calculate Average Luminance (Restricted to Mask Bounding Box)
         // This matches mockupRenderer.js logic to avoid background influencing the shading
-        let minX = 0, maxX = previewCanvas.width, minY = 0, maxY = previewCanvas.height
-        if (maskQuadrilateral && maskQuadrilateral.length > 0) {
-            minX = Math.floor(Math.min(...maskQuadrilateral.map(p => p.x)))
-            maxX = Math.floor(Math.max(...maskQuadrilateral.map(p => p.x)))
-            minY = Math.floor(Math.min(...maskQuadrilateral.map(p => p.y)))
-            maxY = Math.floor(Math.max(...maskQuadrilateral.map(p => p.y)))
-
-            // Clamp
-            minX = Math.max(0, minX); maxX = Math.min(previewCanvas.width, maxX)
-            minY = Math.max(0, minY); maxY = Math.min(previewCanvas.height, maxY)
-        }
-
-        let totalLum = 0, count = 0
-        // Step 10 for performance, same as generator
-        for (let y = minY; y < maxY; y += 10) {
-            for (let x = minX; x < maxX; x += 10) {
-                const idx = (y * previewCanvas.width + x) * 4
-                if (idx < baseData.length) {
-                    totalLum += baseData[idx] * 0.299 + baseData[idx + 1] * 0.587 + baseData[idx + 2] * 0.114
-                    count++
-                }
-            }
-        }
-        const avgLum = count > 0 ? totalLum / count : 128
+        const avgLum = calculateAverageLuminance(baseImg, maskCanvas)
 
         for (let i = 0; i < baseData.length; i += 4) {
             const gray = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
