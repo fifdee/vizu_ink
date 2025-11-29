@@ -95,6 +95,7 @@ export function createEditorUI(callbacks) {
   // Edge Softness
   const softnessSection = document.createElement('div')
   softnessSection.id = 'softness-section'
+  softnessSection.className = 'hidden'
   softnessSection.innerHTML = `
     <div class="flex justify-between mb-2">
       <label class="text-sm font-medium text-gray-700">Edge Softness</label>

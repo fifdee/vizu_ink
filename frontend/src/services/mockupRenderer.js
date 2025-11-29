@@ -73,17 +73,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
         colorCtx.fillRect(0, 0, imgWidth, imgHeight)
 
         // Mask to Clipping Mask
-        colorCtx.globalCompositeOperation = 'destination-in'
-        const edgeSoftness = config.mask?.edgeSoftness || 0
-        colorCtx.filter = `blur(${edgeSoftness}px)`
-        if (maskImg) {
-            colorCtx.drawImage(maskImg, 0, 0, imgWidth, imgHeight)
-        } else if (config.mask && config.mask.points) {
-            drawSmartClipPath(colorCtx, config, imgWidth, imgHeight)
-            colorCtx.fill()
-        }
-        colorCtx.filter = 'none'
-        colorCtx.globalCompositeOperation = 'source-over'
+        maskLayer(colorCanvas, maskImg, config)
 
         // Blend with Base (Multiply)
         ctx.save()
@@ -359,14 +349,40 @@ function maskLayer(layerCanvas, maskImg, config) {
     const ctx = layerCanvas.getContext('2d')
     ctx.globalCompositeOperation = 'destination-in'
     const edgeSoftness = config.mask?.edgeSoftness || 0
-    ctx.filter = `blur(${edgeSoftness}px)`
-    if (maskImg) {
-        ctx.drawImage(maskImg, 0, 0, layerCanvas.width, layerCanvas.height)
-    } else if (config.mask && config.mask.points) {
-        drawSmartClipPath(ctx, config, layerCanvas.width, layerCanvas.height)
-        ctx.fill()
+
+    // Apply Smart Smoothing instead of simple blur
+    if (edgeSoftness > 0) {
+        // We need to draw the mask first to a temp canvas to apply smoothing?
+        // Actually, maskLayer draws the mask ONTO the layerCanvas (destination-in).
+        // So we should draw the mask, then smooth the alpha of layerCanvas?
+        // Or smooth the mask before drawing?
+
+        // Let's smooth the mask draw.
+        const maskCanvas = document.createElement('canvas')
+        maskCanvas.width = layerCanvas.width
+        maskCanvas.height = layerCanvas.height
+        const mCtx = maskCanvas.getContext('2d')
+
+        if (maskImg) {
+            mCtx.drawImage(maskImg, 0, 0, layerCanvas.width, layerCanvas.height)
+        } else if (config.mask && config.mask.points) {
+            drawSmartClipPath(mCtx, config, layerCanvas.width, layerCanvas.height)
+            mCtx.fill()
+        }
+
+        applySmartSmoothing(mCtx, layerCanvas.width, layerCanvas.height, edgeSoftness)
+
+        ctx.drawImage(maskCanvas, 0, 0)
+    } else {
+        // Standard draw
+        if (maskImg) {
+            ctx.drawImage(maskImg, 0, 0, layerCanvas.width, layerCanvas.height)
+        } else if (config.mask && config.mask.points) {
+            drawSmartClipPath(ctx, config, layerCanvas.width, layerCanvas.height)
+            ctx.fill()
+        }
     }
-    ctx.filter = 'none'
+
     ctx.globalCompositeOperation = 'source-over'
     return layerCanvas
 }
@@ -487,6 +503,45 @@ function refineEdge(canvas, erosion = 2, blur = 1) {
     return resultCanvas
 }
 
+export function applySmartSmoothing(ctx, width, height, radius) {
+    // Scale radius based on resolution (relative to 1024px)
+    // This ensures that "1px" looks the same on a 4k image as it does on a 1k image.
+    const maxDim = Math.max(width, height)
+    const scaleFactor = maxDim / 1024
+    const effectiveRadius = radius * scaleFactor
+
+    // 1. Apply Blur
+    const tempCanvas = document.createElement('canvas')
+    tempCanvas.width = width
+    tempCanvas.height = height
+    const tempCtx = tempCanvas.getContext('2d')
+    tempCtx.drawImage(ctx.canvas, 0, 0)
+
+    ctx.clearRect(0, 0, width, height)
+    ctx.filter = `blur(${effectiveRadius}px)`
+    ctx.drawImage(tempCanvas, 0, 0)
+    ctx.filter = 'none'
+
+    // 2. Apply Alpha Contrast (Tighten Edge)
+    const imgData = ctx.getImageData(0, 0, width, height)
+    const data = imgData.data
+    const contrast = 2.5 // Increased for tighter edges (was 1.5)
+
+    for (let i = 3; i < data.length; i += 4) {
+        const alpha = data[i]
+        if (alpha > 0 && alpha < 255) {
+            // Map 0-255 to -128 to 128
+            let val = alpha - 128
+            // Apply contrast
+            val = val * contrast
+            // Map back
+            val = val + 128
+            // Clamp
+            data[i] = Math.max(0, Math.min(255, val))
+        }
+    }
+    ctx.putImageData(imgData, 0, 0)
+}
 
 export function getBrightnessCorrection(baseImg, maskImg, config) {
     // Simulation size

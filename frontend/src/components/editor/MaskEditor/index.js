@@ -1190,13 +1190,13 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                     if (config.mask.controlPoints) {
                         state.maskControlPoints = config.mask.controlPoints.map(cp => cp ? { x: cp.x * state.img.naturalWidth, y: cp.y * state.img.naturalHeight } : null)
                     }
-                    if (config.mask.edgeSoftness !== undefined) {
-                        state.edgeSoftness = config.mask.edgeSoftness
-                        if (elements.softnessInput) {
-                            elements.softnessInput.value = state.edgeSoftness
-                            elements.softnessVal.textContent = `${state.edgeSoftness}px`
-                        }
-                    }
+                    // if (config.mask.edgeSoftness !== undefined) {
+                    //     state.edgeSoftness = config.mask.edgeSoftness
+                    //     if (elements.softnessInput) {
+                    //         elements.softnessInput.value = state.edgeSoftness
+                    //         elements.softnessVal.textContent = `${state.edgeSoftness}px`
+                    //     }
+                    // }
                     if (config.transform) {
                         if (config.transform.printArea) state.printArea = config.transform.printArea
                         if (config.transform.warpVectors) {
