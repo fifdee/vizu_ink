@@ -13,7 +13,18 @@ import { transformEngine } from './transformEngine.js'
  * @returns {Promise<{blob: Blob, url: string}>} - The generated image as a Blob and Data URL.
  */
 export async function renderMockup(mockup, productImg, options = {}) {
-    const config = typeof mockup.config_json === 'string' ? JSON.parse(mockup.config_json) : (mockup.config_json || {})
+    const rawConfig = typeof mockup.config_json === 'string' ? JSON.parse(mockup.config_json) : (mockup.config_json || {})
+    // Deep clone to prevent mutating the original mockup object
+    const config = JSON.parse(JSON.stringify(rawConfig))
+
+    // Apply Overrides
+    if (options.overrides) {
+        if (!config.transform) config.transform = {}
+        if (options.overrides.productColor) config.transform.productColor = options.overrides.productColor
+        if (options.overrides.placement) config.transform.placement = options.overrides.placement
+        if (options.overrides.verticalAlign) config.transform.verticalAlign = options.overrides.verticalAlign
+        if (options.overrides.horizontalAlign) config.transform.horizontalAlign = options.overrides.horizontalAlign
+    }
 
     // Load images if not provided
     const baseImg = options.baseImg || await loadImage(mockup.base_image_url)

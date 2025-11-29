@@ -72,7 +72,67 @@ export const MockupGenerator = () => {
         </div>
       </div>
 
-      <!-- 3. Actions -->
+      <!-- 3. Generation Options -->
+      <div>
+        <button id="gen-options-toggle" class="w-full flex items-center justify-between text-sm font-medium text-gray-700 mb-2 focus:outline-none group">
+            <span>3. Generation Options</span>
+            <svg id="gen-options-icon" class="h-4 w-4 text-gray-400 transform transition-transform group-hover:text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+            </svg>
+        </button>
+        <div id="gen-options-content" class="hidden space-y-4 bg-gray-50 p-3 rounded-md border border-gray-200">
+            
+            <!-- Product Color Override -->
+            <div>
+                <div class="flex items-center justify-between mb-1">
+                    <label class="text-xs font-medium text-gray-600">Product Color</label>
+                    <div class="flex items-center">
+                        <input type="checkbox" id="override-color-check" class="h-3 w-3 text-primary-600 rounded border-gray-300 focus:ring-primary-500">
+                        <label for="override-color-check" class="ml-1 text-xs text-gray-500">Override</label>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-2" id="color-input-container" class="opacity-50 transition-opacity">
+                    <input type="color" id="override-color-picker" value="#ffffff" class="h-8 w-8 p-0 border border-gray-300 rounded cursor-pointer">
+                    <input type="text" id="override-color-text" value="#ffffff" class="flex-1 text-xs border border-gray-300 rounded px-2 py-1.5">
+                </div>
+            </div>
+
+            <!-- Placement Override -->
+            <div>
+                <label class="block text-xs font-medium text-gray-600 mb-1">Image Placement</label>
+                <select id="override-placement" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
+                    <option value="default">Default (Template Defined)</option>
+                    <option value="fit">Fit</option>
+                    <option value="cover">Cover</option>
+                </select>
+                <p class="text-[10px] text-gray-400 mt-1 italic">"Default" uses settings defined in each template.</p>
+            </div>
+
+            <!-- Alignment Overrides -->
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block text-xs font-medium text-gray-600 mb-1">Vertical</label>
+                    <select id="override-vertical" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
+                        <option value="default">Default</option>
+                        <option value="top">Top</option>
+                        <option value="center">Center</option>
+                        <option value="bottom">Bottom</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-600 mb-1">Horizontal</label>
+                    <select id="override-horizontal" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
+                        <option value="default">Default</option>
+                        <option value="left">Left</option>
+                        <option value="center">Center</option>
+                        <option value="right">Right</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+      </div>
+
+      <!-- 4. Actions -->
       <div class="pt-4 border-t border-gray-100">
         <div class="flex space-x-2">
             <button id="generate-all-btn" disabled
@@ -213,7 +273,106 @@ export const MockupGenerator = () => {
     }, 500)
   })
 
-  // 3. Load Mockups
+  // 3. Generation Options Logic
+  const overrideColorCheck = sidebar.querySelector('#override-color-check')
+  const overrideColorPicker = sidebar.querySelector('#override-color-picker')
+  const overrideColorText = sidebar.querySelector('#override-color-text')
+  const colorInputContainer = sidebar.querySelector('#color-input-container')
+  const overridePlacement = sidebar.querySelector('#override-placement')
+  const overrideVertical = sidebar.querySelector('#override-vertical')
+  const overrideHorizontal = sidebar.querySelector('#override-horizontal')
+  const genOptionsToggle = sidebar.querySelector('#gen-options-toggle')
+  const genOptionsContent = sidebar.querySelector('#gen-options-content')
+  const genOptionsIcon = sidebar.querySelector('#gen-options-icon')
+
+  // Initialize visual state
+  if (!overrideColorCheck.checked) {
+    colorInputContainer.classList.add('opacity-50')
+  }
+
+  // Toggle Logic
+  genOptionsToggle.addEventListener('click', () => {
+    const isHidden = genOptionsContent.classList.contains('hidden')
+    if (isHidden) {
+      genOptionsContent.classList.remove('hidden')
+      genOptionsIcon.style.transform = 'rotate(180deg)'
+    } else {
+      genOptionsContent.classList.add('hidden')
+      genOptionsIcon.style.transform = 'rotate(0deg)'
+    }
+  })
+
+  // Reset Logic
+  function resetGenerationState() {
+    if (state.generatedMockups.size === 0) return
+
+    state.generatedMockups.clear()
+    downloadZipBtn.classList.add('hidden')
+
+    // Re-render to reset UI state
+    renderMockups(state.mockups)
+  }
+
+  // Attach Reset to Options
+  overrideColorCheck.addEventListener('change', (e) => {
+    // Update visual state
+    if (e.target.checked) {
+      colorInputContainer.classList.remove('opacity-50')
+    } else {
+      colorInputContainer.classList.add('opacity-50')
+    }
+    resetGenerationState()
+  })
+
+  // Auto-enable on interaction
+  function autoEnableColor() {
+    if (!overrideColorCheck.checked) {
+      overrideColorCheck.checked = true
+      colorInputContainer.classList.remove('opacity-50')
+      resetGenerationState()
+    }
+  }
+
+  overrideColorPicker.addEventListener('click', autoEnableColor)
+  overrideColorText.addEventListener('focus', autoEnableColor)
+
+  overrideColorPicker.addEventListener('input', (e) => {
+    overrideColorText.value = e.target.value
+    // Debounce reset for color picker dragging? 
+    // For now, reset on change (mouse up) might be better, but 'input' is live.
+    // Let's use 'change' for reset to avoid flickering re-renders if we were auto-generating.
+    // But since we require manual generation, 'input' is fine for UI, but maybe 'change' for reset.
+  })
+
+  overrideColorPicker.addEventListener('change', resetGenerationState)
+
+  overrideColorText.addEventListener('change', (e) => {
+    overrideColorPicker.value = e.target.value
+    resetGenerationState()
+  })
+
+  overridePlacement.addEventListener('change', resetGenerationState)
+  overrideVertical.addEventListener('change', resetGenerationState)
+  overrideHorizontal.addEventListener('change', resetGenerationState)
+
+  function getOverrides() {
+    const overrides = {}
+    if (overrideColorCheck.checked) {
+      overrides.productColor = overrideColorPicker.value
+    }
+    if (overridePlacement.value !== 'default') {
+      overrides.placement = overridePlacement.value
+    }
+    if (overrideVertical.value !== 'default') {
+      overrides.verticalAlign = overrideVertical.value
+    }
+    if (overrideHorizontal.value !== 'default') {
+      overrides.horizontalAlign = overrideHorizontal.value
+    }
+    return overrides
+  }
+
+  // 4. Load Mockups
   async function loadMockups(reset = false) {
     if (reset) {
       state.mockups = []
@@ -360,7 +519,8 @@ export const MockupGenerator = () => {
           badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-blue-100 text-blue-800">Processing</span>`
 
           try {
-            const result = await generateMockup(mockup, file)
+            const overrides = getOverrides()
+            const result = await generateMockup(mockup, file, overrides)
             const img = card.querySelector(`#preview-${cardId}`)
             img.src = result.url
 
@@ -576,12 +736,12 @@ export const MockupGenerator = () => {
         badge.classList.remove('hidden')
         badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-blue-100 text-blue-800">Processing</span>`
       }
-      return await generateMockup(item.mockup, item.file)
+      return await generateMockup(item.mockup, item.file, getOverrides())
     })
   }
 
   // --- UNIVERSAL GENERATOR LOGIC (Reused) ---
-  async function generateMockup(mockup, productFile) {
+  async function generateMockup(mockup, productFile, overrides = {}) {
     // Fetch full details if mask_image is missing (likely due to list view optimization)
     if (!mockup.mask_image) {
       try {
@@ -597,7 +757,7 @@ export const MockupGenerator = () => {
     const productImg = await loadImageFromFile(productFile)
 
     // Use shared renderer
-    const result = await renderMockup(mockup, productImg)
+    const result = await renderMockup(mockup, productImg, { overrides })
     return result
   }
 
