@@ -59,6 +59,29 @@ export async function renderMockup(mockup, productImg, options = {}) {
     cleanCtx.imageSmoothingQuality = 'high';
     cleanCtx.drawImage(productImg, 0, 0);
 
+    // --- Brightness Optimization ---
+    // Calculate correction factor based on template lighting
+    try {
+        const brightnessFactor = getBrightnessCorrection(baseImg, maskImg, config)
+        if (brightnessFactor !== 1) {
+            // Apply to a temp canvas to burn in the brightness
+            const tempC = document.createElement('canvas')
+            tempC.width = cleanProductImgCanvas.width
+            tempC.height = cleanProductImgCanvas.height
+            const tempCtx = tempC.getContext('2d')
+            tempCtx.filter = `brightness(${brightnessFactor})`
+            tempCtx.drawImage(cleanProductImgCanvas, 0, 0)
+
+            // Replace cleanCtx content
+            cleanCtx.clearRect(0, 0, cleanProductImgCanvas.width, cleanProductImgCanvas.height)
+            cleanCtx.filter = 'none' // Reset
+            cleanCtx.drawImage(tempC, 0, 0)
+        }
+    } catch (e) {
+        console.warn("Brightness correction failed", e)
+    }
+    // -------------------------------
+
     let transformedCanvas = null;
     const fit = config.transform?.fit || 'cover'
     const position = config.transform?.position || 'center'
@@ -441,3 +464,128 @@ function refineEdge(canvas, erosion = 2, blur = 1) {
     return resultCanvas
 }
 
+
+export function getBrightnessCorrection(baseImg, maskImg, config) {
+    // Simulation size
+    const size = 64
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d')
+
+    // Draw Base (resized)
+    ctx.drawImage(baseImg, 0, 0, size, size)
+    const baseData = ctx.getImageData(0, 0, size, size).data
+
+    // Draw Mask (resized)
+    const maskCanvas = document.createElement('canvas')
+    maskCanvas.width = size
+    maskCanvas.height = size
+    const maskCtx = maskCanvas.getContext('2d')
+    if (maskImg) {
+        maskCtx.drawImage(maskImg, 0, 0, size, size)
+    } else if (config.mask && config.mask.points) {
+        drawSmartClipPath(maskCtx, config, size, size)
+        maskCtx.fill()
+    }
+    const maskData = maskCtx.getImageData(0, 0, size, size).data
+
+    // Calculate Avg Luminance of Base (Masked)
+    let totalLum = 0
+    let count = 0
+    for (let i = 0; i < baseData.length; i += 4) {
+        // Check mask alpha
+        if (maskData[i + 3] > 128) {
+            const lum = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+            totalLum += lum
+            count++
+        }
+    }
+    const avgLuminance = count > 0 ? totalLum / count : 128
+
+    // --- Simulate Shading Layers ---
+
+    // 1. Shading (Hard Light)
+    const shadingCanvas = document.createElement('canvas')
+    shadingCanvas.width = size
+    shadingCanvas.height = size
+    const shadingCtx = shadingCanvas.getContext('2d')
+    const shadingID = shadingCtx.createImageData(size, size)
+    const sData = shadingID.data
+    const contrast = 1.2
+
+    for (let i = 0; i < baseData.length; i += 4) {
+        const gray = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+        let val = (gray - avgLuminance) * contrast + 128
+        val = Math.max(0, Math.min(255, val))
+        sData[i] = val; sData[i + 1] = val; sData[i + 2] = val; sData[i + 3] = 255
+    }
+    shadingCtx.putImageData(shadingID, 0, 0)
+
+    // 2. Texture (Hard Light) - Simplified (skip blur for speed/simplicity or do simple box blur)
+    // For 64x64, simple averaging is fine.
+    // Let's skip texture for brightness correction as it's high-frequency detail (avg ~ 128)
+    // It shouldn't affect global brightness much.
+
+    // 3. Highlights (Screen)
+    const hlCanvas = document.createElement('canvas')
+    hlCanvas.width = size
+    hlCanvas.height = size
+    const hlCtx = hlCanvas.getContext('2d')
+    const hlID = hlCtx.createImageData(size, size)
+    const hData = hlID.data
+    const hlThreshold = Math.min(240, avgLuminance + 50)
+
+    for (let i = 0; i < baseData.length; i += 4) {
+        const gray = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+        let val = 0
+        if (gray > hlThreshold) {
+            val = (gray - hlThreshold) * 2
+        }
+        hData[i] = val; hData[i + 1] = val; hData[i + 2] = val; hData[i + 3] = 255
+    }
+    hlCtx.putImageData(hlID, 0, 0)
+
+    // --- Composite Simulation ---
+    // Start with Neutral Gray
+    const simCanvas = document.createElement('canvas')
+    simCanvas.width = size
+    simCanvas.height = size
+    const simCtx = simCanvas.getContext('2d')
+
+    simCtx.fillStyle = '#808080' // 128 gray
+    simCtx.fillRect(0, 0, size, size)
+
+    // Apply Shading (Hard Light)
+    simCtx.globalCompositeOperation = 'hard-light'
+    simCtx.globalAlpha = 1.0
+    simCtx.drawImage(shadingCanvas, 0, 0)
+
+    // Apply Highlights (Screen)
+    simCtx.globalCompositeOperation = 'screen'
+    simCtx.globalAlpha = 0.4
+    simCtx.drawImage(hlCanvas, 0, 0)
+
+    // Measure Result
+    const simData = simCtx.getImageData(0, 0, size, size).data
+    let finalLumTotal = 0
+    let finalCount = 0
+
+    for (let i = 0; i < simData.length; i += 4) {
+        if (maskData[i + 3] > 128) {
+            const lum = simData[i] * 0.299 + simData[i + 1] * 0.587 + simData[i + 2] * 0.114
+            finalLumTotal += lum
+            finalCount++
+        }
+    }
+
+    const finalAvg = finalCount > 0 ? finalLumTotal / finalCount : 128
+
+    // Calculate Factor
+    // If finalAvg is 100 (darker than 128), we need to brighten: 128 / 100 = 1.28
+    // Limit factor to avoid extreme blowouts
+    let factor = 128 / (finalAvg || 1)
+    factor = Math.max(0.8, Math.min(1.5, factor)) // Limit range
+
+    return factor
+}

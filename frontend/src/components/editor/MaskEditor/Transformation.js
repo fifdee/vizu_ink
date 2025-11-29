@@ -1,6 +1,7 @@
 
 import { transformEngine } from '../../../services/transformEngine.js'
 import { getShapeBoundingBox, getPointAtUV } from './Shared.js'
+import { getBrightnessCorrection } from '../../../services/mockupRenderer.js'
 
 export function fitTransformToMask(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset = false) {
     // Find bounding box of non-transparent pixels in maskCanvas
@@ -106,6 +107,37 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         dummy.width = baseImg.naturalWidth
         dummy.height = baseImg.naturalHeight
         productImg = dummy
+    }
+
+    // Brightness Correction (Match Generator)
+    if (shouldUseRealImage && productImg) {
+        try {
+            // Use the quad to define the area for brightness sampling
+            // We normalize the points as getBrightnessCorrection expects 0-1 range
+            const normQuad = state.maskQuadrilateral.map(p => ({
+                x: p.x / baseImg.naturalWidth,
+                y: p.y / baseImg.naturalHeight
+            }))
+
+            const configForBrightness = {
+                mask: { points: normQuad }
+            }
+
+            // Pass null for maskImg to force using the points
+            const brightnessFactor = getBrightnessCorrection(baseImg, null, configForBrightness)
+
+            if (brightnessFactor !== 1) {
+                const tempC = document.createElement('canvas')
+                tempC.width = productImg.width
+                tempC.height = productImg.height
+                const tempCtx = tempC.getContext('2d')
+                tempCtx.filter = `brightness(${brightnessFactor})`
+                tempCtx.drawImage(productImg, 0, 0)
+                productImg = tempC
+            }
+        } catch (e) {
+            console.warn('Preview brightness correction failed', e)
+        }
     }
 
     const previewCanvas = document.createElement('canvas')
@@ -339,10 +371,30 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         const shadingID = shadingCtx.createImageData(previewCanvas.width, previewCanvas.height)
         const sData = shadingID.data
 
+        // Calculate Average Luminance (Restricted to Mask Bounding Box)
+        // This matches mockupRenderer.js logic to avoid background influencing the shading
+        let minX = 0, maxX = previewCanvas.width, minY = 0, maxY = previewCanvas.height
+        if (maskQuadrilateral && maskQuadrilateral.length > 0) {
+            minX = Math.floor(Math.min(...maskQuadrilateral.map(p => p.x)))
+            maxX = Math.floor(Math.max(...maskQuadrilateral.map(p => p.x)))
+            minY = Math.floor(Math.min(...maskQuadrilateral.map(p => p.y)))
+            maxY = Math.floor(Math.max(...maskQuadrilateral.map(p => p.y)))
+
+            // Clamp
+            minX = Math.max(0, minX); maxX = Math.min(previewCanvas.width, maxX)
+            minY = Math.max(0, minY); maxY = Math.min(previewCanvas.height, maxY)
+        }
+
         let totalLum = 0, count = 0
-        for (let i = 0; i < baseData.length; i += 16) {
-            totalLum += baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
-            count++
+        // Step 10 for performance, same as generator
+        for (let y = minY; y < maxY; y += 10) {
+            for (let x = minX; x < maxX; x += 10) {
+                const idx = (y * previewCanvas.width + x) * 4
+                if (idx < baseData.length) {
+                    totalLum += baseData[idx] * 0.299 + baseData[idx + 1] * 0.587 + baseData[idx + 2] * 0.114
+                    count++
+                }
+            }
         }
         const avgLum = count > 0 ? totalLum / count : 128
 
@@ -364,8 +416,87 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
 
         prevCtx.save()
         prevCtx.globalCompositeOperation = 'hard-light'
-        prevCtx.globalAlpha = 0.8
+        prevCtx.globalAlpha = 1.0
         prevCtx.drawImage(shadingCanvas, 0, 0)
+        prevCtx.restore()
+
+        // Texture (High Pass) - Match Generator
+        const texCanvas = document.createElement('canvas')
+        texCanvas.width = previewCanvas.width
+        texCanvas.height = previewCanvas.height
+        const texCtx = texCanvas.getContext('2d')
+
+        const blurCanvas = document.createElement('canvas')
+        blurCanvas.width = previewCanvas.width
+        blurCanvas.height = previewCanvas.height
+        const blurCtx = blurCanvas.getContext('2d')
+        blurCtx.filter = 'blur(2px)'
+        blurCtx.drawImage(baseImg, 0, 0)
+        const blurData = blurCtx.getImageData(0, 0, previewCanvas.width, previewCanvas.height).data
+        const texID = texCtx.createImageData(previewCanvas.width, previewCanvas.height)
+        const tData = texID.data
+
+        for (let i = 0; i < baseData.length; i += 4) {
+            const grayOrig = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+            const grayBlur = blurData[i] * 0.299 + blurData[i + 1] * 0.587 + blurData[i + 2] * 0.114
+            let highPass = (grayOrig - grayBlur) * 2.0 + 128
+            highPass = Math.max(0, Math.min(255, highPass))
+            tData[i] = highPass; tData[i + 1] = highPass; tData[i + 2] = highPass; tData[i + 3] = 255;
+        }
+        texCtx.putImageData(texID, 0, 0)
+
+        if (transformedCanvas) {
+            texCtx.globalCompositeOperation = 'destination-in'
+            texCtx.drawImage(transformedCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+        }
+
+        texCtx.globalCompositeOperation = 'destination-in'
+        texCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+
+        prevCtx.save()
+        prevCtx.globalCompositeOperation = 'hard-light'
+        prevCtx.globalAlpha = 0.6
+        prevCtx.drawImage(texCanvas, 0, 0)
+        prevCtx.restore()
+
+        // Highlights (Screen) - Match Generator
+        const hlCanvas = document.createElement('canvas')
+        hlCanvas.width = previewCanvas.width
+        hlCanvas.height = previewCanvas.height
+        const hlCtx = hlCanvas.getContext('2d')
+        const hlID = hlCtx.createImageData(previewCanvas.width, previewCanvas.height)
+        const hData = hlID.data
+        const hlThreshold = Math.min(240, avgLum + 50)
+
+        for (let i = 0; i < baseData.length; i += 4) {
+            const gray = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+            let val = 0
+            if (gray > hlThreshold) {
+                val = (gray - hlThreshold) * 2
+            }
+            hData[i] = val; hData[i + 1] = val; hData[i + 2] = val; hData[i + 3] = 255
+        }
+        hlCtx.putImageData(hlID, 0, 0)
+
+        const softHlCanvas = document.createElement('canvas')
+        softHlCanvas.width = previewCanvas.width
+        softHlCanvas.height = previewCanvas.height
+        const softHlCtx = softHlCanvas.getContext('2d')
+        softHlCtx.filter = 'blur(5px)'
+        softHlCtx.drawImage(hlCanvas, 0, 0)
+
+        if (transformedCanvas) {
+            softHlCtx.globalCompositeOperation = 'destination-in'
+            softHlCtx.drawImage(transformedCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+        }
+
+        softHlCtx.globalCompositeOperation = 'destination-in'
+        softHlCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+
+        prevCtx.save()
+        prevCtx.globalCompositeOperation = 'screen'
+        prevCtx.globalAlpha = 0.4
+        prevCtx.drawImage(softHlCanvas, 0, 0)
         prevCtx.restore()
     }
 
