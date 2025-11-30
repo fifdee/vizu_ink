@@ -141,7 +141,8 @@ class SegmentationService {
 
             // 4. Post-process to get high-quality mask
             const t5 = performance.now();
-            const result = await this.processOutputToCanvas(outputs, this.imageInputs.original_sizes[0], threshold);
+            // Pass the original rounded point for connected component filtering
+            const result = await this.processOutputToCanvas(outputs, this.imageInputs.original_sizes[0], threshold, roundedPoint);
             console.log(`[MagicWand] Post-processing done in ${performance.now() - t5}ms`);
             console.log(`[MagicWand] Total time: ${performance.now() - startTime}ms`);
 
@@ -158,9 +159,10 @@ class SegmentationService {
      * @param {object} outputs - The outputs from the model.
      * @param {Array<number>} originalSize - [height, width] of the original image.
      * @param {number} threshold - Sensitivity threshold (0-100).
+     * @param {Array<number>} clickPoint - [x, y] coordinates of the click point.
      * @returns {Promise<HTMLCanvasElement>} - A canvas element containing the binary mask.
      */
-    async processOutputToCanvas(outputs, originalSize, threshold) {
+    async processOutputToCanvas(outputs, originalSize, threshold, clickPoint) {
         // outputs.pred_masks shape: [1, 3, 256, 256] (3 masks)
         // outputs.iou_scores shape: [1, 3] (scores for each mask)
 
@@ -281,6 +283,81 @@ class SegmentationService {
             }
 
             finalData[i + 3] = newAlpha;
+        }
+
+        // --- Connected Components Filtering ---
+        if (clickPoint) {
+            const [cx, cy] = clickPoint;
+            // Ensure click point is within bounds
+            if (cx >= 0 && cx < origWidth && cy >= 0 && cy < origHeight) {
+                const startIdx = (cy * origWidth + cx) * 4;
+
+                // Only proceed if the start pixel is actually part of the mask (alpha > 0.4)
+                // 0.4 * 255 = 102
+                const bfsThreshold = 102;
+
+                if (finalData[startIdx + 3] > bfsThreshold) {
+                    console.log('[MagicWand] Filtering mask to keep connected component...');
+
+                    const visited = new Uint8Array(origWidth * origHeight); // 0 = unvisited, 1 = visited
+                    const queue = [cx, cy];
+                    visited[cy * origWidth + cx] = 1;
+
+                    // Helper to check bounds and mask presence
+                    // We treat any pixel with alpha > 0.4 as part of the mask
+                    const isValid = (x, y) => {
+                        if (x < 0 || x >= origWidth || y < 0 || y >= origHeight) return false;
+                        const idx = (y * origWidth + x);
+                        if (visited[idx]) return false;
+                        return finalData[idx * 4 + 3] > bfsThreshold;
+                    };
+
+                    let pixelCount = 0;
+
+                    while (queue.length > 0) {
+                        const y = queue.pop();
+                        const x = queue.pop();
+                        pixelCount++;
+
+                        // Check 4 neighbors
+                        // Right
+                        if (isValid(x + 1, y)) {
+                            visited[y * origWidth + (x + 1)] = 1;
+                            queue.push(x + 1, y);
+                        }
+                        // Left
+                        if (isValid(x - 1, y)) {
+                            visited[y * origWidth + (x - 1)] = 1;
+                            queue.push(x - 1, y);
+                        }
+                        // Down
+                        if (isValid(x, y + 1)) {
+                            visited[(y + 1) * origWidth + x] = 1;
+                            queue.push(x, y + 1);
+                        }
+                        // Up
+                        if (isValid(x, y - 1)) {
+                            visited[(y - 1) * origWidth + x] = 1;
+                            queue.push(x, y - 1);
+                        }
+                    }
+
+                    console.log(`[MagicWand] Connected component size: ${pixelCount} pixels`);
+
+                    // Zero out all pixels that were not visited
+                    for (let i = 0; i < visited.length; i++) {
+                        if (visited[i] === 0) {
+                            finalData[i * 4 + 3] = 0;
+                        }
+                    }
+                } else {
+                    console.warn('[MagicWand] Click point is not in the generated mask (or below threshold). Returning empty mask.');
+                    // Zero out everything
+                    for (let i = 0; i < finalData.length; i += 4) {
+                        finalData[i + 3] = 0;
+                    }
+                }
+            }
         }
 
         finalCtx.putImageData(finalImageData, 0, 0);
