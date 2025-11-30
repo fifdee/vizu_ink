@@ -220,3 +220,11 @@ SIMPLE_JWT = {
     'AUTH_TOKEN_CLASSES': ('rest_framework_simplejwt.tokens.AccessToken',),
     'TOKEN_TYPE_CLAIM': 'token_type',
 }
+
+# AI Generation Settings
+RUNWARE_API_KEY = config('VIZU_RUNWARE_API_KEY', default='')
+AWS_ACCESS_KEY_ID = config('VIZU_AWS_ACCESS_KEY_ID', default='')
+AWS_SECRET_ACCESS_KEY = config('VIZU_AWS_SECRET_ACCESS_KEY', default='')
+AWS_REGION_NAME = config('VIZU_AWS_REGION_NAME', default='us-east-1')
+TURNSTILE_SECRET_KEY = config('VIZU_TURNSTILE_SECRET_KEY', default='')
+

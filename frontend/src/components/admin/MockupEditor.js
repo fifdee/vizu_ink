@@ -10,7 +10,19 @@ import { getUserRole, isAdmin } from '../../services/auth.js'
 
 export const MockupEditor = ({ mockupId }) => {
   const container = document.createElement('div')
-  container.className = 'max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 h-full overflow-y-auto'
+  container.className = 'w-full px-4 sm:px-6 lg:px-8 py-8 h-full overflow-y-auto' // Wider layout
+
+  // ... (Header code remains same, skipping for brevity in replacement if possible, but need to be precise)
+  // Actually, I should target specific blocks.
+
+  // Let's do multiple replacements if needed or one big one if contiguous.
+  // The container definition is at the top. The buttons are further down.
+  // I will split this into two edits or use multi_replace if supported (I have multi_replace).
+
+  // Wait, I should use multi_replace_file_content for non-contiguous edits.
+  // But I am using replace_file_content here. I will do it in steps.
+  // First, widen the container.
+
 
   // Header
   const header = document.createElement('div')
@@ -82,11 +94,19 @@ function renderEditor(card, mockup) {
                     <label for="base_image" class="cursor-pointer transform translate-y-4 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-200">
                         <div class="bg-white text-gray-900 px-4 py-2 rounded-lg shadow-lg font-medium hover:bg-gray-50 flex items-center space-x-2">
                             <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                            <span>Change Image</span>
+                            <span>Select local image</span>
                         </div>
                         <input id="base_image" name="base_image" type="file" class="sr-only" accept="image/*">
                     </label>
-                    <button type="button" id="configure-mask-btn" class="cursor-pointer transform translate-y-4 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-200 delay-75 ${!mockup.base_image_url ? 'hidden' : ''}">
+                    
+                    <button type="button" id="generate-ai-btn" class="cursor-pointer transform translate-y-4 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-200 delay-75">
+                        <div class="bg-purple-600 text-white px-4 py-2 rounded-lg shadow-lg font-medium hover:bg-purple-700 flex items-center space-x-2">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                            <span>Generate with AI</span>
+                        </div>
+                    </button>
+
+                    <button type="button" id="configure-mask-btn" class="cursor-pointer transform translate-y-4 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-200 delay-100 ${!mockup.base_image_url ? 'hidden' : ''}">
                         <div class="bg-primary-600 text-white px-4 py-2 rounded-lg shadow-lg font-medium hover:bg-primary-700 flex items-center space-x-2">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                             <span>Configure Mask</span>
@@ -236,6 +256,58 @@ function renderEditor(card, mockup) {
     `
   document.body.appendChild(aiOverlay)
 
+  // --- AI GENERATION MODAL ---
+  const aiGenModal = document.createElement('div')
+  aiGenModal.className = 'fixed inset-0 z-[70] hidden'
+  aiGenModal.innerHTML = `
+    <div class="absolute inset-0 bg-black bg-opacity-75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden">
+            <div class="p-6 border-b border-gray-100 flex justify-between items-center">
+                <h3 class="text-lg font-bold text-gray-900">Generate Base Image</h3>
+                <button id="close-ai-gen" class="text-gray-400 hover:text-gray-600">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div class="p-6 space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Describe the product</label>
+                    <textarea id="ai-prompt" rows="3" class="w-full rounded-lg border-gray-300 focus:ring-purple-500 focus:border-purple-500" placeholder="e.g. A plain white t-shirt on a wooden hanger, studio lighting"></textarea>
+                    <p class="text-xs text-gray-500 mt-1">The AI will automatically optimize your prompt for the best mockup results (white product, clean background).</p>
+                </div>
+                
+                <div id="turnstile-container" class="flex justify-center"></div>
+                
+                <div id="ai-gen-error" class="text-red-600 text-sm hidden"></div>
+
+                <div id="ai-gen-preview" class="hidden space-y-4">
+                    <div class="aspect-video bg-gray-100 rounded-lg overflow-hidden relative">
+                        <img id="ai-generated-img" crossorigin="anonymous" class="w-full h-full object-contain" />
+                    </div>
+                    <div class="flex space-x-3">
+                        <button id="ai-accept-btn" class="flex-1 bg-green-600 text-white py-2 rounded-lg hover:bg-green-700 font-medium">Use this Image</button>
+                        <button id="ai-retry-btn" class="flex-1 bg-gray-100 text-gray-700 py-2 rounded-lg hover:bg-gray-200 font-medium">Try Again</button>
+                    </div>
+                </div>
+
+                <button id="ai-generate-submit" class="w-full bg-purple-600 text-white py-3 rounded-lg hover:bg-purple-700 font-medium flex justify-center items-center disabled:opacity-50 disabled:cursor-not-allowed">
+                    <span>Generate Image</span>
+                </button>
+            </div>
+        </div>
+    </div>
+  `
+  document.body.appendChild(aiGenModal)
+
+  // Inject Turnstile Script if not present
+  if (!document.querySelector('script[src*="turnstile"]')) {
+    const script = document.createElement('script')
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js"
+    script.async = true
+    script.defer = true
+    document.head.appendChild(script)
+  }
+
+
   // --- LOGIC ---
 
   const fileInput = form.querySelector('#base_image')
@@ -321,6 +393,150 @@ function renderEditor(card, mockup) {
   })
 
   configureMaskBtn.onclick = () => openMaskEditor()
+
+  // AI Generation Logic
+  const generateAiBtn = form.querySelector('#generate-ai-btn')
+  const closeAiGenBtn = aiGenModal.querySelector('#close-ai-gen')
+  const aiPromptInput = aiGenModal.querySelector('#ai-prompt')
+  const aiGenerateSubmit = aiGenModal.querySelector('#ai-generate-submit')
+  const aiGenError = aiGenModal.querySelector('#ai-gen-error')
+  const aiGenPreview = aiGenModal.querySelector('#ai-gen-preview')
+  const aiGeneratedImg = aiGenModal.querySelector('#ai-generated-img')
+  const aiAcceptBtn = aiGenModal.querySelector('#ai-accept-btn')
+  const aiRetryBtn = aiGenModal.querySelector('#ai-retry-btn')
+
+  let turnstileWidgetId = null
+  let turnstileToken = null
+
+  generateAiBtn.onclick = () => {
+    aiGenModal.classList.remove('hidden')
+    // Render Turnstile
+    if (window.turnstile) {
+      if (turnstileWidgetId) window.turnstile.remove(turnstileWidgetId)
+      turnstileWidgetId = window.turnstile.render('#turnstile-container', {
+        sitekey: '0x4AAAAAACDxrdQst8bynrFy', // Replace with actual site key or env var if possible. Using dummy/test key for now or placeholder.
+        callback: function (token) {
+          turnstileToken = token
+        },
+      })
+    }
+  }
+
+  closeAiGenBtn.onclick = () => {
+    aiGenModal.classList.add('hidden')
+    aiGenPreview.classList.add('hidden')
+    aiGenerateSubmit.classList.remove('hidden')
+    aiPromptInput.value = ''
+    aiGenError.classList.add('hidden')
+  }
+
+  aiGenerateSubmit.onclick = async () => {
+    const prompt = aiPromptInput.value.trim()
+    if (!prompt) {
+      aiGenError.textContent = 'Please enter a description.'
+      aiGenError.classList.remove('hidden')
+      return
+    }
+    if (!turnstileToken) {
+      aiGenError.textContent = 'Please complete the security check.'
+      aiGenError.classList.remove('hidden')
+      return
+    }
+
+    aiGenerateSubmit.disabled = true
+    aiGenerateSubmit.innerHTML = `<div class="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div> Generating...`
+    aiGenError.classList.add('hidden')
+
+    try {
+      const res = await fetch('/api/generate-image/', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('access_token')}` // Assuming JWT auth
+        },
+        body: JSON.stringify({ prompt, turnstile_token: turnstileToken })
+      })
+
+      const data = await res.json()
+
+      if (!res.ok) throw new Error(data.error || 'Generation failed')
+
+      aiGeneratedImg.src = data.image_url
+      aiGenPreview.classList.remove('hidden')
+      aiGenerateSubmit.classList.add('hidden')
+
+    } catch (error) {
+      console.error(error)
+      aiGenError.textContent = error.message
+      aiGenError.classList.remove('hidden')
+      // Reset Turnstile
+      if (window.turnstile) window.turnstile.reset(turnstileWidgetId)
+      turnstileToken = null
+    } finally {
+      aiGenerateSubmit.disabled = false
+      aiGenerateSubmit.innerHTML = '<span>Generate Image</span>'
+    }
+  }
+
+  aiRetryBtn.onclick = () => {
+    aiGenPreview.classList.add('hidden')
+    aiGenerateSubmit.classList.remove('hidden')
+    turnstileToken = null
+
+    // Re-render Turnstile to ensure it works
+    if (window.turnstile) {
+      if (turnstileWidgetId) window.turnstile.remove(turnstileWidgetId)
+      turnstileWidgetId = window.turnstile.render('#turnstile-container', {
+        sitekey: '0x4AAAAAACDxrdQst8bynrFy',
+        callback: function (token) {
+          turnstileToken = token
+        },
+      })
+    }
+  }
+
+  aiAcceptBtn.onclick = async () => {
+    // Save the generated image as base image
+    const imgUrl = aiGeneratedImg.src
+
+    try {
+      aiAcceptBtn.disabled = true
+      aiAcceptBtn.textContent = 'Saving...'
+
+      // Fetch the image to get a blob
+      const res = await fetch(imgUrl)
+      const blob = await res.blob()
+      const file = new File([blob], "generated_mockup.webp", { type: "image/webp" })
+
+      // Reuse existing upload logic
+      // We can manually trigger the upload flow or call saveChanges directly
+
+      // Let's call saveChanges directly but we need to create a thumbnail too
+      const thumbBlob = await resizeImage(file, 512, 512, 0.7)
+      const thumbFile = new File([thumbBlob], "thumbnail.webp", { type: 'image/webp' })
+
+      await saveChanges({ base_image: file, thumbnail: thumbFile })
+
+      // Update UI
+      const objectUrl = URL.createObjectURL(blob)
+      currentImage.src = objectUrl
+      currentImageUrl = objectUrl
+      currentImage.classList.remove('hidden')
+      emptyState.classList.add('hidden')
+      configureMaskBtn.classList.remove('hidden')
+      maskWarning.classList.remove('hidden')
+
+      showMessage('Image saved successfully', 'success')
+      aiGenModal.classList.add('hidden')
+
+    } catch (error) {
+      console.error(error)
+      showMessage('Failed to save image', 'error')
+    } finally {
+      aiAcceptBtn.disabled = false
+      aiAcceptBtn.textContent = 'Use this Image'
+    }
+  }
 
   magicTagsBtn.onclick = async () => {
     if (!currentImageUrl) {
