@@ -307,3 +307,99 @@ class GenerateImageAPIView(APIView):
         except Exception as e:
             return Response({'error': f'Image Generation failed: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+
+class GenerateTagsAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        mockup_id = request.data.get('mockup_id')
+        if not mockup_id:
+            return Response({'error': 'Mockup ID is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            mockup = Mockup.objects.get(id=mockup_id)
+        except Mockup.DoesNotExist:
+            return Response({'error': 'Mockup not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if not mockup.base_image:
+             return Response({'error': 'Mockup has no base image.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            # Read image
+            image_data = mockup.base_image.read()
+            import base64
+            encoded_image = base64.b64encode(image_data).decode('utf-8')
+            
+            # Get format from request or extension
+            ext = request.data.get('image_format')
+            if not ext:
+                import os
+                ext = os.path.splitext(mockup.base_image.name)[1].lower().replace('.', '')
+            
+            if ext == 'jpg': ext = 'jpeg'
+            if ext not in ['jpeg', 'png', 'gif', 'webp']: ext = 'jpeg' # Fallback
+
+            bedrock = boto3.client(
+                service_name='bedrock-runtime',
+                region_name=settings.AWS_REGION_NAME,
+                aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+                aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY
+            )
+
+            user_prompt = "Analyze this product image and provide a comma-separated list of relevant tags. Include product type, synonyms, material, occasion, style, and any other relevant descriptors. Return ONLY the comma-separated list of tags, nothing else."
+
+            # Nova Lite model ID
+            model_id = "amazon.nova-lite-v1:0"
+            
+            # Prepare payload
+            def get_payload(fmt):
+                return json.dumps({
+                    "inferenceConfig": {
+                        "max_new_tokens": 300
+                    },
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {"image": {"format": fmt, "source": {"bytes": encoded_image}}},
+                                {"text": user_prompt}
+                            ]
+                        }
+                    ]
+                })
+
+            try:
+                response = bedrock.invoke_model(
+                    modelId=model_id,
+                    body=get_payload(ext)
+                )
+            except bedrock.exceptions.ValidationException as e:
+                # Handle format mismatch: "The detected file MIME type image/jpeg does not match the expected type image/webp"
+                error_msg = str(e)
+                if "detected file MIME type" in error_msg:
+                    import re
+                    match = re.search(r"detected file MIME type image/(\w+)", error_msg)
+                    if match:
+                        detected_ext = match.group(1)
+                        if detected_ext == 'jpg': detected_ext = 'jpeg'
+                        print(f"Format mismatch detected. Retrying with {detected_ext}...")
+                        response = bedrock.invoke_model(
+                            modelId=model_id,
+                            body=get_payload(detected_ext)
+                        )
+                    else:
+                        raise e
+                else:
+                    raise e
+
+            response_body = json.loads(response.get('body').read())
+            tags_text = response_body.get('output', {}).get('message', {}).get('content', [])[0].get('text', '').strip()
+            
+            # Clean up tags
+            tags = [t.strip() for t in tags_text.split(',') if t.strip()]
+
+            return Response({'tags': tags})
+
+        except Exception as e:
+            print(f"Tag Generation Error: {e}")
+            return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

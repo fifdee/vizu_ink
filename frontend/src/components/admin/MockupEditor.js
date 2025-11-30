@@ -169,10 +169,6 @@ function renderEditor(card, mockup) {
           <label class="block text-sm font-medium text-gray-700 mb-2">Tags (comma separated)</label>
           <div class="flex gap-2">
             <input type="text" id="tags" class="input-field flex-1" value="${tagsString}" placeholder="e.g. t-shirt, summer, cotton" ${isLocked ? 'disabled' : ''} />
-            <button type="button" id="magic-tags-btn" class="px-3 py-2 bg-purple-100 text-purple-700 rounded-lg hover:bg-purple-200 transition-colors flex items-center gap-2 ${isLocked ? 'hidden' : ''}" title="Auto-generate tags with AI">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>
-              <span class="text-sm font-medium">Magic</span>
-            </button>
           </div>
         </div>
       </div>
@@ -318,7 +314,6 @@ function renderEditor(card, mockup) {
   const uploadStatus = form.querySelector('#upload-status')
   const maskWarning = form.querySelector('#mask-warning')
   const modalEditorContainer = modal.querySelector('#modal-editor-container')
-  const magicTagsBtn = form.querySelector('#magic-tags-btn')
   const tagsInput = form.querySelector('#tags')
   const aiStatusText = aiOverlay.querySelector('#ai-status-text')
   const aiProgressBar = aiOverlay.querySelector('#ai-progress-bar')
@@ -519,8 +514,11 @@ function renderEditor(card, mockup) {
 
       // Fetch the image to get a blob
       const res = await fetch(imgUrl)
-      const blob = await res.blob()
-      const file = new File([blob], "generated_mockup.webp", { type: "image/webp" })
+      const rawBlob = await res.blob()
+
+      // Convert to WebP (ensure it matches the extension we give it)
+      const webpBlob = await resizeImage(rawBlob, 2048, 2048, 0.9)
+      const file = new File([webpBlob], "generated_mockup.webp", { type: "image/webp" })
 
       // Reuse existing upload logic
       // We can manually trigger the upload flow or call saveChanges directly
@@ -552,54 +550,7 @@ function renderEditor(card, mockup) {
     }
   }
 
-  magicTagsBtn.onclick = async () => {
-    if (!currentImageUrl) {
-      showMessage('Please upload a base image first', 'error')
-      return
-    }
 
-    aiOverlay.classList.remove('hidden')
-    aiStatusText.textContent = 'Initializing AI model...'
-    aiProgressBar.style.width = '0%'
-    aiProgressText.textContent = '0%'
-
-    try {
-      const tags = await aiService.generateTags(currentImageUrl, (progress) => {
-        if (progress.status === 'progress') {
-          const percent = Math.round(progress.progress) || 0
-          aiStatusText.textContent = `Downloading AI model...`
-          aiProgressBar.style.width = `${percent}% `
-          aiProgressText.textContent = `${percent}% `
-        } else if (progress.status === 'initiate') {
-          aiStatusText.textContent = 'Preparing download...'
-        } else if (progress.status === 'done') {
-          aiStatusText.textContent = 'Model loaded. Analyzing...'
-          aiProgressBar.style.width = '100%'
-          aiProgressText.textContent = '100%'
-        }
-      })
-
-      // Add new tags to existing ones
-      const currentTags = tagsInput.value.split(',').map(t => t.trim()).filter(t => t)
-      const newTags = tags.filter(t => !currentTags.includes(t))
-
-      if (newTags.length > 0) {
-        const updatedTags = [...currentTags, ...newTags]
-        tagsInput.value = updatedTags.join(', ')
-        // Trigger save
-        saveChanges().catch(console.error)
-        showMessage(`Added ${newTags.length} tags`, 'success')
-      } else {
-        showMessage('No new relevant tags found', 'success')
-      }
-
-    } catch (error) {
-      console.error('AI Tag Error:', error)
-      showMessage('Failed to generate tags', 'error')
-    } finally {
-      aiOverlay.classList.add('hidden')
-    }
-  }
 
   form.querySelector('#close-btn').onclick = () => {
     if (modal.parentNode) modal.parentNode.removeChild(modal)
@@ -657,6 +608,45 @@ function renderEditor(card, mockup) {
     })
     modalEditorContainer.appendChild(maskEditor)
     modal.classList.remove('hidden')
+
+    // Trigger background tag generation
+    generateTagsBackground()
+  }
+
+  async function generateTagsBackground() {
+    const currentTags = tagsInput.value.trim()
+    if (currentTags) return
+
+    // Determine format from URL
+    let format = 'jpeg' // default
+    if (currentImageUrl) {
+      const ext = currentImageUrl.split('.').pop().toLowerCase()
+      if (ext === 'png') format = 'png'
+      else if (ext === 'webp') format = 'webp'
+      else if (ext === 'gif') format = 'gif'
+    }
+
+    try {
+      const res = await fetch('/api/generate-tags/', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('access_token')}`
+        },
+        body: JSON.stringify({ mockup_id: mockup.id, image_format: format })
+      })
+
+      if (!res.ok) throw new Error('Failed to generate tags')
+
+      const data = await res.json()
+      if (data.tags && data.tags.length > 0) {
+        tagsInput.value = data.tags.join(', ')
+        await saveChanges()
+        showMessage(`Auto-generated ${data.tags.length} tags`, 'success')
+      }
+    } catch (e) {
+      console.error('Auto-tag generation failed', e)
+    }
   }
 
   async function saveChanges(extraData = {}) {
