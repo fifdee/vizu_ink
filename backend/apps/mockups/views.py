@@ -177,7 +177,7 @@ class GenerateImageAPIView(APIView):
         except Exception as e:
             return Response({'error': f'Turnstile error: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-        # 2. AWS Nova Lite - Prompt Verification & Refactoring
+        # 2. AWS Nova Micro - Prompt Verification & Refactoring
         try:
             bedrock = boto3.client(
                 service_name='bedrock-runtime',
@@ -191,7 +191,7 @@ class GenerateImageAPIView(APIView):
             Your goal is to ensure the image is suitable for a mockup template.
             
             Rules:
-            1. The image MUST contain a product (e.g., t-shirt, mug, bottle, box, sign) suitable for placing a design.
+            1. The image MUST contain a product (e.g., t-shirt, mug, bottle, box, sign, wall art, poster, frame) suitable for placing a design.
             2. People wearing the product ARE allowed.
             3. Custom backgrounds ARE allowed.
             4. If the user's prompt is completely unrelated to a product mockup (e.g., "a cat in space" with no product), REJECT it by returning exactly: "REJECT: <reason>".
@@ -211,11 +211,11 @@ class GenerateImageAPIView(APIView):
                 }
             ]
 
-            # Nova Lite model ID (check availability, fallback to Titan or similar if needed, but user asked for Nova Lite)
-            # amazon.nova-lite-v1:0 is the ID for Nova Lite
-            model_id = "amazon.nova-lite-v1:0" 
+            # Nova Micro model ID (check availability, fallback to Titan or similar if needed, but user asked for Nova Micro)
+            # amazon.nova-micro-v1:0 is the ID for Nova Micro
+            model_id = "amazon.nova-micro-v1:0" 
             
-            # Nova Lite uses "messages" API structure usually, or specific payload.
+            # Nova Micro uses "messages" API structure usually, or specific payload.
             # Let's assume standard Bedrock Converse API or invoke_model with specific body.
             # For Nova, it's often:
             body = json.dumps({

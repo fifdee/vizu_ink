@@ -261,7 +261,7 @@ function renderEditor(card, mockup) {
   aiGenModal.className = 'fixed inset-0 z-[70] hidden'
   aiGenModal.innerHTML = `
     <div class="absolute inset-0 bg-black bg-opacity-75 backdrop-blur-sm flex items-center justify-center p-4">
-        <div class="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden">
+        <div id="ai-modal-content" class="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden transition-all duration-300">
             <div class="p-6 border-b border-gray-100 flex justify-between items-center">
                 <h3 class="text-lg font-bold text-gray-900">Generate Base Image</h3>
                 <button id="close-ai-gen" class="text-gray-400 hover:text-gray-600">
@@ -404,6 +404,7 @@ function renderEditor(card, mockup) {
   const aiGeneratedImg = aiGenModal.querySelector('#ai-generated-img')
   const aiAcceptBtn = aiGenModal.querySelector('#ai-accept-btn')
   const aiRetryBtn = aiGenModal.querySelector('#ai-retry-btn')
+  const aiModalContent = aiGenModal.querySelector('#ai-modal-content')
 
   let turnstileWidgetId = null
   let turnstileToken = null
@@ -428,6 +429,10 @@ function renderEditor(card, mockup) {
     aiGenerateSubmit.classList.remove('hidden')
     aiPromptInput.value = ''
     aiGenError.classList.add('hidden')
+
+    // Reset size
+    aiModalContent.classList.remove('max-w-5xl')
+    aiModalContent.classList.add('max-w-lg')
   }
 
   aiGenerateSubmit.onclick = async () => {
@@ -465,6 +470,10 @@ function renderEditor(card, mockup) {
       aiGenPreview.classList.remove('hidden')
       aiGenerateSubmit.classList.add('hidden')
 
+      // Expand modal
+      aiModalContent.classList.remove('max-w-lg')
+      aiModalContent.classList.add('max-w-5xl')
+
     } catch (error) {
       console.error(error)
       aiGenError.textContent = error.message
@@ -481,6 +490,11 @@ function renderEditor(card, mockup) {
   aiRetryBtn.onclick = () => {
     aiGenPreview.classList.add('hidden')
     aiGenerateSubmit.classList.remove('hidden')
+
+    // Reset size
+    aiModalContent.classList.remove('max-w-5xl')
+    aiModalContent.classList.add('max-w-lg')
+
     turnstileToken = null
 
     // Re-render Turnstile to ensure it works
