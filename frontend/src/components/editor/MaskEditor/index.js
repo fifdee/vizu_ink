@@ -8,7 +8,7 @@ import { transformEngine } from '../../../services/transformEngine.js'
 import { segmentationService } from '../../../services/segmentationService.js'
 import { createEditorUI } from './UI.js'
 import { HistoryManager, captureState, restoreState } from './History.js'
-import { drawOnMask, handleMagicWand, drawPoly, drawShape } from './ClippingMask.js'
+import { drawOnMask, handleMagicWand, drawPoly, drawShape, handleFloodFill } from './ClippingMask.js'
 import { fitTransformToMask, generatePreview } from './Transformation.js'
 import { getPointAtUV, getShapeBoundingBox, checkMaskCoverage, drawSmoothPath, getUVAtPoint, calculateBoundaryPoints } from './Shared.js'
 
@@ -625,7 +625,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                 b.className = `flex flex-col items-center justify-center p-2 rounded-lg border transition-all ${active ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'}`
             })
             sidebar.querySelector('#brush-size-section').classList.toggle('hidden', state.drawingTool !== 'brush')
-            sidebar.querySelector('#threshold-section').classList.toggle('hidden', state.drawingTool !== 'magic')
+            sidebar.querySelector('#threshold-section').classList.toggle('hidden', state.drawingTool !== 'magic' && state.drawingTool !== 'fill')
         }
     })
 
@@ -837,12 +837,12 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             state.lastDrawPos = { x, y }
             if (state.drawingTool === 'rect' || state.drawingTool === 'circle') {
                 state.shapeStartPos = { x, y }
-            } else if (state.drawingTool === 'poly' || state.drawingTool === 'curve') {
+            } else if (state.drawingTool === 'poly') {
                 if (state.polyPoints.length > 2) {
                     const start = state.polyPoints[0]
                     const dist = Math.sqrt((x - start.x) ** 2 + (y - start.y) ** 2)
                     if (dist < 10 / state.scale) {
-                        drawPoly(state.polyPoints, state.drawingTool === 'curve', maskCtx, { drawMode: state.drawMode })
+                        drawPoly(state.polyPoints, false, maskCtx, { drawMode: state.drawMode })
                         state.polyPoints = []
                         saveEditorState()
                         needsPerspectiveUpdate = true
@@ -855,6 +855,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                 draw()
             } else if (state.drawingTool === 'magic') {
                 handleMagicWand(x, y, state.img, maskCtx, maskCanvas, { threshold: state.threshold, drawMode: state.drawMode }, { loadingOverlay, magicBtn: elements.magicBtn, canvas }, { saveState: saveEditorState, draw })
+            } else if (state.drawingTool === 'fill') {
+                handleFloodFill(x, y, state.img, maskCtx, maskCanvas, { threshold: state.threshold, drawMode: state.drawMode }, { saveState: saveEditorState, draw })
             } else {
                 drawOnMask(x, y, maskCtx, { drawMode: state.drawMode, brushSize: state.brushSize })
                 draw()
@@ -1178,9 +1180,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             e.preventDefault()
             callbacks.onRedo()
         }
-        if (e.code === 'Escape' && (state.drawingTool === 'poly' || state.drawingTool === 'curve')) {
+        if (e.code === 'Escape' && state.drawingTool === 'poly') {
             if (state.polyPoints.length > 2) {
-                drawPoly(state.polyPoints, state.drawingTool === 'curve', maskCtx, { drawMode: state.drawMode })
+                drawPoly(state.polyPoints, false, maskCtx, { drawMode: state.drawMode })
                 saveEditorState()
             }
             state.polyPoints = []
