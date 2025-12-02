@@ -268,7 +268,7 @@ function renderEditor(card, mockup) {
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Describe the product</label>
                     <textarea id="ai-prompt" rows="3" class="w-full rounded-lg border-gray-300 focus:ring-purple-500 focus:border-purple-500" placeholder="e.g. A plain white t-shirt on a wooden hanger, studio lighting"></textarea>
-                    <p class="text-xs text-gray-500 mt-1">The AI will automatically optimize your prompt for the best mockup results (white product, clean background).</p>
+                    <p class="text-xs text-gray-500 mt-1">The AI will automatically optimize your prompt for the best mockup results.</p>
                 </div>
                 
                 <div id="turnstile-container" class="flex justify-center"></div>
@@ -424,6 +424,8 @@ function renderEditor(card, mockup) {
     aiGenerateSubmit.classList.remove('hidden')
     aiPromptInput.value = ''
     aiGenError.classList.add('hidden')
+    const aiGenStatus = aiGenModal.querySelector('#ai-gen-status')
+    if (aiGenStatus) aiGenStatus.classList.add('hidden')
 
     // Reset size
     aiModalContent.classList.remove('max-w-5xl')
@@ -444,15 +446,26 @@ function renderEditor(card, mockup) {
     }
 
     aiGenerateSubmit.disabled = true
-    aiGenerateSubmit.innerHTML = `<div class="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div> Generating...`
+    aiGenerateSubmit.innerHTML = `<div class="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div> Starting...`
     aiGenError.classList.add('hidden')
+
+    // Status element
+    let aiGenStatus = aiGenModal.querySelector('#ai-gen-status')
+    if (!aiGenStatus) {
+      aiGenStatus = document.createElement('div')
+      aiGenStatus.id = 'ai-gen-status'
+      aiGenStatus.className = 'text-center text-gray-600 text-sm mt-2'
+      aiGenerateSubmit.parentNode.insertBefore(aiGenStatus, aiGenerateSubmit.nextSibling)
+    }
+    aiGenStatus.textContent = 'Initializing...'
+    aiGenStatus.classList.remove('hidden')
 
     try {
       const res = await fetch('/api/generate-image/', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('access_token')}` // Assuming JWT auth
+          'Authorization': `Bearer ${localStorage.getItem('access_token')}`
         },
         body: JSON.stringify({ prompt, turnstile_token: turnstileToken })
       })
@@ -461,13 +474,78 @@ function renderEditor(card, mockup) {
 
       if (!res.ok) throw new Error(data.error || 'Generation failed')
 
-      aiGeneratedImg.src = data.image_url
-      aiGenPreview.classList.remove('hidden')
-      aiGenerateSubmit.classList.add('hidden')
+      const taskId = data.task_id
 
-      // Expand modal
-      aiModalContent.classList.remove('max-w-lg')
-      aiModalContent.classList.add('max-w-5xl')
+      // Poll Status
+      let attempts = 0
+      const maxAttempts = 60 // 1 minute timeout
+
+      const pollInterval = setInterval(async () => {
+        attempts++
+        try {
+          const statusRes = await fetch(`/api/generate-image/status/${taskId}/`, {
+            headers: {
+              'Authorization': `Bearer ${localStorage.getItem('access_token')}`
+            }
+          })
+
+          if (!statusRes.ok) throw new Error('Failed to check status')
+
+          const statusData = await statusRes.json()
+
+          if (statusData.status === 'COMPLETED') {
+            clearInterval(pollInterval)
+            aiGenStatus.classList.add('hidden')
+
+            aiGeneratedImg.src = statusData.image_url
+            aiGenPreview.classList.remove('hidden')
+            aiGenerateSubmit.classList.add('hidden')
+
+            // Expand modal
+            aiModalContent.classList.remove('max-w-lg')
+            aiModalContent.classList.add('max-w-5xl')
+
+            // Update prompt if refactored
+            if (statusData.refactored_prompt) {
+              aiPromptInput.value = statusData.refactored_prompt
+            }
+
+            aiGenerateSubmit.disabled = false
+            aiGenerateSubmit.innerHTML = '<span>Generate Image</span>'
+
+          } else if (statusData.status === 'FAILED') {
+            clearInterval(pollInterval)
+            aiGenStatus.classList.add('hidden')
+            throw new Error(statusData.error || 'Generation failed')
+          } else {
+            // Update Status Text
+            aiGenerateSubmit.innerHTML = `<div class="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div> Generating...`
+            if (statusData.status === 'PROCESSING') {
+              aiGenStatus.textContent = 'AI is working magic... (This may take 10-20s)'
+            } else {
+              aiGenStatus.textContent = 'Queued...'
+            }
+          }
+
+          if (attempts >= maxAttempts) {
+            clearInterval(pollInterval)
+            aiGenStatus.classList.add('hidden')
+            throw new Error('Generation timed out')
+          }
+
+        } catch (pollError) {
+          clearInterval(pollInterval)
+          aiGenStatus.classList.add('hidden')
+          console.error(pollError)
+          aiGenError.textContent = pollError.message
+          aiGenError.classList.remove('hidden')
+          aiGenerateSubmit.disabled = false
+          aiGenerateSubmit.innerHTML = '<span>Generate Image</span>'
+
+          if (window.turnstile) window.turnstile.reset(turnstileWidgetId)
+          turnstileToken = null
+        }
+      }, 1000)
 
     } catch (error) {
       console.error(error)
@@ -476,15 +554,20 @@ function renderEditor(card, mockup) {
       // Reset Turnstile
       if (window.turnstile) window.turnstile.reset(turnstileWidgetId)
       turnstileToken = null
-    } finally {
+
       aiGenerateSubmit.disabled = false
       aiGenerateSubmit.innerHTML = '<span>Generate Image</span>'
+
+      const aiGenStatus = aiGenModal.querySelector('#ai-gen-status')
+      if (aiGenStatus) aiGenStatus.classList.add('hidden')
     }
   }
 
   aiRetryBtn.onclick = () => {
     aiGenPreview.classList.add('hidden')
     aiGenerateSubmit.classList.remove('hidden')
+    const aiGenStatus = aiGenModal.querySelector('#ai-gen-status')
+    if (aiGenStatus) aiGenStatus.classList.add('hidden')
 
     // Reset size
     aiModalContent.classList.remove('max-w-5xl')
@@ -530,7 +613,7 @@ function renderEditor(card, mockup) {
       await saveChanges({ base_image: file, thumbnail: thumbFile })
 
       // Update UI
-      const objectUrl = URL.createObjectURL(blob)
+      const objectUrl = URL.createObjectURL(webpBlob)
       currentImage.src = objectUrl
       currentImageUrl = objectUrl
       currentImage.classList.remove('hidden')

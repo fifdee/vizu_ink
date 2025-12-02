@@ -598,7 +598,13 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
     // Tabs
     elements.clippingTab.onclick = () => switchMode('clipping')
-    elements.transformTab.onclick = () => switchMode('transform')
+    elements.transformTab.onclick = () => {
+        if (isMaskEmpty()) {
+            alert('Please define a clipping mask first.')
+            return
+        }
+        switchMode('transform')
+    }
 
     // Clipping Tools
     sidebar.querySelectorAll('[data-op]').forEach(btn => {
@@ -780,6 +786,31 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             saveEditorState()
         }
     }
+
+    // Placement & Alignment Listeners
+    sidebar.querySelectorAll('input[name="image_placement_mode"]').forEach(radio => {
+        radio.onchange = () => {
+            needsPerspectiveUpdate = true
+            requestAnimationFrame(updateTransform)
+            saveEditorState()
+        }
+    })
+
+    sidebar.querySelectorAll('input[name="vertical_alignment"]').forEach(radio => {
+        radio.onchange = () => {
+            needsPerspectiveUpdate = true
+            requestAnimationFrame(updateTransform)
+            saveEditorState()
+        }
+    })
+
+    sidebar.querySelectorAll('input[name="horizontal_alignment"]').forEach(radio => {
+        radio.onchange = () => {
+            needsPerspectiveUpdate = true
+            requestAnimationFrame(updateTransform)
+            saveEditorState()
+        }
+    })
 
     // --- Canvas Interaction ---
 

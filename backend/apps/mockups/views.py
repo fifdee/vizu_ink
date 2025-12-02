@@ -8,7 +8,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
 from django.db import models
 
-from .models import Mockup
+from .models import Mockup, GenerationTask
 from .serializers import (
     MockupSerializer,
     MockupCreateSerializer,
@@ -150,32 +150,35 @@ import requests
 import boto3
 import json
 import uuid
+import threading
 from django.conf import settings
 from rest_framework.views import APIView
 
-class GenerateImageAPIView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
-
-    def post(self, request):
-        prompt = request.data.get('prompt')
-        turnstile_token = request.data.get('turnstile_token')
-
-        if not prompt or not turnstile_token:
-            return Response({'error': 'Prompt and Turnstile token are required.'}, status=status.HTTP_400_BAD_REQUEST)
+def process_generation_task(task_id, prompt, turnstile_token, remote_ip):
+    try:
+        task = GenerationTask.objects.get(id=task_id)
+        task.status = 'PROCESSING'
+        task.save()
 
         # 1. Verify Turnstile
         verify_url = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
         verify_data = {
             'secret': settings.TURNSTILE_SECRET_KEY,
             'response': turnstile_token,
-            'remoteip': request.META.get('REMOTE_ADDR')
+            'remoteip': remote_ip
         }
         try:
             verify_res = requests.post(verify_url, data=verify_data).json()
             if not verify_res.get('success'):
-                return Response({'error': 'Turnstile verification failed.'}, status=status.HTTP_400_BAD_REQUEST)
+                task.status = 'FAILED'
+                task.error_message = 'Turnstile verification failed.'
+                task.save()
+                return
         except Exception as e:
-            return Response({'error': f'Turnstile error: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            task.status = 'FAILED'
+            task.error_message = f'Turnstile error: {str(e)}'
+            task.save()
+            return
 
         # 2. AWS Nova Micro - Prompt Verification & Refactoring
         try:
@@ -187,37 +190,41 @@ class GenerateImageAPIView(APIView):
             )
 
             system_prompt = """
-            You are an AI assistant that refines prompts for generating product mockups.
-            Your goal is to ensure the image is suitable for a mockup template.
-            
-            Rules:
-            1. The image MUST contain a product (e.g., t-shirt, mug, bottle, box, sign, wall art, poster, frame) suitable for placing a design.
-            2. People wearing the product ARE allowed.
-            3. Custom backgrounds ARE allowed.
-            4. If the user's prompt is completely unrelated to a product mockup (e.g., "a cat in space" with no product), REJECT it by returning exactly: "REJECT: <reason>".
-            5. If the prompt is valid, REFACTOR it to ensure:
-               - The PRODUCT ITSELF is WHITE or very light neutral color (to allow color changing).
-               - The PRODUCT ITSELF is clean, without any existing text, logos, or graphics.
-               - Good lighting and shading (shadows/texture) for realism.
-               - High quality, photorealistic, 4k.
-            
-            Return ONLY the refactored prompt. Do not add any conversational text.
-            """
+You are an AI assistant that refines prompts for generating product mockups.
+Your goal is to REWRITE the user's prompt to ensure the generated image is suitable for a mockup template.
+
+Rules for REWRITING the prompt:
+1. The image MUST contain a product suitable for placing a design. Examples:
+   - Merchandise: t-shirt, mug, bottle, box, sign, wall art, poster, frame, tote bag.
+   - Electronics: laptop, smartphone, tablet, computer monitor, smartwatch.
+2. People wearing or holding the product ARE allowed.
+3. Custom backgrounds ARE allowed.
+4. If the user's prompt is completely unrelated to a product mockup (e.g., "a cat in space" with no product), REJECT it by returning exactly: "REJECT: <reason>".
+5. YOU MUST MODIFY the prompt to enforce these specific visual requirements:
+
+   A. IF ELECTRONICS (Screens):
+      - EXPLICITLY ADD: "The device screen is blank pure white (#FFFFFF) with no content."
+      - EXPLICITLY ADD: "The device body is realistic (silver, black, or grey)."
+      
+   B. IF MERCHANDISE (Apparel, Print, Packaging):
+      - EXPLICITLY ADD: "The product material is blank white or very light neutral color."
+   
+   C. GENERAL REQUIREMENTS (ADD THESE):
+      - "Clean printable area, no existing text, logos, or graphics."
+      - "Professional studio lighting, soft shadows, high quality, photorealistic, 4k."
+
+Return ONLY the final refactored prompt. Do not add any conversational text.
+"""
 
             messages = [
                 {
                     "role": "user", 
-                    "content": [{"text": f"Refine this prompt for a mockup: {prompt}"}]
+                    "content": [{"text": f"{prompt}"}]
                 }
             ]
 
-            # Nova Micro model ID (check availability, fallback to Titan or similar if needed, but user asked for Nova Micro)
-            # amazon.nova-micro-v1:0 is the ID for Nova Micro
             model_id = "amazon.nova-micro-v1:0" 
             
-            # Nova Micro uses "messages" API structure usually, or specific payload.
-            # Let's assume standard Bedrock Converse API or invoke_model with specific body.
-            # For Nova, it's often:
             body = json.dumps({
                 "inferenceConfig": {
                     "max_new_tokens": 300
@@ -232,49 +239,27 @@ class GenerateImageAPIView(APIView):
             )
             
             response_body = json.loads(response.get('body').read())
-            # Nova response structure: output -> message -> content -> text
             refactored_prompt = response_body.get('output', {}).get('message', {}).get('content', [])[0].get('text', '').strip()
 
             if refactored_prompt.startswith("REJECT:"):
-                return Response({'error': refactored_prompt}, status=status.HTTP_400_BAD_REQUEST)
+                task.status = 'FAILED'
+                task.error_message = refactored_prompt
+                task.save()
+                return
+            
+            task.refactored_prompt = refactored_prompt
+            task.save()
 
         except Exception as e:
             print(f"AWS Bedrock Error: {e}")
-            # Fallback or error? User requested verification, so we should probably fail if AWS fails.
-            # But for dev/testing without keys, maybe we skip?
-            # For now, let's error to be safe.
-            return Response({'error': f'AI Verification failed: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            task.status = 'FAILED'
+            task.error_message = f'AI Verification failed: {str(e)}'
+            task.save()
+            return
 
         # 3. Runware - Image Generation
         try:
-            # Runware API (Flux Schnell)
-            # Assuming standard Runware HTTP API structure
             runware_url = "https://api.runware.ai/v1"
-            
-            # Runware usually uses a task-based async flow or sync flow depending on endpoints.
-            # Flux Schnell is fast, so maybe sync?
-            # Let's use their standard "run" endpoint structure.
-            
-            payload = [
-                {
-                    "taskType": "imageInference",
-                    "taskUUID": "uuid-1", # Generate one
-                    "modelId": "runware:100@1", # Flux Schnell ID (example, need to verify exact ID)
-                    # Actually Runware usually takes "model": "cmnzl/flux-schnell" or similar
-                    # Let's use a generic payload structure for Flux
-                    "positivePrompt": refactored_prompt,
-                    "width": 1024,
-                    "height": 1024,
-                    "numberResults": 1
-                }
-            ]
-            
-            # Wait, Runware has a specific Python SDK, but we are using HTTP requests here.
-            # Let's try the standard POST /v1/request
-            
-            # Correct Runware Flux Schnell Model ID: "runware:100@1" is likely wrong.
-            # Flux Schnell is usually "cmnzl/flux-schnell" or similar in other APIs.
-            # Runware docs say: modelId: "runware:101@1" (Flux.1 Schnell)
             
             headers = {
                 "Content-Type": "application/json",
@@ -285,7 +270,7 @@ class GenerateImageAPIView(APIView):
                 {
                     "taskType": "imageInference",
                     "taskUUID": str(uuid.uuid4()),
-                    "modelId": "runware:100@1", # Flux.1 Schnell
+                    "modelId": "runware:400@1", 
                     "positivePrompt": refactored_prompt,
                     "width": 1024,
                     "height": 1024,
@@ -295,17 +280,71 @@ class GenerateImageAPIView(APIView):
 
             rw_res = requests.post(f"{runware_url}", json=rw_body, headers=headers).json()
             
-            # Runware returns a list of data objects
             if 'data' in rw_res and len(rw_res['data']) > 0:
                 image_url = rw_res['data'][0].get('imageURL')
-                return Response({'image_url': image_url, 'refactored_prompt': refactored_prompt})
+                task.image_url = image_url
+                task.status = 'COMPLETED'
+                task.save()
             elif 'errors' in rw_res:
-                 return Response({'error': f"Runware Error: {rw_res['errors'][0]['message']}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                 task.status = 'FAILED'
+                 task.error_message = f"Runware Error: {rw_res['errors'][0]['message']}"
+                 task.save()
             else:
-                 return Response({'error': 'Failed to generate image (No data returned)'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                 task.status = 'FAILED'
+                 task.error_message = 'Failed to generate image (No data returned)'
+                 task.save()
 
         except Exception as e:
-            return Response({'error': f'Image Generation failed: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            task.status = 'FAILED'
+            task.error_message = f'Image Generation failed: {str(e)}'
+            task.save()
+
+    except Exception as e:
+        # Catch-all for any other errors (e.g. DB connection)
+        try:
+            task = GenerationTask.objects.get(id=task_id)
+            task.status = 'FAILED'
+            task.error_message = f'Internal Error: {str(e)}'
+            task.save()
+        except:
+            pass # If we can't save to DB, just fail silently or log
+
+
+class GenerateImageAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        prompt = request.data.get('prompt')
+        turnstile_token = request.data.get('turnstile_token')
+
+        if not prompt or not turnstile_token:
+            return Response({'error': 'Prompt and Turnstile token are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Create Task
+        task = GenerationTask.objects.create(prompt=prompt)
+        
+        # Start Background Thread
+        remote_ip = request.META.get('REMOTE_ADDR')
+        thread = threading.Thread(target=process_generation_task, args=(task.id, prompt, turnstile_token, remote_ip))
+        thread.start()
+
+        return Response({'task_id': task.id}, status=status.HTTP_202_ACCEPTED)
+
+
+class GetGenerationStatusAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, task_id):
+        try:
+            task = GenerationTask.objects.get(id=task_id)
+            return Response({
+                'status': task.status,
+                'image_url': task.image_url,
+                'refactored_prompt': task.refactored_prompt,
+                'error': task.error_message
+            })
+        except GenerationTask.DoesNotExist:
+            return Response({'error': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
 
 
 class GenerateTagsAPIView(APIView):

@@ -5,6 +5,7 @@ from django.db import models
 from django.contrib.auth.models import User
 from PIL import Image
 import io
+import uuid
 from django.core.files.base import ContentFile
 
 
@@ -44,3 +45,21 @@ class Mockup(models.Model):
             models.Index(fields=['status']),
             models.Index(fields=['created_at']),
         ]
+
+
+class GenerationTask(models.Model):
+    STATUS_CHOICES = [
+        ('PENDING', 'Pending'),
+        ('PROCESSING', 'Processing'),
+        ('COMPLETED', 'Completed'),
+        ('FAILED', 'Failed'),
+    ]
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
+    prompt = models.TextField()
+    refactored_prompt = models.TextField(blank=True, null=True)
+    image_url = models.URLField(blank=True, null=True)
+    error_message = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+

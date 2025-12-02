@@ -11,6 +11,25 @@ const createHTMLCanvas = (width, height) => {
   return canvas
 }
 
+function calculatePerspectiveAspect(points) {
+  const p0 = points[0]
+  const p1 = points[1]
+  const p2 = points[2]
+  const p3 = points[3]
+
+  const dist = (a, b) => Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2))
+
+  const w1 = dist(p0, p1)
+  const w2 = dist(p3, p2)
+  const h1 = dist(p0, p3)
+  const h2 = dist(p1, p2)
+
+  const avgWidth = (w1 + w2) / 2
+  const avgHeight = (h1 + h2) / 2
+
+  return avgWidth / avgHeight
+}
+
 function prepareImageForFitMode(image, quadAspect, verticalAlign = 'center', horizontalAlign = 'center') {
   // Calculate dimensions to fit the image aspect ratio
   const imageAspect = image.width / image.height;
@@ -262,21 +281,9 @@ export const transformEngine = {
         for (let i = 0; i < targetPoints.length; i += 2) {
           points.push({ x: targetPoints[i], y: targetPoints[i + 1] });
         }
-        const minX = Math.min(...points.map(p => p.x));
-        const maxX = Math.max(...points.map(p => p.x));
-        const minY = Math.min(...points.map(p => p.y));
-        const maxY = Math.max(...points.map(p => p.y));
-        quadAspect = (maxX - minX) / (maxY - minY);
+        quadAspect = calculatePerspectiveAspect(points);
       } else if (type === 'bend' && bendConfig) {
-        const p0 = bendConfig.points[0];
-        const p1 = bendConfig.points[1];
-        const p2 = bendConfig.points[2];
-        const p3 = bendConfig.points[3];
-        const minX = Math.min(p0.x, p1.x, p2.x, p3.x);
-        const maxX = Math.max(p0.x, p1.x, p2.x, p3.x);
-        const minY = Math.min(p0.y, p1.y, p2.y, p3.y);
-        const maxY = Math.max(p0.y, p1.y, p2.y, p3.y);
-        quadAspect = (maxX - minX) / (maxY - minY);
+        quadAspect = calculatePerspectiveAspect(bendConfig.points);
       } else {
         quadAspect = canvasWidth / canvasHeight;
       }
@@ -428,7 +435,7 @@ export const transformEngine = {
     const maxX = Math.max(p0.x, p1.x, p2.x, p3.x);
     const minY = Math.min(p0.y, p1.y, p2.y, p3.y);
     const maxY = Math.max(p0.y, p1.y, p2.y, p3.y);
-    const quadAspect = (maxX - minX) / (maxY - minY);
+    const quadAspect = calculatePerspectiveAspect(maskQuadrilateral);
     const imageAspect = image.width / image.height;
 
     // Edge Buffer Scaling Factors
@@ -661,7 +668,7 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
   const quadHeight = maxTargetY - minTargetY
 
   const imageAspect = image.width / image.height;
-  const quadAspect = quadWidth / quadHeight;
+  const quadAspect = calculatePerspectiveAspect(targetPointsPixels);
 
   // Edge Buffer Scaling Factors
   const scaleX = (edgeBuffer > 0 && quadWidth > 0) ? (quadWidth + edgeBuffer * 2) / quadWidth : 1;
