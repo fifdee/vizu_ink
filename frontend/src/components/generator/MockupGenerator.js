@@ -74,29 +74,31 @@ export const MockupGenerator = () => {
 
       <!-- 3. Generation Options -->
       <div>
-        <button id="gen-options-toggle" class="w-full flex items-center justify-between text-sm font-medium text-gray-700 mb-2 focus:outline-none group">
-            <span>3. Generation Options</span>
+        <h3 class="text-sm font-medium text-gray-700 mb-3">3. Generation Options</h3>
+        
+        <!-- Product Color Override (Always Visible) -->
+        <div class="mb-4 bg-gray-50 p-3 rounded-md border border-gray-200">
+            <div class="flex items-center justify-between mb-1">
+                <label class="text-xs font-medium text-gray-600">Product Color</label>
+                <div class="flex items-center hidden">
+                    <input type="checkbox" id="override-color-check" checked class="h-3 w-3 text-primary-600 rounded border-gray-300 focus:ring-primary-500 accent-primary-600">
+                    <label for="override-color-check" class="ml-1 text-xs text-gray-500">Override</label>
+                </div>
+            </div>
+            <div class="flex items-center space-x-2" id="color-input-container" class="transition-opacity">
+                <input type="color" id="override-color-picker" value="#FACC15" class="h-8 w-8 p-0 border border-gray-300 rounded cursor-pointer">
+                <input type="text" id="override-color-text" value="#FACC15" class="flex-1 text-xs border border-gray-300 rounded px-2 py-1.5">
+            </div>
+        </div>
+
+        <button id="gen-options-toggle" class="w-full flex items-center justify-between text-xs text-gray-500 mb-2 focus:outline-none group hover:text-gray-700">
+            <span>More Options</span>
             <svg id="gen-options-icon" class="h-4 w-4 text-gray-400 transform transition-transform group-hover:text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
             </svg>
         </button>
-        <div id="gen-options-content" class="hidden space-y-4 bg-gray-50 p-3 rounded-md border border-gray-200">
-            
-            <!-- Product Color Override -->
-            <div>
-                <div class="flex items-center justify-between mb-1">
-                    <label class="text-xs font-medium text-gray-600">Product Color</label>
-                    <div class="flex items-center">
-                        <input type="checkbox" id="override-color-check" class="h-3 w-3 text-primary-600 rounded border-gray-300 focus:ring-primary-500 accent-primary-600">
-                        <label for="override-color-check" class="ml-1 text-xs text-gray-500">Override</label>
-                    </div>
-                </div>
-                <div class="flex items-center space-x-2" id="color-input-container" class="opacity-50 transition-opacity">
-                    <input type="color" id="override-color-picker" value="#ffffff" class="h-8 w-8 p-0 border border-gray-300 rounded cursor-pointer">
-                    <input type="text" id="override-color-text" value="#ffffff" class="flex-1 text-xs border border-gray-300 rounded px-2 py-1.5">
-                </div>
-            </div>
 
+        <div id="gen-options-content" class="hidden space-y-4 bg-gray-50 p-3 rounded-md border border-gray-200">
             <!-- Placement Override -->
             <div>
                 <label class="block text-xs font-medium text-gray-600 mb-1">Image Placement</label>
