@@ -90,28 +90,42 @@ function renderEditor(card, mockup) {
                 </div>
                 <canvas id="preview-mask-overlay" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
                 
-                <div class="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-40 transition-all duration-200 flex items-center justify-center space-x-4">
-                    <label for="base_image" class="cursor-pointer transform translate-y-4 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-200">
-                        <div class="bg-white text-gray-900 px-4 py-2 rounded-lg shadow-lg font-medium hover:bg-gray-50 flex items-center space-x-2">
-                            <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                            <span>Select local image</span>
-                        </div>
-                        <input id="base_image" name="base_image" type="file" class="sr-only" accept="image/*">
-                    </label>
+                <div class="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-40 transition-all duration-200 flex flex-col items-center justify-center" id="image-overlay">
                     
-                    <button type="button" id="generate-ai-btn" class="cursor-pointer transform translate-y-4 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-200 delay-75">
-                        <div class="bg-purple-600 text-white px-4 py-2 rounded-lg shadow-lg font-medium hover:bg-purple-700 flex items-center space-x-2">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                            <span>Generate with AI</span>
-                        </div>
-                    </button>
-
-                    <button type="button" id="configure-mask-btn" class="cursor-pointer transform translate-y-4 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-200 delay-100 ${!mockup.base_image_url ? 'hidden' : ''}">
-                        <div class="bg-primary-600 text-white px-4 py-2 rounded-lg shadow-lg font-medium hover:bg-primary-700 flex items-center space-x-2">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                    <!-- State 1: Image Selected (Default View) -->
+                    <div id="selected-actions" class="${!mockup.base_image_url ? 'hidden' : 'flex flex-col items-center space-y-4 opacity-0 group-hover:opacity-100 transition-opacity duration-200'}">
+                        <button type="button" id="configure-mask-btn" class="bg-primary-600 text-white px-6 py-3 rounded-xl shadow-lg font-bold text-lg hover:bg-primary-700 flex items-center space-x-2 transform transition-transform hover:scale-105">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                             <span>Configure Mask</span>
-                        </div>
-                    </button>
+                        </button>
+                        
+                        <button type="button" id="change-image-btn" class="bg-white/90 backdrop-blur-sm text-gray-700 px-4 py-2 rounded-lg shadow-md text-sm font-medium hover:bg-white flex items-center space-x-2 transition-colors">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                            <span>Change Image</span>
+                        </button>
+                    </div>
+
+                    <!-- State 2: Change Image / No Image -->
+                    <div id="change-options" class="flex flex-col items-center space-y-4 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${mockup.base_image_url ? 'hidden' : ''}">
+                        <label for="base_image" class="cursor-pointer transform transition-transform hover:scale-105 w-56 block">
+                            <div class="bg-white text-gray-900 px-4 py-2 rounded-lg shadow-lg font-medium hover:bg-gray-50 flex items-center justify-center space-x-2 w-full">
+                                <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                                <span>Select local image</span>
+                            </div>
+                            <input id="base_image" name="base_image" type="file" class="sr-only" accept="image/*">
+                        </label>
+                        
+                        <button type="button" id="generate-ai-btn" class="transform transition-transform hover:scale-105 w-56 block">
+                            <div class="bg-purple-600 text-white px-4 py-2 rounded-lg shadow-lg font-medium hover:bg-purple-700 flex items-center justify-center space-x-2 w-full">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                                <span>Generate with AI</span>
+                            </div>
+                        </button>
+                        
+                        <button type="button" id="cancel-change-btn" class="${!mockup.base_image_url ? 'hidden' : ''} mt-2 bg-gray-800/50 text-white p-2 rounded-full hover:bg-gray-800/70 transition-colors" title="Cancel">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                    </div>
                 </div>
             </div>
             <div id="upload-status" class="mt-2 text-sm text-center font-medium hidden"></div>
@@ -363,6 +377,9 @@ function renderEditor(card, mockup) {
 
       uploadStatus.textContent = 'Uploading...'
 
+      // Clear tags as we have a new image
+      tagsInput.value = ''
+
       await saveChanges({ base_image: resizedFile, thumbnail: thumbFile })
 
       // Update UI
@@ -380,6 +397,23 @@ function renderEditor(card, mockup) {
       uploadStatus.className = 'mt-2 text-sm text-center font-medium text-green-600'
       setTimeout(() => uploadStatus.classList.add('hidden'), 2000)
 
+      // Reset Change Image UI
+      const selectedActions = form.querySelector('#selected-actions')
+      const changeOptions = form.querySelector('#change-options')
+      const cancelChangeBtn = form.querySelector('#cancel-change-btn')
+
+      if (selectedActions && changeOptions) {
+        selectedActions.classList.remove('hidden')
+        // Restore flex classes
+        selectedActions.classList.add('flex', 'flex-col', 'items-center', 'space-y-4', 'opacity-0', 'group-hover:opacity-100', 'transition-opacity', 'duration-200')
+
+        changeOptions.classList.add('hidden')
+      }
+
+      if (cancelChangeBtn) {
+        cancelChangeBtn.classList.remove('hidden')
+      }
+
     } catch (error) {
       console.error(error)
       uploadStatus.textContent = 'Error processing image'
@@ -388,6 +422,27 @@ function renderEditor(card, mockup) {
   })
 
   configureMaskBtn.onclick = () => openMaskEditor()
+
+  // Change Image Toggle Logic
+  const changeImageBtn = form.querySelector('#change-image-btn')
+  const cancelChangeBtn = form.querySelector('#cancel-change-btn')
+  const selectedActions = form.querySelector('#selected-actions')
+  const changeOptions = form.querySelector('#change-options')
+
+  if (changeImageBtn) {
+    changeImageBtn.onclick = () => {
+      selectedActions.classList.add('hidden')
+      changeOptions.classList.remove('hidden')
+    }
+  }
+
+  if (cancelChangeBtn) {
+    cancelChangeBtn.onclick = (e) => {
+      e.stopPropagation() // Prevent triggering other clicks if any
+      changeOptions.classList.add('hidden')
+      selectedActions.classList.remove('hidden')
+    }
+  }
 
   // AI Generation Logic
   const generateAiBtn = form.querySelector('#generate-ai-btn')
@@ -610,6 +665,11 @@ function renderEditor(card, mockup) {
       const thumbBlob = await resizeImage(file, 512, 512, 0.7)
       const thumbFile = new File([thumbBlob], "thumbnail.webp", { type: 'image/webp' })
 
+
+
+      // Clear tags as we have a new image
+      tagsInput.value = ''
+
       await saveChanges({ base_image: file, thumbnail: thumbFile })
 
       // Update UI
@@ -621,12 +681,31 @@ function renderEditor(card, mockup) {
       configureMaskBtn.classList.remove('hidden')
       maskWarning.classList.remove('hidden')
 
+      // Reset Change Image UI
+      const selectedActions = form.querySelector('#selected-actions')
+      const changeOptions = form.querySelector('#change-options')
+      const cancelChangeBtn = form.querySelector('#cancel-change-btn')
+
+      if (selectedActions && changeOptions) {
+        selectedActions.classList.remove('hidden')
+        // Restore flex classes
+        selectedActions.classList.add('flex', 'flex-col', 'items-center', 'space-y-4', 'opacity-0', 'group-hover:opacity-100', 'transition-opacity', 'duration-200')
+
+        changeOptions.classList.add('hidden')
+      }
+
+      if (cancelChangeBtn) {
+        cancelChangeBtn.classList.remove('hidden')
+      }
+
       showMessage('Image saved successfully', 'success')
       aiGenModal.classList.add('hidden')
 
     } catch (error) {
-      console.error(error)
-      showMessage('Failed to save image', 'error')
+      console.error('Error saving AI image:', error)
+      // Ensure message is visible above modal
+      messageDiv.style.zIndex = '100'
+      showMessage('Failed to save image: ' + error.message, 'error')
     } finally {
       aiAcceptBtn.disabled = false
       aiAcceptBtn.textContent = 'Use this Image'

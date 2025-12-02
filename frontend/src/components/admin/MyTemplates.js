@@ -170,6 +170,26 @@ function createMockupCard(mockup) {
   const img = document.createElement('img')
   const imgSrc = mockup.thumbnail || mockup.base_image_url
 
+  // Check if Draft (no image or no mask)
+  let isDraft = false
+  if (!mockup.base_image_url) {
+    isDraft = true
+  } else {
+    try {
+      let config = mockup.config_json || {}
+      if (typeof config === 'string') {
+        config = JSON.parse(config)
+      }
+
+      if (!config.mask || !config.mask.points || config.mask.points.length === 0) {
+        isDraft = true
+      }
+    } catch (e) {
+      console.warn('Error parsing config for draft check:', e)
+      isDraft = true
+    }
+  }
+
   if (imgSrc) {
     // Spinner
     const spinner = document.createElement('div')
@@ -198,9 +218,23 @@ function createMockupCard(mockup) {
     }
   } else {
     const placeholder = document.createElement('div')
-    placeholder.className = 'absolute inset-0 flex items-center justify-center bg-gray-50 text-gray-300'
-    placeholder.innerHTML = `<svg class="w-20 h-20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>`
+    placeholder.className = 'absolute inset-0 flex flex-col items-center justify-center bg-gray-50 text-gray-300'
+    placeholder.innerHTML = `
+        <svg class="w-16 h-16 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+        <span class="text-sm font-medium text-gray-400">No Image</span>
+    `
     imgContainer.appendChild(placeholder)
+  }
+
+  if (isDraft) {
+    const draftOverlay = document.createElement('div')
+    draftOverlay.className = 'absolute inset-0 flex items-center justify-center bg-gray-900/10 z-20 pointer-events-none'
+    draftOverlay.innerHTML = `
+        <div class="bg-yellow-100 text-yellow-800 text-xs font-bold px-3 py-1 rounded-full shadow-sm border border-yellow-200 uppercase tracking-wide">
+            Draft
+        </div>
+    `
+    imgContainer.appendChild(draftOverlay)
   }
 
   const badge = document.createElement('span')
@@ -214,13 +248,22 @@ function createMockupCard(mockup) {
 
   if (mockup.status === 'approved') statusColor = 'bg-green-100 text-green-800'
   if (mockup.status === 'rejected') statusColor = 'bg-red-100 text-red-800'
-  if (mockup.status === 'pending') statusColor = 'bg-yellow-100 text-yellow-800'
+  if (mockup.status === 'pending') {
+    statusColor = 'bg-yellow-100 text-yellow-800'
+    statusText = 'Pending approval'
+  }
 
   statusBadge.className = `absolute top-2 left-2 px-2 py-1 text-xs font-medium rounded-full shadow-sm z-20 ${statusColor}`
-  statusBadge.textContent = statusText.charAt(0).toUpperCase() + statusText.slice(1)
+  // Capitalize first letter if it's not our custom string (which is already capitalized)
+  if (mockup.status !== 'pending') {
+    statusText = statusText.charAt(0).toUpperCase() + statusText.slice(1)
+  }
+  statusBadge.textContent = statusText
 
   imgContainer.appendChild(badge)
-  imgContainer.appendChild(statusBadge)
+  if (mockup.is_public) {
+    imgContainer.appendChild(statusBadge)
+  }
 
   const content = document.createElement('div')
   content.className = 'p-4'
