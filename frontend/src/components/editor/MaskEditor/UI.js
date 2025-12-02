@@ -79,7 +79,7 @@ export function createEditorUI(callbacks) {
       <label class="text-sm font-medium text-gray-700">Size</label>
       <span class="text-sm text-gray-500" id="brush-size-val">20px</span>
     </div>
-    <input type="range" id="brush-size" min="1" max="100" value="20" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+    <input type="range" id="brush-size" min="1" max="100" value="20" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-primary-600">
   `
   clippingControls.appendChild(sizeSection)
 
@@ -91,7 +91,7 @@ export function createEditorUI(callbacks) {
       <label class="text-sm font-medium text-gray-700">Threshold</label>
       <span class="text-sm text-gray-500" id="threshold-val">50</span>
     </div>
-    <input type="range" id="threshold" min="0" max="100" value="50" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+    <input type="range" id="threshold" min="0" max="100" value="50" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-primary-600">
   `
   clippingControls.appendChild(thresholdSection)
 
@@ -104,7 +104,7 @@ export function createEditorUI(callbacks) {
       <label class="text-sm font-medium text-gray-700">Edge Softness</label>
       <span class="text-sm text-gray-500" id="softness-val">2px</span>
     </div>
-    <input type="range" id="edge-softness" min="0" max="10" value="2" step="0.5" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+    <input type="range" id="edge-softness" min="0" max="10" value="2" step="0.5" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-primary-600">
   `
   clippingControls.appendChild(softnessSection)
 
@@ -183,7 +183,7 @@ export function createEditorUI(callbacks) {
       <label class="text-xs font-medium text-gray-700">Folding Eraser Size</label>
       <span class="text-xs text-gray-500" id="fold-eraser-size-val">20px</span>
     </div>
-    <input type="range" id="fold-eraser-size" min="1" max="100" value="20" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+    <input type="range" id="fold-eraser-size" min="1" max="100" value="20" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-primary-600">
   `
   warpingTools.appendChild(eraserSizeSection)
 
@@ -194,7 +194,7 @@ export function createEditorUI(callbacks) {
       <label class="text-xs font-medium text-gray-700">Fold Strength</label>
       <span class="text-xs text-gray-500" id="displacement-val">0</span>
     </div>
-    <input type="range" id="displacement-strength" min="0" max="100" value="0" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+    <input type="range" id="displacement-strength" min="0" max="100" value="0" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-primary-600">
   `
   warpingTools.appendChild(displacementSection)
 
@@ -219,7 +219,7 @@ export function createEditorUI(callbacks) {
   colorInput.type = 'color'
   colorInput.id = 'product-color'
   colorInput.className = 'h-8 w-14 p-0 border-0 rounded cursor-pointer'
-  colorInput.value = '#ffffff' // Default, though we'll handle null logic in index.js
+  colorInput.value = '#FACC15' // Default, though we'll handle null logic in index.js
 
   const resetColorBtn = document.createElement('button')
   resetColorBtn.id = 'reset-color'
@@ -311,7 +311,7 @@ export function createEditorUI(callbacks) {
   const sampleToggleLabel = document.createElement('label')
   sampleToggleLabel.className = 'flex items-center cursor-pointer mb-3'
   sampleToggleLabel.innerHTML = `
-    <input type="checkbox" id="enable_sample_image" class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded" />
+    <input type="checkbox" id="enable_sample_image" class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded accent-primary-600" />
     <span class="ml-2 text-sm text-gray-700">Preview with sample image</span>
   `
   sampleSection.appendChild(sampleToggleLabel)

@@ -155,7 +155,7 @@ export const RecentGenerations = () => {
         <div class="p-3">
             <p class="text-xs text-gray-500 mb-1">${new Date(item.timestamp).toLocaleString()}</p>
             <div class="flex flex-wrap gap-1">
-                ${(item.tags || []).slice(0, 2).map(t => `<span class="px-1.5 py-0.5 bg-gray-100 text-gray-600 text-[10px] rounded">${t}</span>`).join('')}
+                ${(item.tags || []).slice(0, 5).map(t => `<span class="px-1.5 py-0.5 bg-gray-100 text-gray-600 text-[10px] rounded">${t}</span>`).join('')}
             </div>
         </div>
     `

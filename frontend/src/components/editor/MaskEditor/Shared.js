@@ -215,7 +215,7 @@ export function createPlacementRadio(value, label, checked = false) {
     const wrapper = document.createElement('label')
     wrapper.className = 'flex items-center cursor-pointer'
     wrapper.innerHTML = `
-    <input type="radio" name="image_placement_mode" value="${value}" ${checked ? 'checked' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300">
+    <input type="radio" name="image_placement_mode" value="${value}" ${checked ? 'checked' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 accent-primary-600">
     <span class="ml-2 text-sm text-gray-700">${label}</span>
   `
     return wrapper
@@ -225,7 +225,7 @@ export function createVAlignRadio(value, label, checked = false) {
     const wrapper = document.createElement('label')
     wrapper.className = 'flex items-center cursor-pointer'
     wrapper.innerHTML = `
-    <input type="radio" name="vertical_alignment" value="${value}" ${checked ? 'checked' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300">
+    <input type="radio" name="vertical_alignment" value="${value}" ${checked ? 'checked' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 accent-primary-600">
     <span class="ml-1.5 text-xs text-gray-700 capitalize">${label}</span>
   `
     return wrapper
@@ -235,7 +235,7 @@ export function createHAlignRadio(value, label, checked = false) {
     const wrapper = document.createElement('label')
     wrapper.className = 'flex items-center cursor-pointer'
     wrapper.innerHTML = `
-    <input type="radio" name="horizontal_alignment" value="${value}" ${checked ? 'checked' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300">
+    <input type="radio" name="horizontal_alignment" value="${value}" ${checked ? 'checked' : ''} class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 accent-primary-600">
     <span class="ml-1.5 text-xs text-gray-700 capitalize">${label}</span>
   `
     return wrapper

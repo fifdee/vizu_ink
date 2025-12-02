@@ -87,7 +87,7 @@ export const MockupGenerator = () => {
                 <div class="flex items-center justify-between mb-1">
                     <label class="text-xs font-medium text-gray-600">Product Color</label>
                     <div class="flex items-center">
-                        <input type="checkbox" id="override-color-check" class="h-3 w-3 text-primary-600 rounded border-gray-300 focus:ring-primary-500">
+                        <input type="checkbox" id="override-color-check" class="h-3 w-3 text-primary-600 rounded border-gray-300 focus:ring-primary-500 accent-primary-600">
                         <label for="override-color-check" class="ml-1 text-xs text-gray-500">Override</label>
                     </div>
                 </div>
@@ -136,7 +136,7 @@ export const MockupGenerator = () => {
       <div class="pt-4 border-t border-gray-100">
         <div class="flex space-x-2">
             <button id="generate-all-btn" disabled
-                class="flex-1 btn-primary flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed bg-blue-600 text-white py-2 px-4 rounded hover:bg-blue-700 transition-colors">
+                class="flex-1 btn-primary flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed bg-primary-600 text-white py-2 px-4 rounded hover:bg-primary-700 transition-colors">
                 <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
                 </svg>
@@ -160,7 +160,7 @@ export const MockupGenerator = () => {
                 <span id="progress-percent">0%</span>
             </div>
             <div class="w-full bg-gray-200 rounded-full h-2">
-                <div id="progress-bar" class="bg-blue-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+                <div id="progress-bar" class="bg-primary-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
             </div>
         </div>
       </div>
@@ -255,7 +255,7 @@ export const MockupGenerator = () => {
             <p class="text-xs text-gray-500">Graphics Selected</p>
         `
     }
-    dropZone.classList.add('border-blue-500', 'bg-blue-50')
+    dropZone.classList.add('border-primary-500', 'bg-primary-50')
 
     // Re-render grid to show new cards
     renderMockups(state.mockups)
@@ -500,7 +500,7 @@ export const MockupGenerator = () => {
                 </div>
                 <div class="p-4 border-t border-gray-100 relative z-30 bg-white">
                     <div class="flex flex-wrap gap-1 mt-2">
-                        ${(mockup.tags || []).map(tag => `<span class="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs rounded">${tag}</span>`).join('')}
+                        ${(mockup.tags || []).slice(0, 5).map(tag => `<span class="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs rounded">${tag}</span>`).join('')}
                     </div>
                 </div>
             `
@@ -516,7 +516,7 @@ export const MockupGenerator = () => {
 
           const badge = card.querySelector('.status-badge')
           badge.classList.remove('hidden')
-          badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-blue-100 text-blue-800">Processing</span>`
+          badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-primary-100 text-primary-800">Processing</span>`
 
           try {
             const overrides = getOverrides()
@@ -734,7 +734,7 @@ export const MockupGenerator = () => {
       if (card) {
         const badge = card.querySelector('.status-badge')
         badge.classList.remove('hidden')
-        badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-blue-100 text-blue-800">Processing</span>`
+        badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-primary-100 text-primary-800">Processing</span>`
       }
       return await generateMockup(item.mockup, item.file, getOverrides())
     })

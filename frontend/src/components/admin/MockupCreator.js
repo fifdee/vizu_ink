@@ -43,7 +43,7 @@ export const MockupCreator = () => {
         <div>
             <label class="block text-sm font-medium text-gray-700 mb-2">Visibility</label>
             <div class="flex items-center h-10">
-                <input type="checkbox" id="is_public" checked class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded" />
+                <input type="checkbox" id="is_public" checked class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded accent-primary-600" />
                 <label for="is_public" class="ml-2 block text-sm text-gray-900">Public (visible to everyone)</label>
             </div>
         </div>
@@ -302,8 +302,8 @@ export const MockupCreator = () => {
       const points = currentConfig.mask.points
       const controlPoints = currentConfig.mask.controlPoints || [null, null, null, null]
 
-      ctx.fillStyle = 'rgba(99, 102, 241, 0.3)'
-      ctx.strokeStyle = '#6366F1'
+      ctx.fillStyle = 'rgba(139, 92, 246, 0.3)'
+      ctx.strokeStyle = '#8B5CF6'
       ctx.lineWidth = 2
 
       ctx.beginPath()

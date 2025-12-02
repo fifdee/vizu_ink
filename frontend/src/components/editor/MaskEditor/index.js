@@ -67,7 +67,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         foldEraserSize: 20,
 
         // Product Color
-        productColor: null // null means original
+        productColor: '#FACC15' // Default to yellow
     }
 
     state.img.crossOrigin = 'anonymous'
@@ -179,6 +179,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                 state.maskQuadrilateral = res.quad
                 state.maskControlPoints = res.cps
             }
+            needsPerspectiveUpdate = true
+            requestAnimationFrame(updateTransform)
         } else if (state.mode === 'clipping') {
             setActiveTransformMode('none')
         }
@@ -273,7 +275,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
         tempCtx.drawImage(maskCanvas, 0, 0)
         tempCtx.globalCompositeOperation = 'source-in'
-        tempCtx.fillStyle = '#3B82F6'
+        tempCtx.fillStyle = '#8B5CF6'
         tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height)
 
         ctx.save()
@@ -284,7 +286,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         // Draw Cursor/Preview
         if (state.lastDrawPos) {
             ctx.save()
-            ctx.strokeStyle = state.drawMode === 'erase' ? '#EF4444' : 'white'
+            ctx.strokeStyle = state.drawMode === 'erase' ? '#EF4444' : '#8B5CF6'
+            ctx.fillStyle = state.drawMode === 'erase' ? 'rgba(239, 68, 68, 0.5)' : 'rgba(139, 92, 246, 0.5)'
             ctx.lineWidth = 1 / state.scale
             ctx.shadowColor = 'black'
             ctx.shadowBlur = 2
@@ -298,10 +301,12 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                     const r = Math.sqrt(w * w + h * h)
                     ctx.arc(state.shapeStartPos.x, state.shapeStartPos.y, r, 0, Math.PI * 2)
                 }
+                ctx.fill()
                 ctx.stroke()
             } else if (state.drawingTool === 'brush') {
                 ctx.beginPath()
                 ctx.arc(state.lastDrawPos.x, state.lastDrawPos.y, state.brushSize / 2, 0, Math.PI * 2)
+                ctx.fill()
                 ctx.stroke()
             }
             ctx.restore()
@@ -309,9 +314,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
 
         if ((state.drawingTool === 'poly' || state.drawingTool === 'curve') && state.polyPoints.length > 0) {
             ctx.save()
-            ctx.strokeStyle = state.drawMode === 'erase' ? '#EF4444' : '#3B82F6'
+            ctx.strokeStyle = state.drawMode === 'erase' ? '#EF4444' : '#8B5CF6'
             ctx.lineWidth = 2 / state.scale
-            ctx.fillStyle = state.drawMode === 'erase' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(59, 130, 246, 0.2)'
+            ctx.fillStyle = state.drawMode === 'erase' ? 'rgba(239, 68, 68, 0.5)' : 'rgba(139, 92, 246, 0.5)'
 
             ctx.beginPath()
             const pts = [...state.polyPoints]
@@ -345,7 +350,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
         // Perspective
         if (state.activeTransformMode === 'perspective' && state.maskQuadrilateral.length > 0) {
             ctx.lineWidth = 2 / state.scale
-            ctx.strokeStyle = '#6366F1'
+            ctx.strokeStyle = '#8B5CF6'
             ctx.beginPath()
             ctx.moveTo(state.maskQuadrilateral[0].x, state.maskQuadrilateral[0].y)
             state.maskQuadrilateral.forEach((p, i) => {
@@ -356,7 +361,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             ctx.stroke()
 
             state.maskQuadrilateral.forEach((p, i) => {
-                ctx.fillStyle = state.selectedPoint === i ? '#F59E0B' : '#6366F1'
+                ctx.fillStyle = state.selectedPoint === i ? '#F59E0B' : '#8B5CF6'
                 ctx.beginPath()
                 ctx.arc(p.x, p.y, 8 / state.scale, 0, Math.PI * 2)
                 ctx.fill()
@@ -523,7 +528,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                     enableSampleImage: sidebar.querySelector('#enable_sample_image')?.checked,
                     displacementScale: parseInt(sidebar.querySelector('#displacement-strength')?.value || 0, 10),
                     enableSampleImage: sidebar.querySelector('#enable_sample_image')?.checked,
-                    productColor: state.productColor,
+                    productColor: state.mode === 'clipping' ? null : state.productColor,
                     edgeSoftness: state.edgeSoftness
                 }
             })
@@ -779,8 +784,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
             saveEditorState()
         }
         elements.resetColorBtn.onclick = () => {
-            state.productColor = null
-            elements.productColorInput.value = '#ffffff' // Visual reset
+            state.productColor = '#FACC15'
+            elements.productColorInput.value = '#FACC15'
             needsPerspectiveUpdate = true
             requestAnimationFrame(updateTransform)
             saveEditorState()
@@ -1272,10 +1277,10 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                             }
                             img.src = config.transform.foldExclusionMask
                         }
-                        if (config.transform.productColor) {
+                        if (config.transform.productColor !== undefined) {
                             state.productColor = config.transform.productColor
                             if (elements.productColorInput) {
-                                elements.productColorInput.value = state.productColor
+                                elements.productColorInput.value = state.productColor || '#ffffff'
                             }
                         }
                     }

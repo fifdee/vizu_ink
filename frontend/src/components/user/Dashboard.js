@@ -119,7 +119,7 @@ function createMockupCard(mockup) {
     </div>
     <div class="p-4 flex-1 flex flex-col">
         <div class="flex flex-wrap gap-1 mb-3">
-            ${(mockup.tags || []).slice(0, 3).map(tag => `
+            ${(mockup.tags || []).slice(0, 5).map(tag => `
                 <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-800">
                     ${tag}
                 </span>
