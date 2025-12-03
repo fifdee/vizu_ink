@@ -421,7 +421,13 @@ function renderEditor(card, mockup) {
     }
   })
 
-  configureMaskBtn.onclick = () => openMaskEditor()
+  configureMaskBtn.onclick = () => {
+    if (window.innerWidth < 768) {
+      alert('Please use a tablet (with pencil) or computer to configure the mask. This feature is optimized for larger screens.')
+      return
+    }
+    openMaskEditor()
+  }
 
   // Change Image Toggle Logic
   const changeImageBtn = form.querySelector('#change-image-btn')

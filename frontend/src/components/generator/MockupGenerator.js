@@ -16,7 +16,7 @@ import JSZip from 'jszip'
 export const MockupGenerator = () => {
   // Main Container
   const container = document.createElement('div')
-  container.className = 'flex h-full w-full overflow-hidden bg-gray-50'
+  container.className = 'flex flex-col lg:flex-row h-full w-full bg-gray-50 overflow-y-auto lg:overflow-hidden'
 
   // State
   let state = {
@@ -34,14 +34,14 @@ export const MockupGenerator = () => {
 
   // --- SIDEBAR (Controls) ---
   const sidebar = document.createElement('div')
-  sidebar.className = 'w-80 bg-white border-r border-gray-200 flex flex-col h-full z-10 shadow-sm flex-shrink-0'
+  sidebar.className = 'w-full lg:w-80 bg-white border-b lg:border-b-0 lg:border-r border-gray-200 flex flex-col h-auto lg:h-full z-10 shadow-sm flex-shrink-0 overflow-visible lg:overflow-hidden'
   sidebar.innerHTML = `
     <div class="p-6 border-b border-gray-100">
       <h2 class="text-lg font-bold text-gray-900 mb-1">Generator</h2>
       <p class="text-xs text-gray-500">Bulk create mockups</p>
     </div>
 
-    <div class="flex-1 overflow-y-auto p-6 space-y-6">
+    <div class="flex-1 lg:overflow-y-auto p-6 space-y-6">
       <!-- 1. Upload Product -->
       <div>
         <label class="block text-sm font-medium text-gray-700 mb-2">1. Upload Graphic</label>
@@ -171,7 +171,7 @@ export const MockupGenerator = () => {
 
   // --- MAIN CONTENT (Grid) ---
   const main = document.createElement('div')
-  main.className = 'flex-1 flex flex-col h-full overflow-hidden'
+  main.className = 'flex-1 flex flex-col h-auto lg:h-full overflow-visible lg:overflow-hidden'
 
   const header = document.createElement('div')
   header.className = 'bg-white border-b border-gray-200 px-8 py-4 flex justify-between items-center flex-shrink-0'
@@ -181,7 +181,7 @@ export const MockupGenerator = () => {
   `
 
   const gridContainer = document.createElement('div')
-  gridContainer.className = 'flex-1 overflow-y-auto p-8'
+  gridContainer.className = 'flex-1 p-8 overflow-visible lg:overflow-y-auto'
   gridContainer.id = 'mockup-grid'
 
   const grid = document.createElement('div')
@@ -192,6 +192,20 @@ export const MockupGenerator = () => {
   loadMoreBtn.className = 'text-center py-8 hidden'
   loadMoreBtn.innerHTML = `<button class="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">Load More Templates</button>`
   gridContainer.appendChild(loadMoreBtn)
+
+  // Back to Top Button (Mobile Only)
+  const backToTopBtn = document.createElement('div')
+  backToTopBtn.className = 'text-center pb-8 lg:hidden'
+  backToTopBtn.innerHTML = `
+    <button class="px-4 py-2 bg-gray-800 text-white rounded-full shadow-lg text-sm font-medium hover:bg-gray-700 flex items-center justify-center mx-auto space-x-2">
+        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18" /></svg>
+        <span>Back to Options</span>
+    </button>
+  `
+  backToTopBtn.querySelector('button').onclick = () => {
+    container.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  gridContainer.appendChild(backToTopBtn)
 
   main.appendChild(header)
   main.appendChild(gridContainer)
