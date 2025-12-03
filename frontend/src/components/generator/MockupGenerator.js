@@ -8,8 +8,8 @@
  */
 import { getPublicMockups, getAllMockups, getMockupDetail } from '../../services/mockupApi.js'
 import { BatchProcessor } from '../../services/BatchProcessor.js'
-import { transformEngine } from '../../services/transformEngine.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
+import { transformEngine } from '../../services/transformEngine.js'
 import { generationHistory } from '../../services/GenerationHistoryService.js'
 import JSZip from 'jszip'
 
@@ -27,7 +27,9 @@ export const MockupGenerator = () => {
     isLoading: false,
     searchQuery: '',
     generatedCount: 0,
-    generatedMockups: new Set()
+    generatedCount: 0,
+    generatedMockups: new Set(),
+    cardStates: {} // Map<cardId, editorState>
   }
 
   const batchProcessor = new BatchProcessor()
@@ -504,6 +506,11 @@ export const MockupGenerator = () => {
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                             </svg>
                         </button>
+                        <button class="p-2 bg-white rounded-full hover:bg-gray-100 text-gray-900 shadow-lg config-btn ${isGenerated ? '' : 'hidden'} transform hover:scale-110 transition-transform" title="Configure">
+                            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.96-.584 1.724-1.065 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                            </svg>
+                        </button>
                     </div>
 
                     <!-- Status Badge -->
@@ -556,6 +563,10 @@ export const MockupGenerator = () => {
             // Mark as generated
             state.generatedMockups.add(cardId)
             generateSingleBtn.classList.add('hidden')
+
+            const configBtn = card.querySelector('.config-btn')
+            if (configBtn) configBtn.classList.remove('hidden')
+
           } catch (err) {
             console.error(err)
             badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-red-100 text-red-800">Error</span>`
@@ -571,6 +582,15 @@ export const MockupGenerator = () => {
           link.download = `mockup_${mockup.id}_${index + 1}.png`
           link.href = img.src
           link.click()
+          link.click()
+        })
+
+        // Config Button
+        const configBtn = card.querySelector('.config-btn')
+        configBtn.addEventListener('click', (e) => {
+          e.stopPropagation()
+          if (!file) return
+          openSimplifiedEditor(mockup, file, cardId)
         })
 
         grid.appendChild(card)
@@ -653,6 +673,9 @@ export const MockupGenerator = () => {
 
         const generateSingleBtn = card.querySelector('.generate-single-btn')
         if (generateSingleBtn) generateSingleBtn.classList.add('hidden')
+
+        const configBtn = card.querySelector('.config-btn')
+        if (configBtn) configBtn.classList.remove('hidden')
 
         // Auto-Scroll
         card.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -784,6 +807,418 @@ export const MockupGenerator = () => {
       img.onerror = reject
       img.src = URL.createObjectURL(file)
     })
+  }
+
+  // --- SIMPLIFIED EDITOR ---
+  async function openSimplifiedEditor(mockup, file, cardId) {
+    console.log('Open Editor for', mockup.id, file.name)
+
+
+    // Parse Config
+    const rawConfig = typeof mockup.config_json === 'string' ? JSON.parse(mockup.config_json) : (mockup.config_json || {})
+
+    // 1. Setup State
+    // Determine initial placement from overrides or config
+    let initialPlacement = 'fit'
+    if (overridePlacement.value !== 'default') {
+      initialPlacement = overridePlacement.value
+    } else if (rawConfig.transform?.placement) {
+      initialPlacement = rawConfig.transform.placement
+    }
+
+    // Determine initial color from overrides or config
+    let initialColor = '#ffffff'
+    if (overrideColorCheck.checked) {
+      initialColor = overrideColorPicker.value
+    } else if (rawConfig.transform?.productColor) {
+      initialColor = rawConfig.transform.productColor
+    }
+
+    let editorState = {
+      offsets: { x: 0, y: 0 },
+      placement: initialPlacement,
+      color: initialColor,
+      scaleFactors: { x: 1, y: 1 }
+    }
+
+    // Check if we have a saved state for this card
+    if (state.cardStates && state.cardStates[cardId]) {
+      // Restore saved state
+      const saved = state.cardStates[cardId]
+      editorState = { ...editorState, ...saved }
+      // Ensure scaleFactors are recalculated later or just trust saved?
+      // Better to recalculate scaleFactors based on current container size just in case window resized.
+      // So we keep offsets, placement, color.
+    }
+
+    // Load Image to get dimensions
+    const img = await loadImageFromFile(file)
+    const imageAspect = img.width / img.height
+
+
+    // Helper to get Quad Aspect
+    const getQuadAspect = (config) => {
+      let points = []
+      if (config.transform?.type === 'bend' && config.transform.bendConfig) {
+        points = config.transform.bendConfig.points
+      } else if (config.mask?.points) {
+        const raw = config.mask.points
+        if (Array.isArray(raw[0])) { points = raw.map(p => ({ x: p[0], y: p[1] })) }
+        else if (typeof raw[0] === 'number') { for (let i = 0; i < raw.length; i += 2) points.push({ x: raw[i], y: raw[i + 1] }) }
+        else { points = raw }
+      }
+      if (points.length < 4) return 1
+      const dist = (a, b) => Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2))
+      return ((dist(points[0], points[1]) + dist(points[3], points[2])) / 2) / ((dist(points[0], points[3]) + dist(points[1], points[2])) / 2)
+    }
+    const quadAspect = getQuadAspect(rawConfig)
+
+    // Set Initial State from Config/Defaults
+    // Resolve 'auto' placement
+    if (editorState.placement === 'auto') {
+      const hasTransparency = transformEngine.detectTransparency(img)
+      editorState.placement = hasTransparency ? 'fit' : 'cover'
+    }
+
+    // Create Modal
+    const modal = document.createElement('div')
+    modal.className = 'fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-90'
+    modal.innerHTML = `
+        <div class="bg-white w-full h-full md:w-[90%] md:h-[90%] md:rounded-lg overflow-hidden flex flex-col relative">
+            <!-- Header -->
+            <div class="px-4 py-3 border-b border-gray-200 flex justify-between items-center bg-white z-10">
+                <h3 class="font-medium text-gray-900">Configure Mockup</h3>
+                <button id="close-editor-btn" class="p-2 hover:bg-gray-100 rounded-full">
+                    <svg class="h-6 w-6 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+            </div>
+            
+            <!-- Content -->
+            <div class="flex-1 flex flex-col md:flex-row overflow-hidden">
+                <!-- Canvas Area -->
+                <div class="flex-1 bg-gray-100 relative overflow-hidden flex items-center justify-center" id="editor-canvas-container">
+                    <div id="editor-spinner" class="hidden absolute inset-0 z-50 flex items-center justify-center bg-white bg-opacity-50">
+                        <div class="animate-spin rounded-full h-10 w-10 border-4 border-gray-300 border-t-primary-600"></div>
+                    </div>
+                    <img id="editor-preview" class="max-w-full max-h-full object-contain pointer-events-none select-none z-10 shadow-lg" />
+                    
+                    <!-- Interaction Layer -->
+                    <div id="interaction-layer" class="absolute inset-0 cursor-move touch-none z-20">
+                        <!-- Vector Arrow (Visual Indicator) -->
+                        <svg id="drag-vector" class="absolute inset-0 pointer-events-none hidden" style="overflow: visible;">
+                            <defs>
+                                <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto">
+                                    <polygon points="0 0, 10 3.5, 0 7" fill="#ef4444" />
+                                </marker>
+                            </defs>
+                            <line x1="0" y1="0" x2="0" y2="0" stroke="#ef4444" stroke-width="2" marker-end="url(#arrowhead)" />
+                        </svg>
+                    </div>
+                </div>
+
+                <!-- Controls -->
+                <div class="w-full md:w-80 bg-white border-t md:border-t-0 md:border-r border-gray-200 p-6 flex flex-col space-y-6 z-30 overflow-y-auto">
+                    
+                    <!-- Placement -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Placement</label>
+                        <div class="flex bg-gray-100 p-1 rounded-lg">
+                            <button class="flex-1 py-2 text-sm font-medium rounded-md transition-colors ${editorState.placement === 'fit' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-900'}" id="mode-fit">Fit</button>
+                            <button class="flex-1 py-2 text-sm font-medium rounded-md transition-colors ${editorState.placement === 'cover' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-900'}" id="mode-cover">Cover</button>
+                        </div>
+                    </div>
+
+                    <!-- Color -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Product Color</label>
+                        <div class="flex items-center space-x-3">
+                            <input type="color" id="editor-color" class="h-10 w-10 p-0 border border-gray-300 rounded cursor-pointer" value="${editorState.color}">
+                            <button id="reset-color" class="text-xs text-gray-500 underline">Reset</button>
+                        </div>
+                    </div>
+
+                    <!-- Reset Position -->
+                    <div>
+                         <button id="reset-pos-btn" class="w-full py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50">
+                            Reset Position
+                         </button>
+                    </div>
+
+                    <div class="flex-1"></div>
+
+                    <!-- Actions -->
+                    <div class="flex space-x-3 pt-4 border-t border-gray-100">
+                        <button id="download-editor-btn" class="flex-1 py-2 border border-gray-300 text-gray-700 rounded-md font-medium hover:bg-gray-50">
+                            Download
+                        </button>
+                        <button id="save-editor-btn" class="flex-1 py-2 bg-primary-600 text-white rounded-md font-medium hover:bg-primary-700">
+                            Update Card
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `
+    document.body.appendChild(modal)
+
+    // Elements
+    const preview = modal.querySelector('#editor-preview')
+    const spinner = modal.querySelector('#editor-spinner')
+    const dragVector = modal.querySelector('#drag-vector')
+    const dragLine = dragVector.querySelector('line')
+    const interactionLayer = modal.querySelector('#interaction-layer')
+    const container = modal.querySelector('#editor-canvas-container')
+
+    // --- RENDER FUNCTION ---
+    const updatePreview = async () => {
+      spinner.classList.remove('hidden')
+      try {
+        const result = await renderMockup(mockup, img, {
+          overrides: {
+            placement: editorState.placement,
+            productColor: editorState.color,
+            offsets: editorState.offsets
+          },
+          force512: true // Faster preview
+        })
+        preview.src = result.url
+      } catch (e) {
+        console.error("Preview render failed", e)
+      } finally {
+        spinner.classList.add('hidden')
+      }
+    }
+
+    // Initial Render
+    await updatePreview()
+
+    // --- DRAG LOGIC ---
+    let isDragging = false
+    let startX, startY
+    let startOffsets = { x: 0, y: 0 }
+
+    const updateScaleFactors = () => {
+      const w = container.offsetWidth
+      const h = container.offsetHeight
+
+      // Calculate the actual displayed image dimensions
+      const containerAspect = w / h
+      let displayedW, displayedH
+
+      if (imageAspect > containerAspect) {
+        // Image is wider than container (constrained by width)
+        displayedW = w
+        displayedH = w / imageAspect
+      } else {
+        // Image is taller than container (constrained by height)
+        displayedH = h
+        displayedW = h * imageAspect
+      }
+
+      if (editorState.placement === 'fit') {
+        editorState.scaleFactors = { x: 1 / w, y: 1 / h }
+      } else {
+        // Cover mode: Estimate UV window size
+        let uv_w = 1, uv_h = 1
+        if (imageAspect > quadAspect) {
+          uv_w = quadAspect / imageAspect
+        } else {
+          uv_h = imageAspect / quadAspect
+        }
+        editorState.scaleFactors = { x: uv_w / w, y: uv_h / h }
+      }
+
+      return { displayedW, displayedH }
+    }
+
+    const updateDragVector = (currentX, currentY) => {
+      // Draw arrow from startX, startY to currentX, currentY
+      // Coordinates need to be relative to the SVG/Container
+      const rect = container.getBoundingClientRect()
+      const x1 = startX - rect.left
+      const y1 = startY - rect.top
+      const x2 = currentX - rect.left
+      const y2 = currentY - rect.top
+
+      dragLine.setAttribute('x1', x1)
+      dragLine.setAttribute('y1', y1)
+      dragLine.setAttribute('x2', x2)
+      dragLine.setAttribute('y2', y2)
+    }
+
+    const onPointerDown = (e) => {
+      isDragging = true
+      startX = e.clientX || e.touches[0].clientX
+      startY = e.clientY || e.touches[0].clientY
+      startOffsets = { ...editorState.offsets }
+
+      updateScaleFactors()
+      // Initialize vector
+      updateDragVector(startX, startY)
+      dragVector.classList.remove('hidden')
+    }
+
+    const onPointerMove = (e) => {
+      if (!isDragging) return
+      e.preventDefault()
+
+      const clientX = e.clientX || e.touches[0].clientX
+      const clientY = e.clientY || e.touches[0].clientY
+
+      const deltaX = clientX - startX
+      const deltaY = clientY - startY
+
+      if (editorState.placement === 'fit') {
+        editorState.offsets.x = startOffsets.x + deltaX / container.offsetWidth
+        editorState.offsets.y = startOffsets.y + deltaY / container.offsetHeight
+      } else {
+        editorState.offsets.x = startOffsets.x + deltaX * editorState.scaleFactors.x
+        editorState.offsets.y = startOffsets.y + deltaY * editorState.scaleFactors.y
+      }
+
+      updateDragVector(clientX, clientY)
+    }
+
+    const onPointerUp = async () => {
+      if (!isDragging) return
+      isDragging = false
+      dragVector.classList.add('hidden')
+
+      await updatePreview()
+    }
+
+
+    interactionLayer.addEventListener('mousedown', onPointerDown)
+    interactionLayer.addEventListener('touchstart', onPointerDown)
+
+    window.addEventListener('mousemove', onPointerMove)
+    window.addEventListener('touchmove', onPointerMove, { passive: false })
+
+    window.addEventListener('mouseup', onPointerUp)
+    window.addEventListener('touchend', onPointerUp)
+
+    // --- CONTROLS ---
+    const modeFitBtn = modal.querySelector('#mode-fit')
+    const modeCoverBtn = modal.querySelector('#mode-cover')
+
+    const setPlacement = (mode) => {
+      editorState.placement = mode
+      // Update UI
+      if (mode === 'fit') {
+        modeFitBtn.className = 'flex-1 py-2 text-sm font-medium rounded-md transition-colors bg-white shadow-sm text-gray-900'
+        modeCoverBtn.className = 'flex-1 py-2 text-sm font-medium rounded-md transition-colors text-gray-500 hover:text-gray-900'
+      } else {
+        modeFitBtn.className = 'flex-1 py-2 text-sm font-medium rounded-md transition-colors text-gray-500 hover:text-gray-900'
+        modeCoverBtn.className = 'flex-1 py-2 text-sm font-medium rounded-md transition-colors bg-white shadow-sm text-gray-900'
+      }
+      updatePreview()
+    }
+
+    modeFitBtn.onclick = () => {
+      editorState.offsets = { x: 0, y: 0 }
+      setPlacement('fit')
+    }
+    modeCoverBtn.onclick = () => {
+      editorState.offsets = { x: 0, y: 0 }
+      setPlacement('cover')
+    }
+
+    // Initialize Buttons
+    setPlacement(editorState.placement)
+
+    const colorInput = modal.querySelector('#editor-color')
+    const resetColorBtn = modal.querySelector('#reset-color')
+
+    colorInput.onchange = (e) => {
+      editorState.color = e.target.value
+      updatePreview()
+    }
+
+    resetColorBtn.onclick = () => {
+      editorState.color = '#ffffff' // Default white? Or original?
+      colorInput.value = '#ffffff'
+      updatePreview()
+    }
+
+    modal.querySelector('#reset-pos-btn').onclick = () => {
+      editorState.offsets = { x: 0, y: 0 }
+      updatePreview()
+    }
+
+    // --- SAVE & CLOSE ---
+    // --- SAVE & CLOSE ---
+    modal.querySelector('#save-editor-btn').onclick = async () => {
+      // Render High Quality
+      spinner.classList.remove('hidden')
+      try {
+        const result = await renderMockup(mockup, img, {
+          overrides: {
+            placement: editorState.placement,
+            productColor: editorState.color,
+            offsets: editorState.offsets
+          }
+        })
+
+        // Save State
+        if (!state.cardStates) state.cardStates = {}
+        state.cardStates[cardId] = {
+          placement: editorState.placement,
+          color: editorState.color,
+          offsets: { ...editorState.offsets }
+        }
+
+        // Update Card Image
+        const cardImg = document.querySelector(`[data-id="${cardId}"] img`)
+        if (cardImg) cardImg.src = result.url
+
+        // Close
+        cleanup()
+      } catch (e) {
+        console.error(e)
+      } finally {
+        spinner.classList.add('hidden')
+      }
+    }
+
+    modal.querySelector('#download-editor-btn').onclick = async () => {
+      spinner.classList.remove('hidden')
+      try {
+        const result = await renderMockup(mockup, img, {
+          overrides: {
+            placement: editorState.placement,
+            productColor: editorState.color,
+            offsets: editorState.offsets
+          }
+        })
+
+        // Save State (also for download?) - Maybe not strictly necessary for download but good for consistency
+        if (!state.cardStates) state.cardStates = {}
+        state.cardStates[cardId] = {
+          placement: editorState.placement,
+          color: editorState.color,
+          offsets: { ...editorState.offsets }
+        }
+
+        const link = document.createElement('a')
+        link.download = `mockup_${mockup.id}_edited.png`
+        link.href = result.url
+        link.click()
+      } catch (e) {
+        console.error(e)
+      } finally {
+        spinner.classList.add('hidden')
+      }
+    }
+
+    const cleanup = () => {
+      window.removeEventListener('mousemove', onPointerMove)
+      window.removeEventListener('touchmove', onPointerMove)
+      window.removeEventListener('mouseup', onPointerUp)
+      window.removeEventListener('touchend', onPointerUp)
+      document.body.removeChild(modal)
+    }
+
+    modal.querySelector('#close-editor-btn').onclick = cleanup
   }
 
   // Initial Load

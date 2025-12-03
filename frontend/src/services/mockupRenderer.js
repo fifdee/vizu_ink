@@ -24,6 +24,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
         if (options.overrides.placement) config.transform.placement = options.overrides.placement
         if (options.overrides.verticalAlign) config.transform.verticalAlign = options.overrides.verticalAlign
         if (options.overrides.horizontalAlign) config.transform.horizontalAlign = options.overrides.horizontalAlign
+        if (options.overrides.offsets) config.transform.offsets = options.overrides.offsets
     }
 
     // Load images if not provided
@@ -137,7 +138,8 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 warpVectors: config.transform.warpVectors,
                 placement: config.transform.placement,
                 displacementMap,
-                displacementScale
+                displacementScale,
+                offsets: config.transform.offsets
             })
         } else {
             const sourcePoints = config.transform.sourcePoints || [0, 0, 1, 0, 1, 1, 0, 1]
@@ -155,7 +157,8 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 warpVectors: config.transform.warpVectors,
                 placement: config.transform.placement,
                 displacementMap,
-                displacementScale
+                displacementScale,
+                offsets: config.transform.offsets
             })
         }
     } else if (config.mask && config.mask.points) {
