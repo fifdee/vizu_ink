@@ -399,7 +399,17 @@ export const MockupGenerator = () => {
     console.log('Open Editor for', mockup.id, file.name)
 
     // Parse Config
-    const rawConfig = typeof mockup.config_json === 'string' ? JSON.parse(mockup.config_json) : (mockup.config_json || {})
+    // Parse Config
+    let rawConfig = {}
+    if (mockup.layers && mockup.layers.length > 0 && mockup.layers[0].config_json) {
+      rawConfig = mockup.layers[0].config_json
+    } else if (mockup.config_json) {
+      rawConfig = mockup.config_json
+    }
+
+    if (typeof rawConfig === 'string') {
+      try { rawConfig = JSON.parse(rawConfig) } catch (e) { rawConfig = {} }
+    }
 
     // 1. Setup State
     // Determine initial placement from overrides or config
@@ -637,8 +647,8 @@ export const MockupGenerator = () => {
       if (!isDragging) return
       e.preventDefault()
 
-      const clientX = e.clientX || e.touches[0].clientX
-      const clientY = e.touches[0].clientY
+      const clientX = e.clientX || (e.touches && e.touches[0] ? e.touches[0].clientX : 0)
+      const clientY = e.clientY || (e.touches && e.touches[0] ? e.touches[0].clientY : 0)
 
       const deltaX = clientX - startX
       const deltaY = clientY - startY

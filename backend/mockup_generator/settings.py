@@ -235,3 +235,4 @@ R2_SECRET_ACCESS_KEY = config('VIZU_R2_SECRET_ACCESS_KEY', default='')
 R2_BUCKET_NAME = config('VIZU_R2_BUCKET_NAME', default='')
 R2_ENDPOINT_URL = f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
 
+# https://de57820f8a472a7af38ba81161645ce4.r2.cloudflarestorage.com
