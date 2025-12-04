@@ -88,8 +88,22 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                 alert('The clipping mask is empty. Please draw a mask before saving.')
                 return
             }
-            const blob = await new Promise(resolve => maskCanvas.toBlob(resolve, 'image/png'))
-            onSave(configStr, blob)
+
+            loadingOverlay.classList.remove('hidden')
+            const textEl = loadingOverlay.querySelector('#loading-text')
+            const subEl = loadingOverlay.querySelector('#loading-subtext')
+            if (textEl) textEl.textContent = 'Saving...'
+            if (subEl) subEl.textContent = 'Please wait'
+
+            try {
+                const blob = await new Promise(resolve => maskCanvas.toBlob(resolve, 'image/png'))
+                await onSave(configStr, blob)
+            } catch (e) {
+                console.error(e)
+                alert('Failed to save mask')
+            } finally {
+                loadingOverlay.classList.add('hidden')
+            }
         },
         onCancel,
         onUndo: () => {
@@ -859,7 +873,14 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, onConfigCha
                 state.polyPoints.push({ x, y })
                 draw()
             } else if (state.drawingTool === 'magic') {
+                const textEl = loadingOverlay.querySelector('#loading-text')
+                const subEl = loadingOverlay.querySelector('#loading-subtext')
+                if (textEl) textEl.textContent = 'Analyzing Image...'
+                if (subEl) subEl.textContent = 'This only happens once per image'
+
                 handleMagicWand(x, y, state.img, maskCtx, maskCanvas, { threshold: state.threshold, drawMode: state.drawMode }, { loadingOverlay, magicBtn: elements.magicBtn, canvas }, { saveState: saveEditorState, draw })
+
+                // Reset text after (handled by handleMagicWand hiding overlay, but good to reset for next time if needed, though onSave will use default or set its own if we add logic there)
             } else if (state.drawingTool === 'fill') {
                 handleFloodFill(x, y, state.img, maskCtx, maskCanvas, { threshold: state.threshold, drawMode: state.drawMode }, { saveState: saveEditorState, draw })
             } else {

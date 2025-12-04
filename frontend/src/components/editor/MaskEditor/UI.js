@@ -411,8 +411,8 @@ export function createEditorUI(callbacks) {
   loadingOverlay.className = 'absolute inset-0 bg-white/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center hidden'
   loadingOverlay.innerHTML = `
     <div class="animate-spin rounded-full h-12 w-12 border-4 border-primary-500 border-t-transparent mb-4"></div>
-    <div class="text-lg font-semibold text-gray-900">Analyzing Image...</div>
-    <div class="text-sm text-gray-500">This only happens once per image</div>
+    <div class="text-lg font-semibold text-gray-900" id="loading-text">Processing...</div>
+    <div class="text-sm text-gray-500" id="loading-subtext">Please wait</div>
   `
   container.appendChild(loadingOverlay)
 

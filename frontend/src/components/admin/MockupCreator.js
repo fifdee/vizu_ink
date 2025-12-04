@@ -396,17 +396,21 @@ export const MockupCreator = () => {
       // Process tags
       const tags = tagsInput.split(',').map(t => t.trim()).filter(t => t)
 
-      const formData = new FormData()
-      formData.append('name', name)
-      formData.append('tags', JSON.stringify(tags))
-      formData.append('base_image', baseImageFile)
-      if (currentMaskBlob) {
-        formData.append('mask_image', currentMaskBlob, 'mask.png')
+      const payload = {
+        name,
+        tags, // JSON.stringify not needed if we pass object and axios handles JSON
+        base_image: baseImageFile,
+        config_json: JSON.stringify(configJson), // Backend expects JSON string or dict? Serializer handles string parsing. Let's send string to be safe or dict if serializer supports it. Serializer supports both.
+        is_public: isPublic
       }
-      formData.append('config_json', JSON.stringify(configJson))
-      formData.append('is_public', isPublic)
 
-      await createMockup(formData)
+      if (currentMaskBlob) {
+        // Convert blob to file for upload logic
+        const maskFile = new File([currentMaskBlob], 'mask.png', { type: 'image/png' })
+        payload.mask_image = maskFile
+      }
+
+      await createMockup(payload)
 
       showMessage('Template created successfully!', 'success')
       if (modal.parentNode) modal.parentNode.removeChild(modal)

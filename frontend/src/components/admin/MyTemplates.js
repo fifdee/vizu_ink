@@ -176,7 +176,15 @@ function createMockupCard(mockup) {
     isDraft = true
   } else {
     try {
-      let config = mockup.config_json || {}
+      // Check layers for config
+      let config = {}
+      if (mockup.layers && mockup.layers.length > 0) {
+        config = mockup.layers[0].config_json || {}
+      } else {
+        // Fallback for legacy or direct config (though model doesn't have it anymore, API might not send it)
+        config = mockup.config_json || {}
+      }
+
       if (typeof config === 'string') {
         config = JSON.parse(config)
       }
@@ -199,6 +207,7 @@ function createMockupCard(mockup) {
 
     img.src = imgSrc
     img.alt = `Mockup ${mockup.id}`
+    img.crossOrigin = 'anonymous'
     img.className = 'absolute inset-0 w-full h-full object-contain opacity-0 transition-opacity duration-300 z-10'
     img.onload = () => {
       img.classList.remove('opacity-0')
@@ -209,10 +218,11 @@ function createMockupCard(mockup) {
     }
     imgContainer.appendChild(img)
 
-    if (mockup.preview_thumbnail) {
+    if (mockup.preview_thumbnail_url) {
       const hoverImg = document.createElement('img')
-      hoverImg.src = mockup.preview_thumbnail
+      hoverImg.src = mockup.preview_thumbnail_url
       hoverImg.alt = `Mockup ${mockup.id} Preview`
+      hoverImg.crossOrigin = 'anonymous'
       hoverImg.className = 'absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-10'
       imgContainer.appendChild(hoverImg)
     }

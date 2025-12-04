@@ -72,6 +72,8 @@ function renderEditor(card, mockup) {
   const form = document.createElement('div') // Changed to div as we don't submit
   form.className = 'p-6 space-y-8'
 
+  const hasMask = mockup.layers && mockup.layers.length > 0 && (mockup.layers[0].mask_image_url || mockup.layers[0].mask_image)
+
   // 1. Image Section (Moved to top)
   const imageSection = document.createElement('div')
   imageSection.className = 'space-y-6'
@@ -129,7 +131,7 @@ function renderEditor(card, mockup) {
                 </div>
             </div>
             <div id="upload-status" class="mt-2 text-sm text-center font-medium hidden"></div>
-            <div id="mask-warning" class="mt-4 p-4 bg-yellow-50 border border-yellow-200 rounded-md flex items-start ${!mockup.base_image_url || mockup.mask_image ? 'hidden' : ''}">
+            <div id="mask-warning" class="mt-4 p-4 bg-yellow-50 border border-yellow-200 rounded-md flex items-start ${!mockup.base_image_url || hasMask ? 'hidden' : ''}">
                 <svg class="w-5 h-5 text-yellow-400 mt-0.5 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                 </svg>
@@ -333,9 +335,9 @@ function renderEditor(card, mockup) {
   const aiProgressBar = aiOverlay.querySelector('#ai-progress-bar')
   const aiProgressText = aiOverlay.querySelector('#ai-progress-text')
 
-  let currentConfig = mockup.config_json || {}
+  let currentConfig = (mockup.layers && mockup.layers.length > 0) ? mockup.layers[0].config_json : {}
+  let currentMaskUrl = (mockup.layers && mockup.layers.length > 0) ? mockup.layers[0].mask_image_url : null
   let currentImageUrl = mockup.base_image_url
-  let currentMaskUrl = mockup.mask_image
   let autoSaveTimeout
 
   // Initial Draw
@@ -737,16 +739,22 @@ function renderEditor(card, mockup) {
           currentConfig = JSON.parse(configStr)
           currentMaskUrl = URL.createObjectURL(blob)
 
+          if (!currentConfig.transform) {
+            console.error('Missing transform in config:', currentConfig)
+            throw new Error('Invalid configuration: Missing transform data')
+          }
+
           // Generate Preview Thumbnail using shared renderer
           const placeholderImg = await loadImage('/images/placeholder.webp')
 
           // Create a temporary mockup object for the renderer
           const tempMockup = {
             base_image_url: currentImageUrl,
-            mask_image: currentMaskUrl, // This might need to be the blob or URL
-            config_json: currentConfig
+            layers: [{
+              config_json: currentConfig,
+              mask_image_url: currentMaskUrl
+            }]
           }
-
           // We need to pass the mask image element or blob URL to renderer if it's not yet saved/accessible via URL
           // renderMockup handles blob URLs fine if we pass options
           const maskImg = await loadImage(currentMaskUrl)
@@ -763,9 +771,17 @@ function renderEditor(card, mockup) {
             preview_thumbnail: result.blob
           })
 
+          // Manually update UI state
           drawPreviewMask()
           modal.classList.add('hidden')
-          maskWarning.classList.add('hidden')
+          if (maskWarning) maskWarning.classList.add('hidden')
+
+          // Update the mockup object locally so if we re-open it's correct
+          if (!mockup.layers) mockup.layers = []
+          if (mockup.layers.length === 0) mockup.layers.push({})
+          mockup.layers[0].config_json = currentConfig
+          mockup.layers[0].mask_image_url = currentMaskUrl
+
           showMessage('Mask saved & preview generated', 'success')
         } catch (e) {
           console.error(e)
@@ -821,18 +837,32 @@ function renderEditor(card, mockup) {
     const tags = form.querySelector('#tags').value.split(',').map(t => t.trim()).filter(t => t)
     const isPublic = form.querySelector('#is_public').checked
 
-    const formData = new FormData()
-    formData.append('tags', JSON.stringify(tags))
-    formData.append('is_public', isPublic)
+    const payload = {
+      tags,
+      is_public: isPublic,
+      ...extraData
+    }
 
-    if (extraData.base_image) formData.append('base_image', extraData.base_image)
-    if (extraData.thumbnail) formData.append('thumbnail', extraData.thumbnail, 'thumbnail.webp')
-    if (extraData.mask_image) formData.append('mask_image', extraData.mask_image, 'mask.png')
-    if (extraData.config_json) formData.append('config_json', extraData.config_json)
-    if (extraData.preview_thumbnail) formData.append('preview_thumbnail', extraData.preview_thumbnail, 'preview.webp')
+    if (extraData.mask_image) {
+      // Ensure mask_image is a File object if it's a blob
+      if (extraData.mask_image instanceof Blob && !(extraData.mask_image instanceof File)) {
+        payload.mask_image = new File([extraData.mask_image], 'mask.png', { type: 'image/png' })
+      }
+    }
+
+    if (extraData.thumbnail && extraData.thumbnail instanceof Blob && !(extraData.thumbnail instanceof File)) {
+      payload.thumbnail = new File([extraData.thumbnail], 'thumbnail.webp', { type: 'image/webp' })
+    }
+
+    if (extraData.preview_thumbnail) {
+      console.log('Saving preview_thumbnail:', extraData.preview_thumbnail)
+      if (extraData.preview_thumbnail instanceof Blob && !(extraData.preview_thumbnail instanceof File)) {
+        payload.preview_thumbnail = new File([extraData.preview_thumbnail], 'preview.webp', { type: 'image/webp' })
+      }
+    }
 
     try {
-      await updateMockup(mockup.id, formData)
+      await updateMockup(mockup.id, payload)
       if (!extraData.mask_image && !extraData.base_image) {
         showMessage('Saved', 'success')
       }

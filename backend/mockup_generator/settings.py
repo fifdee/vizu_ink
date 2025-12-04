@@ -228,3 +228,10 @@ AWS_SECRET_ACCESS_KEY = config('VIZU_AWS_SECRET_ACCESS_KEY', default='')
 AWS_REGION_NAME = config('VIZU_AWS_REGION_NAME', default='us-east-1')
 TURNSTILE_SECRET_KEY = config('VIZU_TURNSTILE_SECRET_KEY', default='')
 
+# Cloudflare R2 Settings
+R2_ACCOUNT_ID = config('VIZU_R2_ACCOUNT_ID', default='')
+R2_ACCESS_KEY_ID = config('VIZU_R2_ACCESS_KEY_ID', default='')
+R2_SECRET_ACCESS_KEY = config('VIZU_R2_SECRET_ACCESS_KEY', default='')
+R2_BUCKET_NAME = config('VIZU_R2_BUCKET_NAME', default='')
+R2_ENDPOINT_URL = f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+

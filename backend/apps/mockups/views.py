@@ -360,12 +360,26 @@ class GenerateTagsAPIView(APIView):
         except Mockup.DoesNotExist:
             return Response({'error': 'Mockup not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        if not mockup.base_image:
+        if not mockup.base_image_path:
              return Response({'error': 'Mockup has no base image.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            # Read image
-            image_data = mockup.base_image.read()
+            # Read image from R2
+            s3 = boto3.client(
+                's3',
+                endpoint_url=settings.R2_ENDPOINT_URL,
+                aws_access_key_id=settings.R2_ACCESS_KEY_ID,
+                aws_secret_access_key=settings.R2_SECRET_ACCESS_KEY,
+                config=boto3.session.Config(signature_version='s3v4'),
+                region_name='auto'
+            )
+
+            try:
+                response = s3.get_object(Bucket=settings.R2_BUCKET_NAME, Key=mockup.base_image_path)
+                image_data = response['Body'].read()
+            except Exception as e:
+                return Response({'error': f'Failed to fetch image from R2: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
             import base64
             encoded_image = base64.b64encode(image_data).decode('utf-8')
             
@@ -373,7 +387,7 @@ class GenerateTagsAPIView(APIView):
             ext = request.data.get('image_format')
             if not ext:
                 import os
-                ext = os.path.splitext(mockup.base_image.name)[1].lower().replace('.', '')
+                ext = os.path.splitext(mockup.base_image_path)[1].lower().replace('.', '')
             
             if ext == 'jpg': ext = 'jpeg'
             if ext not in ['jpeg', 'png', 'gif', 'webp']: ext = 'jpeg' # Fallback
@@ -442,3 +456,30 @@ class GenerateTagsAPIView(APIView):
         except Exception as e:
             print(f"Tag Generation Error: {e}")
             return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+from apps.common.utils.r2 import generate_presigned_put_url
+
+class UploadUrlView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        filename = request.query_params.get('filename')
+        file_type = request.query_params.get('file_type')
+        folder = request.query_params.get('folder', 'misc')
+
+        if not filename or not file_type:
+            return Response({'error': 'Filename and file_type are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Generate unique key
+        ext = filename.split('.')[-1]
+        unique_filename = f"{uuid.uuid4()}.{ext}"
+        key = f"mockups/{folder}/{unique_filename}"
+
+        url = generate_presigned_put_url(key, file_type)
+        
+        if not url:
+             return Response({'error': 'Failed to generate upload URL.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        return Response({
+            'url': url,
+            'key': key
+        })

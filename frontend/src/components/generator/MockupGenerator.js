@@ -1,10 +1,5 @@
 /*
  * Mockup Generator - Bulk Generation Version
- * Features:
- * - Product-First Workflow
- * - Split-Pane Layout
- * - Tag Filtering
- * - Batch Processing
  */
 import { getPublicMockups, getAllMockups, getMockupDetail } from '../../services/mockupApi.js'
 import { BatchProcessor } from '../../services/BatchProcessor.js'
@@ -26,7 +21,6 @@ export const MockupGenerator = () => {
     nextPage: null,
     isLoading: false,
     searchQuery: '',
-    generatedCount: 0,
     generatedCount: 0,
     generatedMockups: new Set(),
     cardStates: {} // Map<cardId, editorState>
@@ -216,7 +210,6 @@ export const MockupGenerator = () => {
   container.appendChild(main)
 
   // --- LOGIC ---
-
   // 1. Product Upload
   const fileInput = sidebar.querySelector('#product-upload')
   const dropZone = sidebar.querySelector('#drop-zone')
@@ -356,10 +349,6 @@ export const MockupGenerator = () => {
 
   overrideColorPicker.addEventListener('input', (e) => {
     overrideColorText.value = e.target.value
-    // Debounce reset for color picker dragging? 
-    // For now, reset on change (mouse up) might be better, but 'input' is live.
-    // Let's use 'change' for reset to avoid flickering re-renders if we were auto-generating.
-    // But since we require manual generation, 'input' is fine for UI, but maybe 'change' for reset.
   })
 
   overrideColorPicker.addEventListener('change', resetGenerationState)
@@ -390,416 +379,7 @@ export const MockupGenerator = () => {
     return overrides
   }
 
-  // 4. Load Mockups
-  async function loadMockups(reset = false) {
-    if (reset) {
-      state.mockups = []
-      state.nextPage = null
-      grid.innerHTML = ''
-      state.isLoading = true
-      loadMoreBtn.classList.add('hidden')
-
-      // Reset generated state on filter
-      state.generatedMockups.clear()
-      if (downloadZipBtn) downloadZipBtn.classList.add('hidden')
-    }
-
-    try {
-      // Fetch both public and user's own templates
-      // Note: This simple implementation fetches the first page of both. 
-      // For a more robust solution with pagination, we'd need more complex state management.
-      // For now, we'll fetch public ones (paginated) and ALL user ones (assuming reasonable count)
-
-      const [publicData, userData] = await Promise.all([
-        getPublicMockups({ search: state.searchQuery }),
-        getAllMockups({ search: state.searchQuery })
-      ])
-
-      let newMockups = [...(publicData.results || []), ...(userData.results || [])]
-
-      // Deduplicate by ID
-      newMockups = Array.from(new Map(newMockups.map(m => [m.id, m])).values())
-
-      // Filter out drafts (incomplete mockups)
-      newMockups = newMockups.filter(m => m.base_image_url && m.mask_image)
-
-      if (reset) {
-        state.mockups = newMockups
-      } else {
-        // If not reset, we need to be careful not to duplicate existing ones
-        // This logic is a bit simplified for the "Load More" case which currently only supports public pagination
-        // Ideally we'd disable "Load More" or handle it better, but for now let's just append unique ones
-        const existingIds = new Set(state.mockups.map(m => m.id))
-        const uniqueNew = newMockups.filter(m => !existingIds.has(m.id))
-        state.mockups = [...state.mockups, ...uniqueNew]
-      }
-
-      state.nextPage = publicData.next // Only paginate public ones for now
-
-      renderMockups(state.mockups) // Re-render all to ensure order/dedup
-
-      // Update counts
-      header.querySelector('#results-count').textContent = `Showing ${state.mockups.length} templates`
-
-      // Handle Load More
-      if (state.nextPage) {
-        loadMoreBtn.classList.remove('hidden')
-        state.nextPage = state.nextPage.replace('http://localhost:8000', '')
-      } else {
-        loadMoreBtn.classList.add('hidden')
-      }
-
-    } catch (error) {
-      console.error('Error loading mockups:', error)
-    } finally {
-      state.isLoading = false
-    }
-  }
-
-  loadMoreBtn.querySelector('button').addEventListener('click', () => loadMockups(false))
-
-  // 4. Render Mockups
-  function renderMockups(mockups) {
-    grid.innerHTML = '' // Clear existing
-
-    mockups.forEach(mockup => {
-      // Determine how many cards to render for this template
-      // If no files selected, render 1 placeholder.
-      // If N files selected, render N cards.
-      const filesToRender = state.productFiles.length > 0 ? state.productFiles : [null]
-
-      filesToRender.forEach((file, index) => {
-        const cardId = file ? `${mockup.id}-${index}` : mockup.id
-        const isGenerated = state.generatedMockups.has(cardId)
-
-        const card = document.createElement('div')
-        card.className = 'bg-white rounded-lg border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col animate-fade-in'
-        card.dataset.id = cardId
-
-        // If multiple files, maybe show which one?
-        // For now, just the mockup.
-
-        card.innerHTML = `
-                <div class="relative bg-gray-100 overflow-hidden group w-full pt-[100%]">
-                    <div class="absolute inset-0 flex items-center justify-center z-0">
-                        <div class="animate-spin rounded-full h-8 w-8 border-4 border-gray-200 border-t-primary-600"></div>
-                    </div>
-                    <!-- Base Image / Result Image -->
-                    <img src="${mockup.thumbnail || mockup.base_image_url}" 
-                        class="absolute inset-0 w-full h-full object-contain z-10 opacity-0 transition-opacity duration-300" 
-                        id="preview-${cardId}"
-                        onload="this.classList.remove('opacity-0'); this.previousElementSibling.classList.add('hidden')"
-                        onerror="this.previousElementSibling.classList.add('hidden')" />
-                    
-                    <!-- Preview Thumbnail (Hover) -->
-                    <img src="${mockup.preview_thumbnail || '/images/placeholder.webp'}" class="placeholder-overlay absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none z-10" />
-
-                    <!-- Overlay Actions -->
-                    <div class="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-2 z-20">
-                        <button class="p-2 bg-primary-600 rounded-full hover:bg-primary-700 text-white shadow-lg generate-single-btn transform hover:scale-110 transition-transform ${isGenerated ? 'hidden' : ''}" title="Generate Mockup">
-                            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
-                            </svg>
-                        </button>
-                        <button class="p-2 bg-white rounded-full hover:bg-gray-100 text-gray-900 shadow-lg download-btn ${isGenerated ? '' : 'hidden'} transform hover:scale-110 transition-transform" title="Download">
-                            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                            </svg>
-                        </button>
-                        <button class="p-2 bg-white rounded-full hover:bg-gray-100 text-gray-900 shadow-lg config-btn ${isGenerated ? '' : 'hidden'} transform hover:scale-110 transition-transform" title="Configure">
-                            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.96-.584 1.724-1.065 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
-                            </svg>
-                        </button>
-                    </div>
-
-                    <!-- Status Badge -->
-                    <div class="absolute top-2 right-2 status-badge ${isGenerated ? '' : 'hidden'} z-30">
-                        ${isGenerated ? `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>` : ''}
-                    </div>
-                    
-                    <!-- File Index Badge (if multiple) -->
-                    ${state.productFiles.length > 1 ? `<div class="absolute top-2 left-2 z-30"><span class="px-2 py-1 text-xs font-medium rounded-full bg-gray-100 text-gray-600">Img ${index + 1}</span></div>` : ''}
-                </div>
-                <div class="p-4 border-t border-gray-100 relative z-30 bg-white">
-                    <div class="flex flex-wrap gap-1 mt-2">
-                        ${(mockup.tags || []).slice(0, 5).map(tag => `<span class="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs rounded">${tag}</span>`).join('')}
-                    </div>
-                </div>
-            `
-
-        // Single Generation
-        const generateSingleBtn = card.querySelector('.generate-single-btn')
-        generateSingleBtn.addEventListener('click', async (e) => {
-          e.stopPropagation()
-          if (!file) {
-            alert('Please upload a graphic first (Step 1)')
-            return
-          }
-
-          const badge = card.querySelector('.status-badge')
-          badge.classList.remove('hidden')
-          badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-primary-100 text-primary-800">Processing</span>`
-
-          try {
-            const overrides = getOverrides()
-            const result = await generateMockup(mockup, file, overrides)
-            const img = card.querySelector(`#preview-${cardId}`)
-            img.src = result.url
-
-            // Remove placeholder so result is visible on hover
-            const placeholder = card.querySelector('.placeholder-overlay')
-            if (placeholder) placeholder.remove()
-
-            const downloadBtn = card.querySelector('.download-btn')
-            downloadBtn.classList.remove('hidden')
-
-            badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>`
-
-            // Save to history
-            const signature = `${file.name}-${file.size}-${file.lastModified}`
-            await generationHistory.save(mockup, result.blob, signature)
-
-            // Mark as generated
-            state.generatedMockups.add(cardId)
-            generateSingleBtn.classList.add('hidden')
-
-            const configBtn = card.querySelector('.config-btn')
-            if (configBtn) configBtn.classList.remove('hidden')
-
-          } catch (err) {
-            console.error(err)
-            badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-red-100 text-red-800">Error</span>`
-          }
-        })
-
-        // Individual Download
-        const downloadBtn = card.querySelector('.download-btn')
-        downloadBtn.addEventListener('click', (e) => {
-          e.stopPropagation()
-          const img = card.querySelector(`#preview-${cardId}`)
-          const link = document.createElement('a')
-          link.download = `mockup_${mockup.id}_${index + 1}.png`
-          link.href = img.src
-          link.click()
-          link.click()
-        })
-
-        // Config Button
-        const configBtn = card.querySelector('.config-btn')
-        configBtn.addEventListener('click', (e) => {
-          e.stopPropagation()
-          if (!file) return
-          openSimplifiedEditor(mockup, file, cardId)
-        })
-
-        grid.appendChild(card)
-      })
-    })
-  }
-
-  // 5. Batch Generation
-  const progressBar = sidebar.querySelector('#progress-bar')
-  const progressText = sidebar.querySelector('#progress-text')
-  const progressPercent = sidebar.querySelector('#progress-percent')
-  const progressContainer = sidebar.querySelector('#progress-container')
-
-  generateBtn.addEventListener('click', startBatchGeneration)
-  stopBtn.addEventListener('click', () => {
-    batchProcessor.stop()
-    stopBtn.classList.add('hidden')
-    generateBtn.disabled = false
-    progressText.textContent = 'Stopped'
-  })
-
-  async function startBatchGeneration() {
-    if (state.productFiles.length === 0 || state.mockups.length === 0) return
-
-    generateBtn.disabled = true
-    stopBtn.classList.remove('hidden')
-    progressContainer.classList.remove('hidden')
-
-    // Build Queue: All combinations of (Mockup x File) that haven't been generated
-    const queue = []
-    state.mockups.forEach(m => {
-      state.productFiles.forEach((f, i) => {
-        const id = `${m.id}-${i}`
-        if (!state.generatedMockups.has(id)) {
-          queue.push({ mockup: m, file: f, id: id, fileIndex: i })
-        }
-      })
-    })
-
-    if (queue.length === 0) {
-      alert('All visible templates have already been generated for these images.')
-      generateBtn.disabled = false
-      stopBtn.classList.add('hidden')
-      progressContainer.classList.add('hidden')
-      return
-    }
-
-    batchProcessor.addToQueue(queue)
-
-    batchProcessor.onProgress = (progress) => {
-      progressBar.style.width = `${progress.percent}%`
-      progressPercent.textContent = `${progress.percent}%`
-      progressText.textContent = `Generating ${progress.current}/${progress.total}`
-    }
-
-    batchProcessor.onItemComplete = async (item, result) => {
-      // item is { mockup, file, id, fileIndex }
-      const card = grid.querySelector(`[data-id="${item.id}"]`)
-      if (card) {
-        const img = card.querySelector(`#preview-${item.id}`)
-        img.src = result.url
-
-        const downloadBtn = card.querySelector('.download-btn')
-        downloadBtn.classList.remove('hidden')
-
-        // Remove placeholder so result is visible on hover
-        const placeholder = card.querySelector('.placeholder-overlay')
-        if (placeholder) placeholder.remove()
-
-        const badge = card.querySelector('.status-badge')
-        badge.classList.remove('hidden')
-        badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>`
-
-        // Save to history
-        const signature = `${item.file.name}-${item.file.size}-${item.file.lastModified}`
-        await generationHistory.save(item.mockup, result.blob, signature)
-
-        // Mark as generated
-        state.generatedMockups.add(item.id)
-
-        const generateSingleBtn = card.querySelector('.generate-single-btn')
-        if (generateSingleBtn) generateSingleBtn.classList.add('hidden')
-
-        const configBtn = card.querySelector('.config-btn')
-        if (configBtn) configBtn.classList.remove('hidden')
-
-        // Auto-Scroll
-        card.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      }
-    }
-
-    batchProcessor.onError = (error, index) => {
-      console.error(`Error generating item ${index}:`, error)
-      // Note: index here is queue index, but we need the item from the queue
-      // BatchProcessor doesn't pass item to onError currently? 
-      // Assuming BatchProcessor logic: onError(error, index)
-      // We can't easily map back to card without modifying BatchProcessor or tracking queue.
-      // But we can try to find the card if we knew the ID.
-      // For now, let's skip visual error update or improve BatchProcessor later.
-    }
-
-    batchProcessor.onComplete = () => {
-      generateBtn.disabled = false
-      stopBtn.classList.add('hidden')
-      progressText.textContent = 'Completed!'
-      setTimeout(() => {
-        progressContainer.classList.add('hidden')
-        progressBar.style.width = '0%'
-      }, 3000)
-
-      if (state.generatedMockups.size > 0) {
-        downloadZipBtn.classList.remove('hidden')
-      }
-    }
-
-    downloadZipBtn.addEventListener('click', async () => {
-      const generatedIds = Array.from(state.generatedMockups)
-      if (generatedIds.length === 0) return
-
-      // Show Progress Overlay
-      const overlay = document.createElement('div')
-      overlay.className = 'fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50'
-      overlay.innerHTML = `
-            <div class="bg-white p-6 rounded-lg shadow-xl text-center">
-                <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-600 mx-auto mb-4"></div>
-                <h3 class="text-lg font-medium text-gray-900">Creating ZIP...</h3>
-                <p class="text-sm text-gray-500 mt-2" id="zip-progress">Processing 0/${generatedIds.length}</p>
-            </div>
-        `
-      document.body.appendChild(overlay)
-
-      try {
-        const zip = new JSZip()
-        const progressText = overlay.querySelector('#zip-progress')
-
-        // Collect blobs from DOM images
-        // Note: We can't easily get blobs from DOM img src if it's a blob URL unless we fetch it back
-        // But blob URLs are internal. fetch(blobUrl) works.
-
-        let processed = 0
-        for (const id of generatedIds) {
-          const img = grid.querySelector(`#preview-${id}`)
-          if (img && img.src) {
-            try {
-              const response = await fetch(img.src)
-              const blob = await response.blob()
-              // Construct filename: mockup_{id}.png
-              // If we have file info, maybe better name?
-              // id is composite: mockupId-fileIndex
-              const name = `mockup_${id}.png`
-              zip.file(name, blob)
-            } catch (e) {
-              console.error(`Failed to fetch blob for ${id}`, e)
-            }
-          }
-          processed++
-          if (processed % 5 === 0) {
-            progressText.textContent = `Processing ${processed}/${generatedIds.length}`
-          }
-        }
-
-        progressText.textContent = 'Compressing...'
-        const content = await zip.generateAsync({ type: 'blob' })
-
-        const link = document.createElement('a')
-        link.href = URL.createObjectURL(content)
-        link.download = `generated_mockups_${new Date().toISOString().slice(0, 10)}.zip`
-        link.click()
-
-      } catch (error) {
-        console.error('ZIP Error:', error)
-        alert('Failed to create ZIP file.')
-      } finally {
-        document.body.removeChild(overlay)
-      }
-    })
-
-    await batchProcessor.start(async (item) => {
-      const card = grid.querySelector(`[data-id="${item.id}"]`)
-      if (card) {
-        const badge = card.querySelector('.status-badge')
-        badge.classList.remove('hidden')
-        badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-primary-100 text-primary-800">Processing</span>`
-      }
-      return await generateMockup(item.mockup, item.file, getOverrides())
-    })
-  }
-
-  // --- UNIVERSAL GENERATOR LOGIC (Reused) ---
-  async function generateMockup(mockup, productFile, overrides = {}) {
-    // Fetch full details if mask_image is missing (likely due to list view optimization)
-    if (!mockup.mask_image) {
-      try {
-        const fullMockup = await getMockupDetail(mockup.id)
-        if (fullMockup.mask_image) {
-          mockup = fullMockup
-        }
-      } catch (e) {
-        console.error("Failed to fetch full mockup details", e)
-      }
-    }
-
-    const productImg = await loadImageFromFile(productFile)
-
-    // Use shared renderer
-    const result = await renderMockup(mockup, productImg, { overrides })
-    return result
-  }
-
+  // --- HELPER FUNCTIONS ---
   function loadImageFromFile(file) {
     return new Promise((resolve, reject) => {
       const img = new Image()
@@ -809,10 +389,14 @@ export const MockupGenerator = () => {
     })
   }
 
+  async function generateMockup(mockup, file, overrides) {
+    const img = await loadImageFromFile(file)
+    return await renderMockup(mockup, img, { overrides })
+  }
+
   // --- SIMPLIFIED EDITOR ---
   async function openSimplifiedEditor(mockup, file, cardId) {
     console.log('Open Editor for', mockup.id, file.name)
-
 
     // Parse Config
     const rawConfig = typeof mockup.config_json === 'string' ? JSON.parse(mockup.config_json) : (mockup.config_json || {})
@@ -843,18 +427,13 @@ export const MockupGenerator = () => {
 
     // Check if we have a saved state for this card
     if (state.cardStates && state.cardStates[cardId]) {
-      // Restore saved state
       const saved = state.cardStates[cardId]
       editorState = { ...editorState, ...saved }
-      // Ensure scaleFactors are recalculated later or just trust saved?
-      // Better to recalculate scaleFactors based on current container size just in case window resized.
-      // So we keep offsets, placement, color.
     }
 
     // Load Image to get dimensions
     const img = await loadImageFromFile(file)
     const imageAspect = img.width / img.height
-
 
     // Helper to get Quad Aspect
     const getQuadAspect = (config) => {
@@ -873,7 +452,6 @@ export const MockupGenerator = () => {
     }
     const quadAspect = getQuadAspect(rawConfig)
 
-    // Set Initial State from Config/Defaults
     // Resolve 'auto' placement
     if (editorState.placement === 'auto') {
       const hasTransparency = transformEngine.detectTransparency(img)
@@ -900,7 +478,7 @@ export const MockupGenerator = () => {
                     <div id="editor-spinner" class="hidden absolute inset-0 z-50 flex items-center justify-center bg-white bg-opacity-50">
                         <div class="animate-spin rounded-full h-10 w-10 border-4 border-gray-300 border-t-primary-600"></div>
                     </div>
-                    <img id="editor-preview" class="max-w-full max-h-full object-contain pointer-events-none select-none z-10 shadow-lg" />
+                    <img id="editor-preview" crossorigin="anonymous" class="max-w-full max-h-full object-contain pointer-events-none select-none z-10 shadow-lg" />
                     
                     <!-- Interaction Layer -->
                     <div id="interaction-layer" class="absolute inset-0 cursor-move touch-none z-20">
@@ -1032,8 +610,6 @@ export const MockupGenerator = () => {
     }
 
     const updateDragVector = (currentX, currentY) => {
-      // Draw arrow from startX, startY to currentX, currentY
-      // Coordinates need to be relative to the SVG/Container
       const rect = container.getBoundingClientRect()
       const x1 = startX - rect.left
       const y1 = startY - rect.top
@@ -1053,7 +629,6 @@ export const MockupGenerator = () => {
       startOffsets = { ...editorState.offsets }
 
       updateScaleFactors()
-      // Initialize vector
       updateDragVector(startX, startY)
       dragVector.classList.remove('hidden')
     }
@@ -1063,7 +638,7 @@ export const MockupGenerator = () => {
       e.preventDefault()
 
       const clientX = e.clientX || e.touches[0].clientX
-      const clientY = e.clientY || e.touches[0].clientY
+      const clientY = e.touches[0].clientY
 
       const deltaX = clientX - startX
       const deltaY = clientY - startY
@@ -1083,17 +658,13 @@ export const MockupGenerator = () => {
       if (!isDragging) return
       isDragging = false
       dragVector.classList.add('hidden')
-
       await updatePreview()
     }
 
-
     interactionLayer.addEventListener('mousedown', onPointerDown)
     interactionLayer.addEventListener('touchstart', onPointerDown)
-
     window.addEventListener('mousemove', onPointerMove)
     window.addEventListener('touchmove', onPointerMove, { passive: false })
-
     window.addEventListener('mouseup', onPointerUp)
     window.addEventListener('touchend', onPointerUp)
 
@@ -1103,7 +674,6 @@ export const MockupGenerator = () => {
 
     const setPlacement = (mode) => {
       editorState.placement = mode
-      // Update UI
       if (mode === 'fit') {
         modeFitBtn.className = 'flex-1 py-2 text-sm font-medium rounded-md transition-colors bg-white shadow-sm text-gray-900'
         modeCoverBtn.className = 'flex-1 py-2 text-sm font-medium rounded-md transition-colors text-gray-500 hover:text-gray-900'
@@ -1123,7 +693,6 @@ export const MockupGenerator = () => {
       setPlacement('cover')
     }
 
-    // Initialize Buttons
     setPlacement(editorState.placement)
 
     const colorInput = modal.querySelector('#editor-color')
@@ -1135,7 +704,7 @@ export const MockupGenerator = () => {
     }
 
     resetColorBtn.onclick = () => {
-      editorState.color = '#ffffff' // Default white? Or original?
+      editorState.color = '#ffffff'
       colorInput.value = '#ffffff'
       updatePreview()
     }
@@ -1146,9 +715,7 @@ export const MockupGenerator = () => {
     }
 
     // --- SAVE & CLOSE ---
-    // --- SAVE & CLOSE ---
     modal.querySelector('#save-editor-btn').onclick = async () => {
-      // Render High Quality
       spinner.classList.remove('hidden')
       try {
         const result = await renderMockup(mockup, img, {
@@ -1159,7 +726,6 @@ export const MockupGenerator = () => {
           }
         })
 
-        // Save State
         if (!state.cardStates) state.cardStates = {}
         state.cardStates[cardId] = {
           placement: editorState.placement,
@@ -1167,11 +733,9 @@ export const MockupGenerator = () => {
           offsets: { ...editorState.offsets }
         }
 
-        // Update Card Image
         const cardImg = document.querySelector(`[data-id="${cardId}"] img`)
         if (cardImg) cardImg.src = result.url
 
-        // Close
         cleanup()
       } catch (e) {
         console.error(e)
@@ -1191,7 +755,6 @@ export const MockupGenerator = () => {
           }
         })
 
-        // Save State (also for download?) - Maybe not strictly necessary for download but good for consistency
         if (!state.cardStates) state.cardStates = {}
         state.cardStates[cardId] = {
           placement: editorState.placement,
@@ -1220,6 +783,344 @@ export const MockupGenerator = () => {
 
     modal.querySelector('#close-editor-btn').onclick = cleanup
   }
+
+  // 4. Load Mockups
+  async function loadMockups(reset = false) {
+    if (reset) {
+      state.mockups = []
+      state.nextPage = null
+      grid.innerHTML = ''
+      state.isLoading = true
+      loadMoreBtn.classList.add('hidden')
+
+      state.generatedMockups.clear()
+      if (downloadZipBtn) downloadZipBtn.classList.add('hidden')
+    }
+
+    try {
+      const [publicData, userData] = await Promise.all([
+        getPublicMockups({ search: state.searchQuery }),
+        getAllMockups({ search: state.searchQuery })
+      ])
+
+      let newMockups = [...(publicData.results || []), ...(userData.results || [])]
+      newMockups = Array.from(new Map(newMockups.map(m => [m.id, m])).values())
+      newMockups = newMockups.filter(m => m.base_image_url && m.layers && m.layers.length > 0 && m.layers[0].mask_image_url)
+
+      if (reset) {
+        state.mockups = newMockups
+      } else {
+        const existingIds = new Set(state.mockups.map(m => m.id))
+        const uniqueNew = newMockups.filter(m => !existingIds.has(m.id))
+        state.mockups = [...state.mockups, ...uniqueNew]
+      }
+
+      state.nextPage = publicData.next
+
+      renderMockups(state.mockups)
+
+      header.querySelector('#results-count').textContent = `Showing ${state.mockups.length} templates`
+
+      if (state.nextPage) {
+        loadMoreBtn.classList.remove('hidden')
+        state.nextPage = state.nextPage.replace('http://localhost:8000', '')
+      } else {
+        loadMoreBtn.classList.add('hidden')
+      }
+
+    } catch (error) {
+      console.error('Error loading mockups:', error)
+    } finally {
+      state.isLoading = false
+    }
+  }
+
+  loadMoreBtn.querySelector('button').addEventListener('click', () => loadMockups(false))
+
+  // 4. Render Mockups
+  function renderMockups(mockups) {
+    grid.innerHTML = ''
+
+    mockups.forEach(mockup => {
+      const filesToRender = state.productFiles.length > 0 ? state.productFiles : [null]
+
+      filesToRender.forEach((file, index) => {
+        const cardId = file ? `${mockup.id}-${index}` : mockup.id
+        const isGenerated = state.generatedMockups.has(cardId)
+
+        const card = document.createElement('div')
+        card.className = 'bg-white rounded-lg border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col animate-fade-in'
+        card.dataset.id = cardId
+
+        card.innerHTML = `
+            <div class="relative bg-gray-100 overflow-hidden group w-full pt-[100%]">
+                <div class="absolute inset-0 flex items-center justify-center z-0">
+                    <div class="animate-spin rounded-full h-8 w-8 border-4 border-gray-200 border-t-primary-600"></div>
+                </div>
+                <img src="${mockup.thumbnail || mockup.base_image_url}" crossorigin="anonymous" 
+                    class="absolute inset-0 w-full h-full object-contain z-10 opacity-0 transition-opacity duration-300" 
+                    id="preview-${cardId}"
+                    onload="this.classList.remove('opacity-0'); this.previousElementSibling.classList.add('hidden')"
+                    onerror="this.previousElementSibling.classList.add('hidden')" />
+                
+                <img src="${mockup.preview_thumbnail_url || '/images/placeholder.webp'}" crossorigin="anonymous" class="placeholder-overlay absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none z-10" />
+
+                <div class="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-2 z-20">
+                    <button class="p-2 bg-primary-600 rounded-full hover:bg-primary-700 text-white shadow-lg generate-single-btn transform hover:scale-110 transition-transform ${isGenerated ? 'hidden' : ''}" title="Generate Mockup">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+                        </svg>
+                    </button>
+                    <button class="p-2 bg-white rounded-full hover:bg-gray-100 text-gray-900 shadow-lg download-btn ${isGenerated ? '' : 'hidden'} transform hover:scale-110 transition-transform" title="Download">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                        </svg>
+                    </button>
+                    <button class="p-2 bg-white rounded-full hover:bg-gray-100 text-gray-900 shadow-lg config-btn ${isGenerated ? '' : 'hidden'} transform hover:scale-110 transition-transform" title="Configure">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.96-.584 1.724-1.065 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="absolute top-2 right-2 status-badge ${isGenerated ? '' : 'hidden'} z-30">
+                    ${isGenerated ? `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>` : ''}
+                </div>
+                
+                ${state.productFiles.length > 1 ? `<div class="absolute top-2 left-2 z-30"><span class="px-2 py-1 text-xs font-medium rounded-full bg-gray-100 text-gray-600">Img ${index + 1}</span></div>` : ''}
+            </div>
+            <div class="p-4 border-t border-gray-100 relative z-30 bg-white">
+                <div class="flex flex-wrap gap-1 mt-2">
+                ${(mockup.tags || []).slice(0, 5).map(tag => `<span class="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs rounded">${tag}</span>`).join('')}
+                </div>
+            </div>
+        `
+
+        const generateSingleBtn = card.querySelector('.generate-single-btn')
+        generateSingleBtn.addEventListener('click', async (e) => {
+          e.stopPropagation()
+          if (!file) {
+            alert('Please upload a graphic first (Step 1)')
+            return
+          }
+
+          const badge = card.querySelector('.status-badge')
+          badge.classList.remove('hidden')
+          badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-primary-100 text-primary-800">Processing</span>`
+
+          try {
+            const overrides = getOverrides()
+            const result = await generateMockup(mockup, file, overrides)
+            const img = card.querySelector(`#preview-${cardId}`)
+            img.src = result.url
+
+            const placeholder = card.querySelector('.placeholder-overlay')
+            if (placeholder) placeholder.remove()
+
+            const downloadBtn = card.querySelector('.download-btn')
+            downloadBtn.classList.remove('hidden')
+
+            badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>`
+
+            const signature = `${file.name}-${file.size}-${file.lastModified}`
+            await generationHistory.save(mockup, result.blob, signature)
+
+            state.generatedMockups.add(cardId)
+            generateSingleBtn.classList.add('hidden')
+
+            const configBtn = card.querySelector('.config-btn')
+            if (configBtn) configBtn.classList.remove('hidden')
+
+          } catch (err) {
+            console.error(err)
+            badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-red-100 text-red-800">Error</span>`
+          }
+        })
+
+        const downloadBtn = card.querySelector('.download-btn')
+        downloadBtn.addEventListener('click', (e) => {
+          e.stopPropagation()
+          const img = card.querySelector(`#preview-${cardId}`)
+          const link = document.createElement('a')
+          link.download = `mockup_${mockup.id}_${index + 1}.png`
+          link.href = img.src
+          link.click()
+        })
+
+        const configBtn = card.querySelector('.config-btn')
+        configBtn.addEventListener('click', (e) => {
+          e.stopPropagation()
+          if (!file) return
+          openSimplifiedEditor(mockup, file, cardId)
+        })
+
+        grid.appendChild(card)
+      })
+    })
+  }
+
+  // 5. Batch Generation
+  const progressBar = sidebar.querySelector('#progress-bar')
+  const progressText = sidebar.querySelector('#progress-text')
+  const progressPercent = sidebar.querySelector('#progress-percent')
+  const progressContainer = sidebar.querySelector('#progress-container')
+
+  generateBtn.addEventListener('click', startBatchGeneration)
+  stopBtn.addEventListener('click', () => {
+    batchProcessor.stop()
+    stopBtn.classList.add('hidden')
+    generateBtn.disabled = false
+    progressText.textContent = 'Stopped'
+  })
+
+  async function startBatchGeneration() {
+    if (state.productFiles.length === 0 || state.mockups.length === 0) return
+
+    generateBtn.disabled = true
+    stopBtn.classList.remove('hidden')
+    progressContainer.classList.remove('hidden')
+
+    const queue = []
+    state.mockups.forEach(m => {
+      state.productFiles.forEach((f, i) => {
+        const id = `${m.id}-${i}`
+        if (!state.generatedMockups.has(id)) {
+          queue.push({ mockup: m, file: f, id: id, fileIndex: i })
+        }
+      })
+    })
+
+    if (queue.length === 0) {
+      alert('All visible templates have already been generated for these images.')
+      generateBtn.disabled = false
+      stopBtn.classList.add('hidden')
+      progressContainer.classList.add('hidden')
+      return
+    }
+
+    batchProcessor.addToQueue(queue)
+
+    batchProcessor.onProgress = (progress) => {
+      progressBar.style.width = `${progress.percent}%`
+      progressPercent.textContent = `${progress.percent}%`
+      progressText.textContent = `Generating ${progress.current}/${progress.total}`
+    }
+
+    batchProcessor.onItemComplete = async (item, result) => {
+      const card = grid.querySelector(`[data-id="${item.id}"]`)
+      if (card) {
+        const img = card.querySelector(`#preview-${item.id}`)
+        img.src = result.url
+
+        const downloadBtn = card.querySelector('.download-btn')
+        downloadBtn.classList.remove('hidden')
+
+        const placeholder = card.querySelector('.placeholder-overlay')
+        if (placeholder) placeholder.remove()
+
+        const badge = card.querySelector('.status-badge')
+        badge.classList.remove('hidden')
+        badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>`
+
+        const signature = `${item.file.name}-${item.file.size}-${item.file.lastModified}`
+        await generationHistory.save(item.mockup, result.blob, signature)
+
+        state.generatedMockups.add(item.id)
+
+        const generateSingleBtn = card.querySelector('.generate-single-btn')
+        if (generateSingleBtn) generateSingleBtn.classList.add('hidden')
+
+        const configBtn = card.querySelector('.config-btn')
+        if (configBtn) configBtn.classList.remove('hidden')
+
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }
+    }
+
+    batchProcessor.onError = (error, index) => {
+      console.error(`Error generating item ${index}:`, error)
+    }
+
+    batchProcessor.onComplete = () => {
+      generateBtn.disabled = false
+      stopBtn.classList.add('hidden')
+      progressText.textContent = 'Completed!'
+      setTimeout(() => {
+        progressContainer.classList.add('hidden')
+        progressBar.style.width = '0%'
+      }, 3000)
+
+      if (state.generatedMockups.size > 0) {
+        downloadZipBtn.classList.remove('hidden')
+      }
+    }
+
+    await batchProcessor.start(async (item) => {
+      const card = grid.querySelector(`[data-id="${item.id}"]`)
+      if (card) {
+        const badge = card.querySelector('.status-badge')
+        badge.classList.remove('hidden')
+        badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-primary-100 text-primary-800">Processing</span>`
+      }
+
+      const overrides = getOverrides()
+      return await generateMockup(item.mockup, item.file, overrides)
+    })
+  }
+
+  downloadZipBtn.addEventListener('click', async () => {
+    const generatedIds = Array.from(state.generatedMockups)
+    if (generatedIds.length === 0) return
+
+    const overlay = document.createElement('div')
+    overlay.className = 'fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50'
+    overlay.innerHTML = `
+        <div class="bg-white p-6 rounded-lg shadow-xl text-center">
+            <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-600 mx-auto mb-4"></div>
+            <h3 class="text-lg font-medium text-gray-900">Creating ZIP...</h3>
+            <p class="text-sm text-gray-500 mt-2" id="zip-progress">Processing 0/${generatedIds.length}</p>
+        </div>
+    `
+    document.body.appendChild(overlay)
+
+    try {
+      const zip = new JSZip()
+      const progressText = overlay.querySelector('#zip-progress')
+
+      let processed = 0
+      for (const id of generatedIds) {
+        const img = grid.querySelector(`#preview-${id}`)
+        if (img && img.src) {
+          try {
+            const response = await fetch(img.src)
+            const blob = await response.blob()
+            const name = `mockup_${id}.png`
+            zip.file(name, blob)
+          } catch (e) {
+            console.error(`Failed to fetch blob for ${id}`, e)
+          }
+        }
+        processed++
+        if (processed % 5 === 0) {
+          progressText.textContent = `Processing ${processed}/${generatedIds.length}`
+        }
+      }
+
+      progressText.textContent = 'Compressing...'
+      const content = await zip.generateAsync({ type: 'blob' })
+
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(content)
+      link.download = `generated_mockups_${new Date().toISOString().slice(0, 10)}.zip`
+      link.click()
+
+    } catch (error) {
+      console.error('ZIP Error:', error)
+      alert('Failed to create ZIP file.')
+    } finally {
+      document.body.removeChild(overlay)
+    }
+  })
 
   // Initial Load
   loadMockups()

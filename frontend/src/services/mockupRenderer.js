@@ -13,9 +13,25 @@ import { transformEngine } from './transformEngine.js'
  * @returns {Promise<{blob: Blob, url: string}>} - The generated image as a Blob and Data URL.
  */
 export async function renderMockup(mockup, productImg, options = {}) {
-    const rawConfig = typeof mockup.config_json === 'string' ? JSON.parse(mockup.config_json) : (mockup.config_json || {})
+    let rawConfig = {}
+    let maskUrl = null
+
+    if (mockup.layers && mockup.layers.length > 0) {
+        const layer = mockup.layers[0]
+        rawConfig = typeof layer.config_json === 'string' ? JSON.parse(layer.config_json) : (layer.config_json || {})
+        maskUrl = layer.mask_image_url
+    } else {
+        // Fallback or empty
+        rawConfig = typeof mockup.config_json === 'string' ? JSON.parse(mockup.config_json) : (mockup.config_json || {})
+        maskUrl = mockup.mask_image // Likely undefined now
+    }
+
     // Deep clone to prevent mutating the original mockup object
     const config = JSON.parse(JSON.stringify(rawConfig))
+
+    console.log('[renderMockup] Config:', config)
+    console.log('[renderMockup] Has Transform:', !!config.transform)
+    console.log('[renderMockup] Has Mask Points:', !!(config.mask && config.mask.points))
 
     // Apply Overrides
     if (options.overrides) {
@@ -31,9 +47,9 @@ export async function renderMockup(mockup, productImg, options = {}) {
     const baseImg = options.baseImg || await loadImage(mockup.base_image_url)
     let maskImg = options.maskImg
 
-    if (!maskImg && mockup.mask_image) {
+    if (!maskImg && maskUrl) {
         try {
-            maskImg = await loadImage(mockup.mask_image)
+            maskImg = await loadImage(maskUrl)
         } catch (e) {
             console.error("Failed to load mask image", e)
         }

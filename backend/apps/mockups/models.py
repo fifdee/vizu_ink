@@ -19,20 +19,13 @@ class Mockup(models.Model):
     ]
 
     tags = models.JSONField(default=list, blank=True)
-    base_image = models.ImageField(upload_to='mockups/base/', blank=True, null=True)
-    base_image_url = models.URLField(blank=True)
-    config_json = models.JSONField(default=dict)
-    mask_image = models.ImageField(upload_to='mockups/masks/', blank=True, null=True)
-    thumbnail = models.ImageField(upload_to='mockups/thumbnails/', blank=True, null=True)
-    preview_thumbnail = models.ImageField(upload_to='mockups/previews/', blank=True, null=True)
+    base_image_path = models.CharField(max_length=1024, blank=True, null=True)
+    thumbnail_path = models.CharField(max_length=1024, blank=True, null=True)
+    preview_thumbnail_path = models.CharField(max_length=1024, blank=True, null=True)
     is_public = models.BooleanField(default=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-
-    def save(self, *args, **kwargs):
-        self.base_image_url = self.base_image.url if self.base_image else ''
-        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"Mockup {self.id}"
@@ -45,6 +38,17 @@ class Mockup(models.Model):
             models.Index(fields=['status']),
             models.Index(fields=['created_at']),
         ]
+
+
+class MockupLayer(models.Model):
+    mockup = models.ForeignKey(Mockup, on_delete=models.CASCADE, related_name='layers')
+    mask_image_path = models.CharField(max_length=1024, blank=True, null=True)
+    displacement_map_path = models.CharField(max_length=1024, blank=True, null=True)
+    config_json = models.JSONField(default=dict, blank=True)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['order']
 
 
 class GenerationTask(models.Model):

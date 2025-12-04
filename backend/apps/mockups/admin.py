@@ -2,7 +2,12 @@
 Admin configuration for mockups app.
 """
 from django.contrib import admin
-from .models import Mockup
+from .models import Mockup, MockupLayer
+
+
+class MockupLayerInline(admin.TabularInline):
+    model = MockupLayer
+    extra = 0
 
 
 @admin.register(Mockup)
@@ -10,17 +15,14 @@ class MockupAdmin(admin.ModelAdmin):
     list_display = ('id', 'creator', 'is_public', 'created_at')
     list_filter = ('is_public', 'created_at', 'creator')
     search_fields = ('creator__username',)
-    readonly_fields = ('created_at', 'updated_at', 'base_image_url', 'thumbnail')
-    filter_horizontal = ()
+    readonly_fields = ('created_at', 'updated_at')
+    inlines = [MockupLayerInline]
     fieldsets = (
         ('Podstawowe informacje', {
             'fields': ('creator',)
         }),
-        ('Obrazy', {
-            'fields': ('base_image', 'base_image_url', 'thumbnail')
-        }),
-        ('Konfiguracja', {
-            'fields': ('config_json',)
+        ('Obrazy (Paths)', {
+            'fields': ('base_image_path', 'thumbnail_path', 'preview_thumbnail_path')
         }),
         ('Widoczność', {
             'fields': ('is_public',)
@@ -38,3 +40,5 @@ class MockupAdmin(admin.ModelAdmin):
         if not request.user.is_superuser:
             return self.readonly_fields + ('creator',)
         return self.readonly_fields
+
+
