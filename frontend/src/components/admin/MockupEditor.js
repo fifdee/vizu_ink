@@ -1,7 +1,7 @@
 /*
  * Mockup Editor component for admin users.
  */
-import { getMockupDetail, updateMockup } from '../../services/mockupApi.js'
+import { getMockupDetail, updateMockup, getUploadUrl } from '../../services/mockupApi.js'
 import { MaskEditor } from '../editor/MaskEditor/index.js'
 import { transformEngine } from '../../services/transformEngine.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
@@ -335,8 +335,6 @@ function renderEditor(card, mockup) {
   const aiProgressBar = aiOverlay.querySelector('#ai-progress-bar')
   const aiProgressText = aiOverlay.querySelector('#ai-progress-text')
 
-  let currentConfig = (mockup.layers && mockup.layers.length > 0) ? mockup.layers[0].config_json : {}
-  let currentMaskUrl = (mockup.layers && mockup.layers.length > 0) ? mockup.layers[0].mask_image_url : null
   let currentImageUrl = mockup.base_image_url
   let autoSaveTimeout
 
@@ -730,73 +728,121 @@ function renderEditor(card, mockup) {
 
   function openMaskEditor() {
     modalEditorContainer.innerHTML = ''
+
+    // meaningful layers structure
+    const editorLayers = (mockup.layers || []).map(l => ({
+      id: l.id,
+      maskImageUrl: l.mask_image_url,
+      config: typeof l.config_json === 'string' ? JSON.parse(l.config_json) : (l.config_json || {})
+    }))
+
+    if (editorLayers.length === 0) {
+      // Init with one default layer
+      editorLayers.push({ id: 'new-1', maskImageUrl: null, config: {} })
+    }
+
     const maskEditor = MaskEditor({
       baseImageUrl: currentImageUrl,
-      maskImageUrl: currentMaskUrl,
-      configJson: JSON.stringify(currentConfig),
-      onSave: async (configStr, blob) => {
+      layers: editorLayers,
+      onSave: async (layersData, blob) => {
         try {
-          currentConfig = JSON.parse(configStr)
-          currentMaskUrl = URL.createObjectURL(blob)
+          const backendLayers = []
+          const tempLayers = []
 
-          if (!currentConfig.transform) {
-            console.error('Missing transform in config:', currentConfig)
-            throw new Error('Invalid configuration: Missing transform data')
+          // Function to upload file using presigned URL
+          const uploadFile = async (file, folder = 'masks') => {
+            const { url, key } = await getUploadUrl(file.name, file.type, folder)
+            await fetch(url, {
+              method: 'PUT',
+              body: file,
+              headers: { 'Content-Type': file.type }
+            })
+            return key
           }
 
-          // Generate Preview Thumbnail using shared renderer
-          const placeholderImg = await loadImage('/images/placeholder.webp')
+          for (let i = 0; i < layersData.length; i++) {
+            const l = layersData[i]
+            const layerPayload = {
+              id: l.id && String(l.id).startsWith('new') ? null : l.id,
+              config_json: l.config
+            }
 
-          // Create a temporary mockup object for the renderer
-          const tempMockup = {
-            base_image_url: currentImageUrl,
-            layers: [{
-              config_json: currentConfig,
-              mask_image_url: currentMaskUrl
-            }]
+            let maskUrl = l.maskImageUrl // Existing URL
+            if (l.maskBlob) {
+              const file = new File([l.maskBlob], `mask_${i}_${Date.now()}.png`, { type: 'image/png' })
+              layerPayload.mask_image_path = await uploadFile(file, 'masks')
+              maskUrl = URL.createObjectURL(l.maskBlob) // Temp URL for rendering
+            }
+
+            backendLayers.push(layerPayload)
+
+            tempLayers.push({
+              config_json: l.config,
+              mask_image_url: maskUrl
+            })
           }
-          // We need to pass the mask image element or blob URL to renderer if it's not yet saved/accessible via URL
-          // renderMockup handles blob URLs fine if we pass options
-          const maskImg = await loadImage(currentMaskUrl)
 
-          const result = await renderMockup(tempMockup, placeholderImg, {
-            baseImg: currentImage,
-            maskImg: maskImg,
-            force512: true
-          })
+          // Regenerate Thumbnail (Composite of ALL layers)
+          let compositeBlob = blob // Fallback
+          try {
+            const tempMockup = {
+              ...mockup,
+              layers: tempLayers,
+              base_image_url: currentImageUrl // Ensure we use the current base image
+            }
+
+            // Load Placeholder Image
+            let placeholderImg
+            try {
+              placeholderImg = await loadImage('/images/placeholder.webp')
+            } catch (e) {
+              console.warn("Failed to load placeholder.webp, using white canvas fallback", e)
+              const dummyCanvas = document.createElement('canvas')
+              dummyCanvas.width = 1000; dummyCanvas.height = 1000;
+              const dCtx = dummyCanvas.getContext('2d')
+              dCtx.fillStyle = '#FFFFFF'
+              dCtx.fillRect(0, 0, 1000, 1000)
+              placeholderImg = dummyCanvas
+            }
+
+            // Render
+            const result = await renderMockup(tempMockup, placeholderImg, {
+              baseImg: currentImage, // Reuse loaded image
+              force512: true
+            })
+            compositeBlob = result.blob
+
+          } catch (err) {
+            console.error("Failed to generate composite thumbnail", err)
+          }
 
           await saveChanges({
-            mask_image: blob,
-            config_json: configStr,
-            preview_thumbnail: result.blob
+            layers: backendLayers,
+            preview_thumbnail: compositeBlob
           })
 
-          // Manually update UI state
-          drawPreviewMask()
           modal.classList.add('hidden')
           if (maskWarning) maskWarning.classList.add('hidden')
 
-          // Update the mockup object locally so if we re-open it's correct
-          if (!mockup.layers) mockup.layers = []
-          if (mockup.layers.length === 0) mockup.layers.push({})
-          mockup.layers[0].config_json = currentConfig
-          mockup.layers[0].mask_image_url = currentMaskUrl
+          showMessage('Mask saved', 'success')
 
-          showMessage('Mask saved & preview generated', 'success')
+          // Reload to sync state
+          setTimeout(() => loadMockup(mockup.id, card), 500)
+
         } catch (e) {
           console.error(e)
-          showMessage('Error saving mask', 'error')
+          showMessage('Error saving mask: ' + e.message, 'error')
         }
       },
       onCancel: () => modal.classList.add('hidden')
     })
+
     modalEditorContainer.appendChild(maskEditor)
     modal.classList.remove('hidden')
 
     // Trigger background tag generation
     generateTagsBackground()
   }
-
   async function generateTagsBackground() {
     const currentTags = tagsInput.value.trim()
     if (currentTags) return
@@ -910,27 +956,38 @@ function renderEditor(card, mockup) {
       offsetY = (height - renderHeight) / 2
     }
 
-    if (currentMaskUrl) {
-      const maskImg = new Image()
-      maskImg.crossOrigin = 'anonymous'
-      maskImg.onload = () => {
-        ctx.save()
-        ctx.save()
-        ctx.globalAlpha = 0.5
-        ctx.drawImage(maskImg, offsetX, offsetY, renderWidth, renderHeight)
-        ctx.globalCompositeOperation = 'source-in'
-        ctx.fillStyle = '#3B82F6' // Blue
-        ctx.fillRect(0, 0, width, height)
-        ctx.restore()
-        drawTransformOverlay(ctx, offsetX, offsetY, renderWidth, renderHeight)
-      }
-      maskImg.src = currentMaskUrl
-    } else {
-      drawTransformOverlay(ctx, offsetX, offsetY, renderWidth, renderHeight)
+    // Loop through layers
+    if (mockup.layers && mockup.layers.length > 0) {
+      mockup.layers.forEach(layer => {
+        const config = typeof layer.config_json === 'string' ? JSON.parse(layer.config_json) : (layer.config_json || {})
+        const maskUrl = layer.mask_image_url
+
+        if (maskUrl) {
+          const maskImg = new Image()
+          maskImg.crossOrigin = 'anonymous'
+          maskImg.onload = () => {
+            ctx.save()
+            ctx.save()
+            ctx.globalAlpha = 0.5
+            ctx.drawImage(maskImg, offsetX, offsetY, renderWidth, renderHeight)
+            ctx.globalCompositeOperation = 'source-in'
+            ctx.fillStyle = '#3B82F6' // Blue
+            ctx.fillRect(0, 0, width, height)
+            ctx.restore()
+            drawTransformOverlay(ctx, offsetX, offsetY, renderWidth, renderHeight, config)
+            ctx.restore()
+          }
+          maskImg.src = maskUrl
+        } else {
+          drawTransformOverlay(ctx, offsetX, offsetY, renderWidth, renderHeight, config)
+        }
+      })
     }
   }
 
-  function drawTransformOverlay(ctx, offsetX, offsetY, renderWidth, renderHeight) {
+  function drawTransformOverlay(ctx, offsetX, offsetY, renderWidth, renderHeight, config) {
+    if (!config) return
+
     const mapX = (x) => offsetX + x * renderWidth
     const mapY = (y) => offsetY + y * renderHeight
 
@@ -938,10 +995,10 @@ function renderEditor(card, mockup) {
     function getPointAtUV(u, v, points) {
       if (!points || points.length < 4) return { x: mapX(u), y: mapY(v) } // Fallback
 
-      const p0 = points[0]
-      const p1 = points[1]
-      const p2 = points[2]
-      const p3 = points[3]
+      const p0 = Array.isArray(points[0]) ? { x: points[0][0], y: points[0][1] } : points[0]
+      const p1 = Array.isArray(points[1]) ? { x: points[1][0], y: points[1][1] } : points[1]
+      const p2 = Array.isArray(points[2]) ? { x: points[2][0], y: points[2][1] } : points[2]
+      const p3 = Array.isArray(points[3]) ? { x: points[3][0], y: points[3][1] } : points[3]
 
       const topX = p0.x * (1 - u) + p1.x * u
       const topY = p0.y * (1 - u) + p1.y * u
@@ -956,9 +1013,9 @@ function renderEditor(card, mockup) {
     }
 
     // 1. Print Area (Dashed Rectangle relative to Quad)
-    if (currentConfig.transform && currentConfig.transform.printArea && currentConfig.mask && currentConfig.mask.points) {
-      const pa = currentConfig.transform.printArea
-      const points = currentConfig.mask.points
+    if (config.transform && config.transform.printArea && config.mask && config.mask.points) {
+      const pa = config.transform.printArea
+      const points = config.mask.points
 
       const pTL = getPointAtUV(pa.x, pa.y, points)
       const pTR = getPointAtUV(pa.x + pa.w, pa.y, points)
@@ -979,9 +1036,9 @@ function renderEditor(card, mockup) {
       ctx.stroke()
 
       ctx.restore()
-    } else if (currentConfig.transform && currentConfig.transform.printArea) {
+    } else if (config.transform && config.transform.printArea) {
       // Fallback if no quad points (shouldn't happen usually if print area exists)
-      const pa = currentConfig.transform.printArea
+      const pa = config.transform.printArea
       ctx.save()
       ctx.strokeStyle = '#9CA3AF'
       ctx.lineWidth = 2
@@ -991,8 +1048,8 @@ function renderEditor(card, mockup) {
     }
 
     // 2. Warp Vectors (Arrows)
-    if (currentConfig.transform && currentConfig.transform.warpVectors) {
-      const vectors = currentConfig.transform.warpVectors
+    if (config.transform && config.transform.warpVectors) {
+      const vectors = config.transform.warpVectors
       ctx.save()
       ctx.strokeStyle = '#10B981' // Green
       ctx.lineWidth = 2
@@ -1024,9 +1081,9 @@ function renderEditor(card, mockup) {
     }
 
     // 3. Perspective Quad
-    if (currentConfig.mask && currentConfig.mask.points) {
-      const points = currentConfig.mask.points
-      const controlPoints = currentConfig.mask.controlPoints || [null, null, null, null]
+    if (config.mask && config.mask.points) {
+      const points = config.mask.points
+      const controlPoints = config.mask.controlPoints || [null, null, null, null]
       ctx.fillStyle = 'rgba(139, 92, 246, 0.3)'
       ctx.strokeStyle = '#8B5CF6'
       ctx.lineWidth = 2
@@ -1087,8 +1144,6 @@ function resizeImage(file, maxWidth, maxHeight, quality = 0.85) {
   })
 }
 
-
-
 function loadImage(url) {
   return new Promise((resolve, reject) => {
     const img = new Image()
@@ -1098,3 +1153,4 @@ function loadImage(url) {
     img.src = url
   })
 }
+

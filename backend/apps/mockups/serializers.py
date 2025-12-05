@@ -49,66 +49,97 @@ class MockupSerializer(serializers.ModelSerializer):
         return generate_presigned_get_url(obj.preview_thumbnail_path)
 
     def update(self, instance, validated_data):
-        # Handle layer updates (config_json, mask_image_path)
-        # We assume single layer for now as per current app logic
-        
-        # Extract layer-specific data from initial_data because they might not be in validated_data if not in fields
+        # Handle layer updates
         request_data = self.context['request'].data
-        
-        config_json = request_data.get('config_json')
-        mask_image_path = request_data.get('mask_image_path')
-        displacement_map_path = request_data.get('displacement_map_path')
+        layers_data = request_data.get('layers')
 
-        # Capture old paths for cleanup
+        # Capture old preview path for cleanup
         old_preview_path = instance.preview_thumbnail_path
-        old_mask_path = instance.layers.first().mask_image_path if instance.layers.exists() else None
 
         # Update Mockup fields
-        print(f"DEBUG: update request_data keys: {request_data.keys()}")
-        print(f"DEBUG: update validated_data keys: {validated_data.keys()}")
-        if 'preview_thumbnail_path' in request_data:
-            print(f"DEBUG: preview_thumbnail_path in request: {request_data['preview_thumbnail_path']}")
-        
         instance = super().update(instance, validated_data)
 
-        # Cleanup old preview
+        # Cleanup old preview if changed
         if old_preview_path and instance.preview_thumbnail_path and old_preview_path != instance.preview_thumbnail_path:
             try:
                 delete_object(old_preview_path)
-                print(f"Deleted old preview: {old_preview_path}")
             except Exception as e:
                 print(f"Failed to delete old preview: {e}")
 
-        # Update Layer
-        layer = instance.layers.first()
-        if not layer:
-            # Create if missing (shouldn't happen but good for safety)
-            layer = MockupLayer.objects.create(mockup=instance)
-        
-        if config_json is not None:
-            if isinstance(config_json, str):
+        # Update Layers
+        if layers_data:
+            # parsing logic if it came as a string (though DRF usually handles JSON, FormData might send it as string)
+            if isinstance(layers_data, str):
                 try:
-                    layer.config_json = json.loads(config_json)
-                except:
-                    pass # Keep as is or handle error
-            else:
-                layer.config_json = config_json
-        
-        if mask_image_path:
-            layer.mask_image_path = mask_image_path
-            
-        if displacement_map_path:
-            layer.displacement_map_path = displacement_map_path
-            
-        layer.save()
+                    layers_data = json.loads(layers_data)
+                except json.JSONDecodeError:
+                    print("Error decoding layers JSON")
+                    layers_data = []
 
-        # Cleanup old mask
-        if old_mask_path and layer.mask_image_path and old_mask_path != layer.mask_image_path:
-             try:
-                delete_object(old_mask_path)
-                print(f"Deleted old mask: {old_mask_path}")
-             except Exception as e:
-                print(f"Failed to delete old mask: {e}")
+            # Current layers map {id: layer_obj}
+            current_layers = {layer.id: layer for layer in instance.layers.all()}
+            
+            # Keep track of processed layer IDs to identify deletions if we choose to implement sync
+            # For now, we will update/create. We won't delete layers that are not in the list unless explicitly requested, 
+            # BUT the user requirement says "Layer 1 cannot be deleted". 
+            # If we want to support deleting Layer 2, we need sync logic.
+            
+            processed_ids = []
+
+            for index, layer_data in enumerate(layers_data):
+                layer_id = layer_data.get('id')
+                layer_obj = None
+
+                if layer_id and int(layer_id) in current_layers:
+                    layer_obj = current_layers[int(layer_id)]
+                else:
+                    layer_obj = MockupLayer(mockup=instance)
+                
+                # Update fields
+                layer_defaults = {
+                    'order': index,
+                    'config_json': layer_data.get('config_json', {})
+                }
+                
+                # Handle Image Paths (passed from views/serializer context if uploaded via other means, 
+                # OR we might need to handle them if they are passed in this payload.
+                # In our case, `MockupSerializer` handles `update` call. 
+                # If we upload files, they come as separate fields usually, or we need to map them.
+                # However, the previous implementation handled `mask_image_path` from top-level request_data.
+                # Now that we have multiple layers, the files might be indexed or we pass paths directly.
+                # Let's assume the frontend uploads files separately or we rely on `mask_image_path` in the layer object if it's just a path string.
+                # If we are strictly sending paths (strings) in `layers` list, we can just assign them.
+                
+                if 'mask_image_path' in layer_data:
+                    layer_defaults['mask_image_path'] = layer_data['mask_image_path']
+                
+                if 'displacement_map_path' in layer_data:
+                    layer_defaults['displacement_map_path'] = layer_data['displacement_map_path']
+
+                # Assign values
+                for key, value in layer_defaults.items():
+                    setattr(layer_obj, key, value)
+                
+                layer_obj.save()
+                processed_ids.append(layer_obj.id)
+
+            # Optional: Delete layers not in the list (SYNC), protecting Layer 1 if needed?
+            # User said "Layer 1 cannot be deleted". So we ensure at least one layer remains or check index/order.
+            # Let's implement full sync (delete missing).
+            
+            for existing_id, existing_layer in current_layers.items():
+                if existing_id not in processed_ids:
+                    # We can delete it, but let's check if it's the "first" layer just to be safe?
+                    # Actually, frontend logic dictates Layer 1. Backend just stores data.
+                    # If frontend sends 1 layer, we keep 1. If 0, we shouldn't allow saving empty?
+                    
+                    # Also need to clean up files
+                    if existing_layer.mask_image_path:
+                        try:
+                            delete_object(existing_layer.mask_image_path)
+                        except:
+                            pass
+                    existing_layer.delete()
 
         return instance
 

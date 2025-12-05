@@ -223,7 +223,7 @@ Return ONLY the final refactored prompt. Do not add any conversational text.
                 }
             ]
 
-            model_id = "amazon.nova-micro-v1:0" 
+            model_id = "amazon.nova-lite-v1:0" 
             
             body = json.dumps({
                 "inferenceConfig": {
@@ -270,7 +270,7 @@ Return ONLY the final refactored prompt. Do not add any conversational text.
                 {
                     "taskType": "imageInference",
                     "taskUUID": str(uuid.uuid4()),
-                    "modelId": "runware:400@1", 
+                    "modelId": "runware:100@1", 
                     "positivePrompt": refactored_prompt,
                     "width": 1024,
                     "height": 1024,

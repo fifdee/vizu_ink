@@ -11,6 +11,42 @@ export function createEditorUI(callbacks) {
   const sidebar = document.createElement('div')
   sidebar.className = 'w-80 flex-shrink-0 border-r border-gray-200 bg-white overflow-y-auto flex flex-col'
 
+  // 0. Layers Management
+  const layersSection = document.createElement('div')
+  layersSection.className = 'p-4 border-b border-gray-200 space-y-3'
+
+  const layersHeader = document.createElement('div')
+  layersHeader.className = 'flex justify-between items-center'
+  layersHeader.innerHTML = `<h3 class="text-sm font-semibold text-gray-900">Layers</h3>`
+
+  // Layer Buttons
+  const layerActions = document.createElement('div')
+  layerActions.className = 'flex space-x-2'
+
+  const addLayerBtn = document.createElement('button')
+  addLayerBtn.className = 'p-1.5 text-primary-600 hover:bg-primary-50 rounded transition-colors'
+  addLayerBtn.title = 'Add Layer'
+  addLayerBtn.innerHTML = `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>`
+
+  const removeLayerBtn = document.createElement('button')
+  removeLayerBtn.className = 'p-1.5 text-red-600 hover:bg-red-50 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
+  removeLayerBtn.title = 'Remove Layer'
+  removeLayerBtn.innerHTML = `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>`
+
+  layerActions.appendChild(addLayerBtn)
+  layerActions.appendChild(removeLayerBtn)
+  layersHeader.appendChild(layerActions)
+  layersSection.appendChild(layersHeader)
+
+  // Layers List (Select)
+  // Using a custom list or just a select for simplicity?
+  // Let's use a nice styled select or list. Since we only have "Layer 1", "Layer 2", a list of toggle buttons is good.
+  const layerList = document.createElement('div')
+  layerList.className = 'space-y-1 max-h-32 overflow-y-auto'
+  layersSection.appendChild(layerList)
+
+  sidebar.appendChild(layersSection)
+
   // 1. Tabs
   const tabsContainer = document.createElement('div')
   tabsContainer.className = 'flex border-b border-gray-200'
@@ -460,7 +496,10 @@ export function createEditorUI(callbacks) {
       softnessInput: softnessSection.querySelector('#edge-softness'),
       softnessVal: softnessSection.querySelector('#softness-val'),
       productColorInput: colorInput,
-      resetColorBtn
+      resetColorBtn,
+      addLayerBtn,
+      removeLayerBtn,
+      layerList
     }
   }
 }
