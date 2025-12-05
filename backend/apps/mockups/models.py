@@ -67,3 +67,25 @@ class GenerationTask(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+
+# SIGNALS for File Cleanup
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
+from apps.common.utils.r2 import delete_object
+
+@receiver(post_delete, sender=Mockup)
+def cleanup_mockup_files(sender, instance, **kwargs):
+    if instance.base_image_path:
+        delete_object(instance.base_image_path)
+    if instance.thumbnail_path:
+        delete_object(instance.thumbnail_path)
+    if instance.preview_thumbnail_path:
+        delete_object(instance.preview_thumbnail_path)
+
+@receiver(post_delete, sender=MockupLayer)
+def cleanup_layer_files(sender, instance, **kwargs):
+    if instance.mask_image_path:
+        delete_object(instance.mask_image_path)
+    if instance.displacement_map_path:
+        delete_object(instance.displacement_map_path)
+

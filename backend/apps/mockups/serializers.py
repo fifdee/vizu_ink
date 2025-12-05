@@ -53,18 +53,32 @@ class MockupSerializer(serializers.ModelSerializer):
         request_data = self.context['request'].data
         layers_data = request_data.get('layers')
 
-        # Capture old preview path for cleanup
+        # Capture old paths for cleanup
         old_preview_path = instance.preview_thumbnail_path
+        old_base_image_path = instance.base_image_path
+        old_thumbnail_path = instance.thumbnail_path
 
         # Update Mockup fields
         instance = super().update(instance, validated_data)
 
-        # Cleanup old preview if changed
+        # Cleanup old files if changed
         if old_preview_path and instance.preview_thumbnail_path and old_preview_path != instance.preview_thumbnail_path:
             try:
                 delete_object(old_preview_path)
             except Exception as e:
                 print(f"Failed to delete old preview: {e}")
+
+        if old_base_image_path and instance.base_image_path and old_base_image_path != instance.base_image_path:
+            try:
+                delete_object(old_base_image_path)
+            except Exception as e:
+                print(f"Failed to delete old base image: {e}")
+
+        if old_thumbnail_path and instance.thumbnail_path and old_thumbnail_path != instance.thumbnail_path:
+            try:
+                delete_object(old_thumbnail_path)
+            except Exception as e:
+                print(f"Failed to delete old thumbnail: {e}")
 
         # Update Layers
         if layers_data:
@@ -90,8 +104,25 @@ class MockupSerializer(serializers.ModelSerializer):
                 layer_id = layer_data.get('id')
                 layer_obj = None
 
+                # Checking for existing layer to handle file cleanup
                 if layer_id and int(layer_id) in current_layers:
                     layer_obj = current_layers[int(layer_id)]
+                    
+                    # CLEANUP: Check if files are being replaced and delete old ones
+                    if 'mask_image_path' in layer_data and layer_data['mask_image_path'] != layer_obj.mask_image_path:
+                         if layer_obj.mask_image_path:
+                             try:
+                                 delete_object(layer_obj.mask_image_path)
+                             except Exception as e:
+                                 print(f"Failed to delete old mask: {e}")
+
+                    if 'displacement_map_path' in layer_data and layer_data['displacement_map_path'] != layer_obj.displacement_map_path:
+                         if layer_obj.displacement_map_path:
+                             try:
+                                 delete_object(layer_obj.displacement_map_path)
+                             except Exception as e:
+                                 print(f"Failed to delete old displacement map: {e}")
+
                 else:
                     layer_obj = MockupLayer(mockup=instance)
                 
@@ -100,15 +131,6 @@ class MockupSerializer(serializers.ModelSerializer):
                     'order': index,
                     'config_json': layer_data.get('config_json', {})
                 }
-                
-                # Handle Image Paths (passed from views/serializer context if uploaded via other means, 
-                # OR we might need to handle them if they are passed in this payload.
-                # In our case, `MockupSerializer` handles `update` call. 
-                # If we upload files, they come as separate fields usually, or we need to map them.
-                # However, the previous implementation handled `mask_image_path` from top-level request_data.
-                # Now that we have multiple layers, the files might be indexed or we pass paths directly.
-                # Let's assume the frontend uploads files separately or we rely on `mask_image_path` in the layer object if it's just a path string.
-                # If we are strictly sending paths (strings) in `layers` list, we can just assign them.
                 
                 if 'mask_image_path' in layer_data:
                     layer_defaults['mask_image_path'] = layer_data['mask_image_path']
@@ -123,22 +145,21 @@ class MockupSerializer(serializers.ModelSerializer):
                 layer_obj.save()
                 processed_ids.append(layer_obj.id)
 
-            # Optional: Delete layers not in the list (SYNC), protecting Layer 1 if needed?
-            # User said "Layer 1 cannot be deleted". So we ensure at least one layer remains or check index/order.
-            # Let's implement full sync (delete missing).
-            
+            # Delete layers not in the list (SYNC)
             for existing_id, existing_layer in current_layers.items():
                 if existing_id not in processed_ids:
-                    # We can delete it, but let's check if it's the "first" layer just to be safe?
-                    # Actually, frontend logic dictates Layer 1. Backend just stores data.
-                    # If frontend sends 1 layer, we keep 1. If 0, we shouldn't allow saving empty?
-                    
-                    # Also need to clean up files
+                    # Clean up files before deletion
                     if existing_layer.mask_image_path:
                         try:
                             delete_object(existing_layer.mask_image_path)
                         except:
                             pass
+                    if existing_layer.displacement_map_path:
+                         try:
+                             delete_object(existing_layer.displacement_map_path)
+                         except:
+                             pass
+                             
                     existing_layer.delete()
 
         return instance

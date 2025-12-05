@@ -407,6 +407,10 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
 
     // Apply Shading (ONLY for real images)
     if (shouldUseRealImage) {
+        // SCENARIO 1: Real Image. Apply Masking & Shading.
+
+        const scaleFactor = Math.max(previewCanvas.width, previewCanvas.height) / 1024
+
         const tempCanvas = document.createElement('canvas')
         tempCanvas.width = previewCanvas.width
         tempCanvas.height = previewCanvas.height
@@ -457,7 +461,7 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         blurCanvas.width = previewCanvas.width
         blurCanvas.height = previewCanvas.height
         const blurCtx = blurCanvas.getContext('2d')
-        blurCtx.filter = 'blur(2px)'
+        blurCtx.filter = `blur(${2 * scaleFactor}px)`
         blurCtx.drawImage(baseImg, 0, 0)
         const blurData = blurCtx.getImageData(0, 0, previewCanvas.width, previewCanvas.height).data
         const texID = texCtx.createImageData(previewCanvas.width, previewCanvas.height)
@@ -509,7 +513,7 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         softHlCanvas.width = previewCanvas.width
         softHlCanvas.height = previewCanvas.height
         const softHlCtx = softHlCanvas.getContext('2d')
-        softHlCtx.filter = 'blur(5px)'
+        softHlCtx.filter = `blur(${5 * scaleFactor}px)`
         softHlCtx.drawImage(hlCanvas, 0, 0)
 
         if (transformedCanvas) {
