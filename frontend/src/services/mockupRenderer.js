@@ -192,10 +192,10 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 colorCtx.fillStyle = config.transform.productColor
                 colorCtx.fillRect(0, 0, imgWidth, imgHeight)
 
-                // KNOCKOUT: Remove color where graphic exists
-                colorCtx.globalCompositeOperation = 'destination-out'
-
                 if (fit === 'cover') {
+                    // KNOCKOUT: Remove color where graphic exists
+                    colorCtx.globalCompositeOperation = 'destination-out'
+
                     // MODE: COVER -> Prioritize killing bleed (Dilation)
                     const scaleFactor = Math.max(imgWidth, imgHeight) / 1000
                     const dilationRadius = Math.max(2, Math.ceil(2 * scaleFactor))
@@ -204,17 +204,6 @@ export async function renderMockup(mockup, productImg, options = {}) {
                             if (transformedCanvas.width === imgWidth) colorCtx.drawImage(transformedCanvas, ox, oy)
                             else colorCtx.drawImage(transformedCanvas, ox, oy, imgWidth, imgHeight)
                         }
-                    }
-                } else {
-                    // MODE: FIT/CONTAIN -> Prioritize clean edges (No Halo)
-                    if (transformedCanvas.width === imgWidth) {
-                        colorCtx.drawImage(transformedCanvas, 0, 0)
-                        colorCtx.drawImage(transformedCanvas, 0, 0)
-                        colorCtx.drawImage(transformedCanvas, 0, 0)
-                    } else {
-                        colorCtx.drawImage(transformedCanvas, 0, 0, imgWidth, imgHeight)
-                        colorCtx.drawImage(transformedCanvas, 0, 0, imgWidth, imgHeight)
-                        colorCtx.drawImage(transformedCanvas, 0, 0, imgWidth, imgHeight)
                     }
                 }
 
