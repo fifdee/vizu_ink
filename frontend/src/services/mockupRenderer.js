@@ -84,26 +84,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             }
         }
 
-        // 1.5 Product Color (if set)
-        if (config.transform && config.transform.productColor) {
-            const colorCanvas = document.createElement('canvas')
-            colorCanvas.width = imgWidth
-            colorCanvas.height = imgHeight
-            const colorCtx = colorCanvas.getContext('2d')
-
-            // Fill with color
-            colorCtx.fillStyle = config.transform.productColor
-            colorCtx.fillRect(0, 0, imgWidth, imgHeight)
-
-            // Mask to Clipping Mask
-            maskLayer(colorCanvas, maskImg, config)
-
-            // Blend with Base (Multiply)
-            ctx.save()
-            ctx.globalCompositeOperation = 'multiply'
-            ctx.drawImage(colorCanvas, 0, 0)
-            ctx.restore()
-        }
+        // 1.5 Product Color - MOVED below to allow knockout by product graphic
 
         // Copy clean product for this layer (to apply brightness/transform independently if needed)
         // Note: Brightness correction is global-ish but heavily dependent on the mask area.
@@ -135,7 +116,21 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
         // 2. Product Transformation
         let transformedCanvas = null;
-        const fit = config.transform?.fit || 'cover'
+        // Resolve Fit Mode
+        let fit = config.transform?.fit
+        const placement = config.transform?.placement
+
+        if (!fit) {
+            if (placement === 'auto') {
+                const hasTransparency = transformEngine.detectTransparency(productImg)
+                fit = hasTransparency ? 'fit' : 'cover'
+            } else if (placement) {
+                fit = placement
+            } else {
+                fit = 'cover'
+            }
+        }
+
         const position = config.transform?.position || 'center'
         const verticalAlign = config.transform?.verticalAlign || 'center'
         const horizontalAlign = config.transform?.horizontalAlign || 'center'
@@ -180,13 +175,62 @@ export async function renderMockup(mockup, productImg, options = {}) {
                     offsets: config.transform.offsets
                 })
             }
+
         } else if (config.mask && config.mask.points) {
             transformedCanvas = layerProductCanvas
         }
 
         if (transformedCanvas) {
+            // 1.5 Apply Product Color (With Knockout)
+            if (config.transform && config.transform.productColor) {
+                const colorCanvas = document.createElement('canvas')
+                colorCanvas.width = imgWidth
+                colorCanvas.height = imgHeight
+                const colorCtx = colorCanvas.getContext('2d')
+
+                // Fill with color
+                colorCtx.fillStyle = config.transform.productColor
+                colorCtx.fillRect(0, 0, imgWidth, imgHeight)
+
+                // KNOCKOUT: Remove color where graphic exists
+                colorCtx.globalCompositeOperation = 'destination-out'
+
+                if (fit === 'cover') {
+                    // MODE: COVER -> Prioritize killing bleed (Dilation)
+                    const scaleFactor = Math.max(imgWidth, imgHeight) / 1000
+                    const dilationRadius = Math.max(2, Math.ceil(2 * scaleFactor))
+                    for (let ox = -dilationRadius; ox <= dilationRadius; ox++) {
+                        for (let oy = -dilationRadius; oy <= dilationRadius; oy++) {
+                            if (transformedCanvas.width === imgWidth) colorCtx.drawImage(transformedCanvas, ox, oy)
+                            else colorCtx.drawImage(transformedCanvas, ox, oy, imgWidth, imgHeight)
+                        }
+                    }
+                } else {
+                    // MODE: FIT/CONTAIN -> Prioritize clean edges (No Halo)
+                    if (transformedCanvas.width === imgWidth) {
+                        colorCtx.drawImage(transformedCanvas, 0, 0)
+                        colorCtx.drawImage(transformedCanvas, 0, 0)
+                        colorCtx.drawImage(transformedCanvas, 0, 0)
+                    } else {
+                        colorCtx.drawImage(transformedCanvas, 0, 0, imgWidth, imgHeight)
+                        colorCtx.drawImage(transformedCanvas, 0, 0, imgWidth, imgHeight)
+                        colorCtx.drawImage(transformedCanvas, 0, 0, imgWidth, imgHeight)
+                    }
+                }
+
+                // Mask to Clipping Mask
+                maskLayer(colorCanvas, maskImg, config)
+
+                // Blend with Base (Multiply)
+                ctx.save()
+                ctx.globalCompositeOperation = 'multiply'
+                ctx.drawImage(colorCanvas, 0, 0)
+                ctx.restore()
+            }
+
             // Refine Edges
-            transformedCanvas = refineEdge(transformedCanvas, 1, 1)
+            const erosion = fit === 'cover' ? 1 : 0
+            transformedCanvas = refineEdge(transformedCanvas, erosion, 1)
 
             const productLayer = document.createElement('canvas')
             productLayer.width = canvas.width
@@ -198,6 +242,21 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
             maskLayer(productLayer, maskImg, config)
             ctx.drawImage(productLayer, 0, 0)
+        } else {
+            // If no graphic, still render product color if set
+            if (config.transform && config.transform.productColor) {
+                const colorCanvas = document.createElement('canvas')
+                colorCanvas.width = imgWidth
+                colorCanvas.height = imgHeight
+                const colorCtx = colorCanvas.getContext('2d')
+                colorCtx.fillStyle = config.transform.productColor
+                colorCtx.fillRect(0, 0, imgWidth, imgHeight)
+                maskLayer(colorCanvas, maskImg, config)
+                ctx.save()
+                ctx.globalCompositeOperation = 'multiply'
+                ctx.drawImage(colorCanvas, 0, 0)
+                ctx.restore()
+            }
         }
 
         // 3. Shading & Blending

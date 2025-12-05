@@ -165,26 +165,7 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
     prevCtx.drawImage(baseImg, 0, 0, baseImg.naturalWidth, baseImg.naturalHeight)
 
     // Apply Product Color (if set)
-    if (productColor) {
-        const colorCanvas = document.createElement('canvas')
-        colorCanvas.width = baseImg.naturalWidth
-        colorCanvas.height = baseImg.naturalHeight
-        const colorCtx = colorCanvas.getContext('2d')
 
-        // Fill with color
-        colorCtx.fillStyle = productColor
-        colorCtx.fillRect(0, 0, colorCanvas.width, colorCanvas.height)
-
-        // Mask to Clipping Mask
-        colorCtx.globalCompositeOperation = 'destination-in'
-        colorCtx.drawImage(effectiveMaskCanvas, 0, 0, colorCanvas.width, colorCanvas.height)
-
-        // Blend with Base (Multiply)
-        prevCtx.save()
-        prevCtx.globalCompositeOperation = 'multiply'
-        prevCtx.drawImage(colorCanvas, 0, 0)
-        prevCtx.restore()
-    }
 
     // Transform Product
     let transformedCanvas = null
@@ -336,8 +317,57 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
     }
 
     if (transformedCanvas) {
-        // Refine Edges (Erosion + Smoothing) - Same as mockupRenderer.js
-        transformedCanvas = refineEdge(transformedCanvas, 1, 0)
+        // 1.5 Apply Product Color (With Knockout)
+        if (productColor) {
+            const colorCanvas = document.createElement('canvas')
+            colorCanvas.width = baseImg.naturalWidth
+            colorCanvas.height = baseImg.naturalHeight
+            const colorCtx = colorCanvas.getContext('2d')
+
+            // Fill with color
+            colorCtx.fillStyle = productColor
+            colorCtx.fillRect(0, 0, colorCanvas.width, colorCanvas.height)
+
+            // KNOCKOUT: Remove color where graphic exists
+            colorCtx.globalCompositeOperation = 'destination-out'
+
+            if (fit === 'cover') {
+                // MODE: COVER -> Prioritize killing bleed (Dilation)
+                const scaleFactor = Math.max(baseImg.naturalWidth, baseImg.naturalHeight) / 1000
+                const dilationRadius = Math.max(2, Math.ceil(2 * scaleFactor))
+                for (let ox = -dilationRadius; ox <= dilationRadius; ox++) {
+                    for (let oy = -dilationRadius; oy <= dilationRadius; oy++) {
+                        if (transformedCanvas.width === baseImg.naturalWidth) colorCtx.drawImage(transformedCanvas, ox, oy)
+                        else colorCtx.drawImage(transformedCanvas, ox, oy, baseImg.naturalWidth, baseImg.naturalHeight)
+                    }
+                }
+            } else {
+                // MODE: FIT/CONTAIN -> Prioritize clean edges (No Halo)
+                if (transformedCanvas.width === baseImg.naturalWidth) {
+                    colorCtx.drawImage(transformedCanvas, 0, 0)
+                    colorCtx.drawImage(transformedCanvas, 0, 0)
+                    colorCtx.drawImage(transformedCanvas, 0, 0)
+                } else {
+                    colorCtx.drawImage(transformedCanvas, 0, 0, baseImg.naturalWidth, baseImg.naturalHeight)
+                    colorCtx.drawImage(transformedCanvas, 0, 0, baseImg.naturalWidth, baseImg.naturalHeight)
+                    colorCtx.drawImage(transformedCanvas, 0, 0, baseImg.naturalWidth, baseImg.naturalHeight)
+                }
+            }
+
+            // Mask to Clipping Mask
+            colorCtx.globalCompositeOperation = 'destination-in'
+            colorCtx.drawImage(effectiveMaskCanvas, 0, 0, colorCanvas.width, colorCanvas.height)
+
+            // Blend with Base (Multiply)
+            prevCtx.save()
+            prevCtx.globalCompositeOperation = 'multiply'
+            prevCtx.drawImage(colorCanvas, 0, 0)
+            prevCtx.restore()
+        }
+
+        // Refine Edges
+        const erosion = fit === 'cover' ? 1 : 0
+        transformedCanvas = refineEdge(transformedCanvas, erosion, 1)
 
         if (shouldUseRealImage) {
             // SCENARIO 1: Real Image. Apply Masking & Shading.
@@ -361,7 +391,30 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
             // Draw Raw Output. If debug=true, this is the wireframe on transparent.
             prevCtx.drawImage(transformedCanvas, 0, 0)
         }
+    } else {
+        // FALLBACK: If no graphic, still render product color if set
+        if (productColor) {
+            const colorCanvas = document.createElement('canvas')
+            colorCanvas.width = baseImg.naturalWidth
+            colorCanvas.height = baseImg.naturalHeight
+            const colorCtx = colorCanvas.getContext('2d')
+
+            // Fill with color
+            colorCtx.fillStyle = productColor
+            colorCtx.fillRect(0, 0, colorCanvas.width, colorCanvas.height)
+
+            // Mask to Clipping Mask
+            colorCtx.globalCompositeOperation = 'destination-in'
+            colorCtx.drawImage(effectiveMaskCanvas, 0, 0, colorCanvas.width, colorCanvas.height)
+
+            // Blend with Base (Multiply)
+            prevCtx.save()
+            prevCtx.globalCompositeOperation = 'multiply'
+            prevCtx.drawImage(colorCanvas, 0, 0)
+            prevCtx.restore()
+        }
     }
+
 
     // Apply Shading (ONLY for real images)
     if (shouldUseRealImage) {
