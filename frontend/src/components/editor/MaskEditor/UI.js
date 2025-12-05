@@ -255,7 +255,7 @@ export function createEditorUI(callbacks) {
   colorInput.type = 'color'
   colorInput.id = 'product-color'
   colorInput.className = 'h-8 w-14 p-0 border-0 rounded cursor-pointer'
-  colorInput.value = '#FACC15' // Default, though we'll handle null logic in index.js
+  colorInput.value = '#c36dbe' // Default, though we'll handle null logic in index.js
 
   const resetColorBtn = document.createElement('button')
   resetColorBtn.id = 'reset-color'

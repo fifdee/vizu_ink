@@ -17,7 +17,7 @@ export const Navbar = () => {
   const logo = document.createElement('div')
   logo.className = 'flex items-center'
   logo.innerHTML = `
-    <h1 class="text-xl font-bold text-primary-600">vizu.ink</h1>
+    <img src="/images/logo.webp" alt="vizu.ink" class="h-16 w-auto" />
   `
 
   // Desktop Menu

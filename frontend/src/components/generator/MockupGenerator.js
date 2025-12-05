@@ -82,8 +82,8 @@ export const MockupGenerator = () => {
                 </div>
             </div>
             <div class="flex items-center space-x-2" id="color-input-container" class="transition-opacity">
-                <input type="color" id="override-color-picker" value="#FACC15" class="h-8 w-8 p-0 border border-gray-300 rounded cursor-pointer">
-                <input type="text" id="override-color-text" value="#FACC15" class="flex-1 text-xs border border-gray-300 rounded px-2 py-1.5">
+                <input type="color" id="override-color-picker" value="#c36dbe" class="h-8 w-8 p-0 border border-gray-300 rounded cursor-pointer">
+                <input type="text" id="override-color-text" value="#c36dbe" class="flex-1 text-xs border border-gray-300 rounded px-2 py-1.5">
             </div>
         </div>
 

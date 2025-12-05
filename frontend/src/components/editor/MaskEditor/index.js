@@ -75,7 +75,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         foldEraserSize: 20,
 
         // Product Color (Per Layer)
-        productColor: '#FACC15'
+        productColor: '#c36dbe'
     }
 
     state.img.crossOrigin = 'anonymous'
@@ -112,7 +112,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             warpVectors: [],
             printArea: null,
             foldExclusionData: null,
-            productColor: '#FACC15',
+            productColor: '#c36dbe',
             edgeSoftness: 2
         }
 
@@ -367,7 +367,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         state.maskControlPoints = [...l.maskControlPoints.map(cp => cp ? { ...cp } : null)]
         state.warpVectors = [...l.warpVectors.map(v => ({ ...v }))]
         state.printArea = l.printArea ? { ...l.printArea } : null
-        state.productColor = l.productColor || '#FACC15'
+        state.productColor = l.productColor || '#c36dbe'
         state.edgeSoftness = l.edgeSoftness || 2
 
         // Update maskCtx references
@@ -1191,8 +1191,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             saveEditorState()
         }
         elements.resetColorBtn.onclick = () => {
-            state.productColor = '#FACC15'
-            elements.productColorInput.value = '#FACC15'
+            state.productColor = '#c36dbe'
+            elements.productColorInput.value = '#c36dbe'
             needsPerspectiveUpdate = true
             requestAnimationFrame(updateTransform)
             saveEditorState()
