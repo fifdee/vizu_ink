@@ -2,7 +2,7 @@
 Main App component.
 */
 import { isAuthenticated, isAdmin } from './services/auth.js'
-import { Login } from './components/auth/Login.js'
+import { Login, Register } from './components/auth/Login.js'
 import { Dashboard } from './components/user/Dashboard.js'
 import { MyTemplates } from './components/admin/MyTemplates.js'
 import { MockupCreator } from './components/admin/MockupCreator.js'
@@ -12,50 +12,90 @@ import { RecentGenerations } from './components/user/RecentGenerations.js'
 import { Layout } from './components/common/Layout.js'
 
 export default function App() {
-  // If not authenticated, show Login
-  if (!isAuthenticated()) {
-    return Login()
-  }
+  // Root container for app
+  const appContainer = document.createElement('div')
+  appContainer.className = 'h-screen w-full'
 
-  // Create Layout once
-  const layout = Layout('') // Start with empty content
+  // Initialize Layout once (to preserve state/sidebar if needed, though we might re-render it)
+  // Actually, for cleaner switching, we might want to re-render Layout when entering app mode
+  // But to keep it simple and performant, let's keep one instance and attach/detach.
+  const layout = Layout('')
   const mainContent = layout.querySelector('main')
+
+  // Helper to handle Auth Redirects
+  const handleAuthRedirects = (hash) => {
+    if (!isAuthenticated() && hash !== '#generator' && hash !== '#login' && hash !== '#register') {
+      // Default unauth behavior: go to login
+      window.location.hash = '#login'
+      return true
+    }
+    return false
+  }
 
   // Router Function
   const router = () => {
-    const hash = window.location.hash || '#dashboard'
-    let pageContent = null
+    let hash = window.location.hash || '#dashboard'
 
-    // Clear current content
-    mainContent.innerHTML = ''
-
-    if (hash === '#generator') {
-      pageContent = MockupGenerator()
-    } else if (hash === '#recent-generations') {
-      pageContent = RecentGenerations()
-    } else if (hash.startsWith('#mockup-templates/create')) {
-      pageContent = MockupCreator()
-    } else if (hash.startsWith('#mockup-templates/edit/')) {
-      const mockupId = hash.split('/')[2]
-      if (mockupId) {
-        pageContent = MockupEditor({ mockupId })
-      } else {
-        window.location.hash = '#mockup-templates'
-        return
-      }
-    } else if (hash.startsWith('#mockup-templates')) {
-      // "Mockup Templates" page - accessible to all logged in users
-      pageContent = MyTemplates()
-    } else {
-      // Default to Dashboard
-      pageContent = Dashboard()
+    // 1. Redirect if root and anonymous
+    if ((!hash || hash === '#dashboard') && !isAuthenticated()) {
+      window.location.hash = '#generator'
+      return
     }
 
-    // Append new content
-    if (pageContent instanceof Node) {
-      mainContent.appendChild(pageContent)
-    } else if (typeof pageContent === 'string') {
-      mainContent.innerHTML = pageContent
+    // 2. Auth Guard
+    if (handleAuthRedirects(hash)) return
+
+    // 3. Route Handling
+    appContainer.innerHTML = '' // Clear root
+
+    if (hash === '#login') {
+      if (isAuthenticated()) {
+        window.location.hash = '#dashboard'
+        return
+      }
+      appContainer.appendChild(Login())
+    } else if (hash === '#register') {
+      if (isAuthenticated()) {
+        window.location.hash = '#dashboard'
+        return
+      }
+      appContainer.appendChild(Register())
+    } else {
+      // APP ROUTES (Render inside Layout)
+      let pageContent = null
+
+      // Clear layout main content
+      mainContent.innerHTML = ''
+
+      if (hash === '#generator') {
+        pageContent = MockupGenerator()
+      } else if (hash === '#recent-generations') {
+        pageContent = RecentGenerations()
+      } else if (hash.startsWith('#mockup-templates/create')) {
+        pageContent = MockupCreator()
+      } else if (hash.startsWith('#mockup-templates/edit/')) {
+        const mockupId = hash.split('/')[2]
+        if (mockupId) {
+          pageContent = MockupEditor({ mockupId })
+        } else {
+          window.location.hash = '#mockup-templates'
+          return
+        }
+      } else if (hash.startsWith('#mockup-templates')) {
+        pageContent = MyTemplates()
+      } else {
+        pageContent = Dashboard()
+      }
+
+      // Append content to Layout
+      if (pageContent instanceof Node) {
+        mainContent.appendChild(pageContent)
+      } else if (typeof pageContent === 'string') {
+        mainContent.innerHTML = pageContent
+      }
+
+      // Append Layout to Root
+      appContainer.appendChild(layout)
     }
   }
 
@@ -65,5 +105,5 @@ export default function App() {
   // Initial Route
   router()
 
-  return layout
+  return appContainer
 }

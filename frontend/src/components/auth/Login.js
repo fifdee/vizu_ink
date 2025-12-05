@@ -70,14 +70,23 @@ export const Login = () => {
     }
   }
 
+  const generatorLink = document.createElement('p')
+  generatorLink.className = 'text-center text-sm text-slate-500 mt-6'
+  generatorLink.innerHTML = `
+    <a href="#generator" class="flex items-center justify-center gap-2 hover:text-slate-800 transition-colors">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+      Back to Generator
+    </a>
+  `
+
   loginCard.appendChild(header)
   loginCard.appendChild(form)
   loginCard.appendChild(registerLink)
+  loginCard.appendChild(generatorLink)
 
   registerLink.querySelector('#register-link').onclick = (e) => {
     e.preventDefault()
-    container.innerHTML = ''
-    container.appendChild(Register())
+    window.location.hash = '#register'
   }
 
   container.appendChild(loginCard)
@@ -85,7 +94,7 @@ export const Login = () => {
   return container
 }
 
-const Register = () => {
+export const Register = () => {
   const container = document.createElement('div')
   container.className = 'min-h-screen flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8 bg-slate-50'
 
@@ -172,13 +181,22 @@ const Register = () => {
 
   loginLink.querySelector('#login-link').onclick = (e) => {
     e.preventDefault()
-    container.innerHTML = ''
-    container.appendChild(Login())
+    window.location.hash = '#login'
   }
+
+  const generatorLink = document.createElement('p')
+  generatorLink.className = 'text-center text-sm text-slate-500 mt-6'
+  generatorLink.innerHTML = `
+    <a href="#generator" class="flex items-center justify-center gap-2 hover:text-slate-800 transition-colors">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+      Back to Generator
+    </a>
+  `
 
   registerCard.appendChild(header)
   registerCard.appendChild(form)
   registerCard.appendChild(loginLink)
+  registerCard.appendChild(generatorLink)
 
   container.appendChild(registerCard)
 

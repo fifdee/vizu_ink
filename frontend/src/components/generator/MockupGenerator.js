@@ -2,6 +2,7 @@
  * Mockup Generator - Bulk Generation Version
  */
 import { getPublicMockups, getAllMockups, getMockupDetail } from '../../services/mockupApi.js'
+import { isAuthenticated } from '../../services/auth.js'
 import { BatchProcessor } from '../../services/BatchProcessor.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
 import { transformEngine } from '../../services/transformEngine.js'
@@ -57,7 +58,8 @@ export const MockupGenerator = () => {
       </div>
 
       <!-- 2. Filter Mockups -->
-      <div>
+      <!-- 2. Filter Mockups -->
+      <div id="filter-section">
         <label class="block text-sm font-medium text-gray-700 mb-2">2. Filter Templates</label>
         <div class="relative">
             <input type="text" id="tag-search" placeholder="Search tags (e.g. mug, shirt)..." 
@@ -70,7 +72,7 @@ export const MockupGenerator = () => {
 
       <!-- 3. Generation Options -->
       <div>
-        <h3 class="text-sm font-medium text-gray-700 mb-3">3. Generation Options</h3>
+        <h3 class="text-sm font-medium text-gray-700 mb-3" id="gen-options-header">3. Generation Options</h3>
         
         <!-- Product Color Override (Always Visible) -->
         <div class="mb-4 bg-gray-50 p-3 rounded-md border border-gray-200">
@@ -183,6 +185,21 @@ export const MockupGenerator = () => {
   const grid = document.createElement('div')
   grid.className = 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 pb-8'
   gridContainer.appendChild(grid)
+
+  // Anonymous Prompt
+  const anonymousPrompt = document.createElement('div')
+  anonymousPrompt.className = 'bg-gradient-to-r from-primary-50 to-indigo-50 border border-primary-100 rounded-xl p-8 text-center mb-8 hidden shadow-sm'
+  anonymousPrompt.innerHTML = `
+    <div class="max-w-xl mx-auto">
+        <h3 class="text-xl font-bold text-gray-900 mb-2">Create unlimited mockups for free!</h3>
+        <p class="text-gray-600 mb-6">You are viewing the latest 6 templates. Sign up for a free account to access hundreds of premium templates and save your creations.</p>
+        <a href="#register" class="inline-flex items-center justify-center px-6 py-3 border border-transparent text-base font-medium rounded-md text-white bg-primary-600 hover:bg-primary-700 transition-colors shadow-sm bg-gradient-to-r from-primary-600 to-indigo-600 hover:from-primary-700 hover:to-indigo-700">
+            Create Free Account
+        </a>
+        <p class="mt-4 text-xs text-gray-500">Already have an account? <a href="#login" class="text-primary-600 hover:underline">Log in</a></p>
+    </div>
+  `
+  gridContainer.appendChild(anonymousPrompt)
 
   const loadMoreBtn = document.createElement('div')
   loadMoreBtn.className = 'text-center py-8 hidden'
@@ -808,12 +825,17 @@ export const MockupGenerator = () => {
     }
 
     try {
-      const [publicData, userData] = await Promise.all([
-        getPublicMockups({ search: state.searchQuery }),
-        getAllMockups({ search: state.searchQuery })
-      ])
+      const promises = [getPublicMockups({ search: state.searchQuery })]
+      if (isAuthenticated()) {
+        promises.push(getAllMockups({ search: state.searchQuery }))
+      }
 
-      let newMockups = [...(publicData.results || []), ...(userData.results || [])]
+      const [publicData, userData] = await Promise.all(promises)
+
+      let newMockups = [...(publicData.results || [])]
+      if (userData && userData.results) {
+        newMockups = [...newMockups, ...userData.results]
+      }
       newMockups = Array.from(new Map(newMockups.map(m => [m.id, m])).values())
       newMockups = newMockups.filter(m => m.base_image_url && m.layers && m.layers.length > 0 && m.layers[0].mask_image_url)
 
@@ -836,6 +858,21 @@ export const MockupGenerator = () => {
         state.nextPage = state.nextPage.replace('http://localhost:8000', '')
       } else {
         loadMoreBtn.classList.add('hidden')
+      }
+
+      // Show/Hide Anonymous Prompt & Filtering
+      const filterSection = sidebar.querySelector('#filter-section')
+      const genOptionsHeader = sidebar.querySelector('#gen-options-header')
+
+      if (!isAuthenticated()) {
+        anonymousPrompt.classList.remove('hidden')
+        loadMoreBtn.classList.add('hidden')
+        if (filterSection) filterSection.classList.add('hidden')
+        if (genOptionsHeader) genOptionsHeader.textContent = '2. Generation Options'
+      } else {
+        anonymousPrompt.classList.add('hidden')
+        if (filterSection) filterSection.classList.remove('hidden')
+        if (genOptionsHeader) genOptionsHeader.textContent = '3. Generation Options'
       }
 
     } catch (error) {
@@ -899,11 +936,7 @@ export const MockupGenerator = () => {
                 
                 ${state.productFiles.length > 1 ? `<div class="absolute top-2 left-2 z-30"><span class="px-2 py-1 text-xs font-medium rounded-full bg-gray-100 text-gray-600">Img ${index + 1}</span></div>` : ''}
             </div>
-            <div class="p-4 border-t border-gray-100 relative z-30 bg-white">
-                <div class="flex flex-wrap gap-1 mt-2">
-                ${(mockup.tags || []).slice(0, 5).map(tag => `<span class="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs rounded">${tag}</span>`).join('')}
-                </div>
-            </div>
+
         `
 
         const generateSingleBtn = card.querySelector('.generate-single-btn')

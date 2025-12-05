@@ -32,7 +32,16 @@ class PublicMockupViewSet(viewsets.ReadOnlyModelViewSet):
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ['creator']
     search_fields = ['tags']
-    ordering_fields = ['created_at']
+    ordering = ['-created_at']
+
+    def list(self, request, *args, **kwargs):
+        if request.user.is_anonymous:
+            # For anonymous users, limit to latest 6
+            queryset = self.filter_queryset(self.get_queryset())
+            page = queryset[:6]
+            serializer = self.get_serializer(page, many=True)
+            return Response({'results': serializer.data, 'next': None, 'previous': None})
+        return super().list(request, *args, **kwargs)
 
 
 class MockupViewSet(viewsets.ModelViewSet):
@@ -41,6 +50,7 @@ class MockupViewSet(viewsets.ModelViewSet):
     filterset_fields = ['is_public', 'creator']
     search_fields = ['tags']
     ordering_fields = ['created_at']
+    ordering = ['-created_at']
 
     def get_serializer_class(self):
         if self.action == 'create':
@@ -128,6 +138,7 @@ class AdminMockupViewSet(viewsets.ModelViewSet):
     filterset_fields = ['is_public', 'creator']
     search_fields = ['tags']
     ordering_fields = ['created_at']
+    ordering = ['-created_at']
 
     def get_serializer_class(self):
         if self.action == 'create':

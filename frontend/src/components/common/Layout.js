@@ -22,14 +22,19 @@ export const Layout = (content) => {
   sidebar.appendChild(logoDiv)
 
   // Navigation
-  const navigation = [
+  let navigation = [
     { name: 'Dashboard', href: '#dashboard', icon: '<svg class="mr-3 flex-shrink-0 h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>' },
     { name: 'Generator', href: '#generator', icon: '<svg class="mr-3 flex-shrink-0 h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>' },
     { name: 'Recently Generated', href: '#recent-generations', icon: '<svg class="mr-3 flex-shrink-0 h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>' },
     { name: 'Mockup Templates', href: '#mockup-templates', icon: '<svg class="mr-3 flex-shrink-0 h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z" /></svg>' }
   ]
 
-  if (isAdmin()) {
+  if (!user) {
+    // Anonymous: Only Generator
+    navigation = [
+      { name: 'Generator', href: '#generator', icon: '<svg class="mr-3 flex-shrink-0 h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>' }
+    ]
+  } else if (isAdmin()) {
     navigation.push({ name: 'Admin', href: '#admin', icon: '<svg class="mr-3 flex-shrink-0 h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.96-.584 1.724-1.065 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>' })
   }
 
@@ -62,24 +67,36 @@ export const Layout = (content) => {
   // User Profile / Logout
   const userDiv = document.createElement('div')
   userDiv.className = 'flex-shrink-0 flex border-t border-slate-200 p-4'
-  userDiv.innerHTML = `
-    <div class="flex items-center w-full">
-      <div class="ml-3 w-full">
-        <p class="text-sm font-medium text-slate-700 group-hover:text-slate-900">
-          ${user?.username || 'User'}
-        </p>
-        <button id="logout-btn" class="text-xs font-medium text-slate-500 group-hover:text-slate-700 hover:underline mt-1">
-          Sign out
-        </button>
-      </div>
-    </div>
-  `
-  sidebar.appendChild(userDiv)
 
-  userDiv.querySelector('#logout-btn').addEventListener('click', () => {
-    logout()
-    window.location.reload()
-  })
+  if (user) {
+    userDiv.innerHTML = `
+      <div class="flex items-center w-full">
+        <div class="ml-3 w-full">
+          <p class="text-sm font-medium text-slate-700 group-hover:text-slate-900">
+            ${user.username}
+          </p>
+          <button id="logout-btn" class="text-xs font-medium text-slate-500 group-hover:text-slate-700 hover:underline mt-1">
+            Sign out
+          </button>
+        </div>
+      </div>
+    `
+    userDiv.querySelector('#logout-btn').addEventListener('click', () => {
+      logout()
+      window.location.hash = '#generator'
+      window.location.reload()
+    })
+  } else {
+    userDiv.innerHTML = `
+      <div class="w-full">
+          <p class="text-sm font-medium text-slate-700 mb-2">Guest User</p>
+          <a href="#login" class="w-full flex justify-center items-center px-4 py-2 border border-transparent shadow-sm text-xs font-medium rounded-md text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500">
+            Sign In
+          </a>
+      </div>
+    `
+  }
+  sidebar.appendChild(userDiv)
 
   container.appendChild(sidebar)
 
@@ -114,6 +131,7 @@ export const Layout = (content) => {
   if (mobileLogout) {
     mobileLogout.addEventListener('click', () => {
       logout()
+      window.location.hash = '#generator'
       window.location.reload()
     })
   }
