@@ -227,6 +227,7 @@ AWS_ACCESS_KEY_ID = config('VIZU_AWS_ACCESS_KEY_ID', default='')
 AWS_SECRET_ACCESS_KEY = config('VIZU_AWS_SECRET_ACCESS_KEY', default='')
 AWS_REGION_NAME = config('VIZU_AWS_REGION_NAME', default='us-east-1')
 TURNSTILE_SECRET_KEY = config('VIZU_TURNSTILE_SECRET_KEY', default='')
+REPLICATE_API_KEY = config('VIZU_REPLICATE_API_KEY', default='')
 
 # Cloudflare R2 Settings
 R2_ACCOUNT_ID = config('VIZU_R2_ACCOUNT_ID', default='')

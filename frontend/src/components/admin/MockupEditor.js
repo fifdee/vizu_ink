@@ -367,8 +367,8 @@ function renderEditor(card, mockup) {
     uploadStatus.classList.remove('hidden')
 
     try {
-      // 1. Base Image (High Res)
-      const resizedBlob = await resizeImage(file, 2048, 2048, 0.8)
+      // 1. Base Image (High Res -> Max 1024x1024 per user request)
+      const resizedBlob = await resizeImage(file, 1024, 1024, 0.8)
       const resizedFile = new File([resizedBlob], file.name.replace(/\.[^/.]+$/, "") + ".webp", { type: 'image/webp' })
 
       // 2. Thumbnail (Max 512x512)
@@ -661,7 +661,7 @@ function renderEditor(card, mockup) {
       const rawBlob = await res.blob()
 
       // Convert to WebP (ensure it matches the extension we give it)
-      const webpBlob = await resizeImage(rawBlob, 2048, 2048, 0.9)
+      const webpBlob = await resizeImage(rawBlob, 1024, 1024, 0.9)
       const file = new File([webpBlob], "generated_mockup.webp", { type: "image/webp" })
 
       // Reuse existing upload logic
@@ -744,6 +744,7 @@ function renderEditor(card, mockup) {
     const maskEditor = MaskEditor({
       baseImageUrl: currentImageUrl,
       layers: editorLayers,
+      mockup: mockup,
       onSave: async (layersData, blob) => {
         try {
           const backendLayers = []

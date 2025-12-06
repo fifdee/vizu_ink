@@ -511,3 +511,52 @@ class UploadUrlView(APIView):
             'url': url,
             'key': key
         })
+
+from .upscale import process_upscale_task
+
+class UpscaleMockupView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        try:
+            mockup = Mockup.objects.get(pk=pk)
+        except Mockup.DoesNotExist:
+            return Response({'error': 'Mockup not found'}, status=status.HTTP_404_NOT_FOUND)
+
+        # Check permissions - only owner or admin? Or is it okay for public? 
+        # Requirement says "upscaling should be initialized after opening mask editor".
+        # If the user opens the mask editor, they are likely editing it.
+        # But wait, public templates are read-only for normal users.
+        # However, if they are using the Generator, they are just reading.
+        # If they are in Mask Editor, they are effectively "configuring" it locally in memory unless they are the owner editing the actual template.
+        # BUT the requirement says "base mockup image stored in R2 should be replaced". This implies modifying the PERMANENT record.
+        # This should ONLY happen for the OWNER (or admin).
+        
+        # User prompt: "Upscaling should be initialized after opening mask editor... base mockup image stored in R2 should be replaced"
+        # This implies we are upgrading the SOURCE template. 
+        # So we should enforce ownership.
+        
+        if mockup.creator != request.user and not request.user.is_staff:
+             return Response({'error': 'Permission denied. Only the owner can upscale this template.'}, status=status.HTTP_403_FORBIDDEN)
+
+        if mockup.upscale_status == 'upscaled':
+             return Response({'status': 'upscaled', 'message': 'Already upscaled'})
+        
+        if mockup.upscale_status == 'processing':
+             # Check if stuck (e.g. last update was more than 5 minutes ago)
+             from datetime import timedelta
+             from django.utils import timezone
+             
+             # If updated_at is older than 5 minutes, assume stuck/dead thread and allow restart
+             if mockup.updated_at < timezone.now() - timedelta(minutes=5):
+                 print(f"Upscaling for Mockup {pk} seems stuck (processing since {mockup.updated_at}). Restarting.")
+                 mockup.upscale_status = 'original' # Reset to allow process_upscale_task to proceed
+                 mockup.save()
+             else:
+                 return Response({'status': 'processing', 'message': 'Upscaling in progress'})
+             
+        # Start background thread
+        thread = threading.Thread(target=process_upscale_task, args=(mockup.id,))
+        thread.start()
+        
+        return Response({'status': 'processing', 'message': 'Upscaling started'})

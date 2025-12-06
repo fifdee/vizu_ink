@@ -21,6 +21,11 @@ export const toggleFavorite = async (id) => {
   return response.data
 }
 
+export const upscaleMockup = async (id) => {
+  const response = await api.post(`/mockups/${id}/upscale/`)
+  return response.data
+}
+
 export const getUploadUrl = async (filename, fileType, folder = 'misc') => {
   const response = await api.get('/upload-url/', {
     params: { filename, file_type: fileType, folder }

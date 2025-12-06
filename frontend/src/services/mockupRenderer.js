@@ -25,8 +25,9 @@ export async function renderMockup(mockup, productImg, options = {}) {
         layers.push({ config, maskUrl: mockup.mask_image })
     }
 
-    // Load base image
-    const baseImg = options.baseImg || await loadImage(mockup.base_image_url)
+    // Load base image (prefer upscaled if available)
+    const urlToLoad = mockup.upscaled_base_image_url || mockup.base_image_url
+    const baseImg = options.baseImg || await loadImage(urlToLoad)
     const imgWidth = baseImg.naturalWidth || baseImg.width
     const imgHeight = baseImg.naturalHeight || baseImg.height
 

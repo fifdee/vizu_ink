@@ -25,6 +25,7 @@ class MockupLayerSerializer(serializers.ModelSerializer):
 class MockupSerializer(serializers.ModelSerializer):
     creator_username = serializers.CharField(source='creator.username', read_only=True)
     base_image_url = serializers.SerializerMethodField()
+    upscaled_base_image_url = serializers.SerializerMethodField()
     thumbnail_url = serializers.SerializerMethodField()
     preview_thumbnail_url = serializers.SerializerMethodField()
     layers = MockupLayerSerializer(many=True, read_only=True)
@@ -32,16 +33,19 @@ class MockupSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Mockup
-        fields = ('id', 'tags', 'base_image_path', 'base_image_url', 
+        fields = ('id', 'tags', 'base_image_path', 'base_image_url', 'upscaled_base_image_path', 'upscaled_base_image_url',
                   'thumbnail_path', 'thumbnail_url', 
                   'preview_thumbnail_path', 'preview_thumbnail_url', 
                   'is_public', 'created_at', 'updated_at',
-                  'creator_username', 'layers', 'is_favorited')
-        read_only_fields = ('id', 'created_at', 'updated_at', 'base_image_url', 'thumbnail_url', 'preview_thumbnail_url',
+                  'creator_username', 'layers', 'is_favorited', 'upscale_status')
+        read_only_fields = ('id', 'created_at', 'updated_at', 'base_image_url', 'upscaled_base_image_url', 'thumbnail_url', 'preview_thumbnail_url',
                            'creator_username')
 
     def get_base_image_url(self, obj):
         return generate_presigned_get_url(obj.base_image_path)
+
+    def get_upscaled_base_image_url(self, obj):
+        return generate_presigned_get_url(obj.upscaled_base_image_path)
 
     def get_thumbnail_url(self, obj):
         return generate_presigned_get_url(obj.thumbnail_path)
@@ -84,6 +88,9 @@ class MockupSerializer(serializers.ModelSerializer):
             except Exception as e:
                 print(f"Failed to delete old base image: {e}")
 
+        # Helper to delete upscaled file if it exists and wasn't manually replaced (though it's usually managed by task)
+        # For now, we don't have update logic for upscaled path via serializer, but good to know.
+        
         if old_thumbnail_path and instance.thumbnail_path and old_thumbnail_path != instance.thumbnail_path:
             try:
                 delete_object(old_thumbnail_path)
@@ -225,6 +232,7 @@ class MockupCreateSerializer(serializers.ModelSerializer):
 class MockupListSerializer(serializers.ModelSerializer):
     creator_username = serializers.CharField(source='creator.username', read_only=True)
     base_image_url = serializers.SerializerMethodField()
+    upscaled_base_image_url = serializers.SerializerMethodField()
     thumbnail_url = serializers.SerializerMethodField()
     preview_thumbnail_url = serializers.SerializerMethodField()
     layers = MockupLayerSerializer(many=True, read_only=True)
@@ -234,12 +242,15 @@ class MockupListSerializer(serializers.ModelSerializer):
         model = Mockup
         fields = ('id', 'tags', 'thumbnail_path', 'thumbnail_url', 
                   'preview_thumbnail_path', 'preview_thumbnail_url', 
-                  'base_image_path', 'base_image_url', 
-                  'is_public', 'created_at', 'creator_username', 'status', 'layers', 'is_favorited')
+                  'base_image_path', 'base_image_url', 'upscaled_base_image_path', 'upscaled_base_image_url',
+                  'is_public', 'created_at', 'creator_username', 'status', 'layers', 'is_favorited', 'upscale_status')
         read_only_fields = fields
 
     def get_base_image_url(self, obj):
         return generate_presigned_get_url(obj.base_image_path)
+
+    def get_upscaled_base_image_url(self, obj):
+        return generate_presigned_get_url(obj.upscaled_base_image_path)
 
     def get_thumbnail_url(self, obj):
         return generate_presigned_get_url(obj.thumbnail_path)
@@ -260,6 +271,7 @@ class MockupListSerializer(serializers.ModelSerializer):
 class PublicMockupSerializer(serializers.ModelSerializer):
     creator_username = serializers.CharField(source='creator.username', read_only=True)
     base_image_url = serializers.SerializerMethodField()
+    upscaled_base_image_url = serializers.SerializerMethodField()
     thumbnail_url = serializers.SerializerMethodField()
     preview_thumbnail_url = serializers.SerializerMethodField()
     layers = MockupLayerSerializer(many=True, read_only=True)
@@ -267,14 +279,17 @@ class PublicMockupSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Mockup
-        fields = ('id', 'tags', 'base_image_path', 'base_image_url', 
+        fields = ('id', 'tags', 'base_image_path', 'base_image_url', 'upscaled_base_image_path', 'upscaled_base_image_url',
                   'thumbnail_path', 'thumbnail_url', 
                   'preview_thumbnail_path', 'preview_thumbnail_url',
-                  'created_at', 'creator_username', 'layers', 'is_favorited')
+                  'created_at', 'creator_username', 'layers', 'is_favorited', 'upscale_status')
         read_only_fields = fields
 
     def get_base_image_url(self, obj):
         return generate_presigned_get_url(obj.base_image_path)
+
+    def get_upscaled_base_image_url(self, obj):
+        return generate_presigned_get_url(obj.upscaled_base_image_path)
 
     def get_thumbnail_url(self, obj):
         return generate_presigned_get_url(obj.thumbnail_path)

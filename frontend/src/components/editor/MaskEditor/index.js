@@ -11,8 +11,9 @@ import { HistoryManager, captureState, restoreState } from './History.js'
 import { drawOnMask, handleMagicWand, drawPoly, drawShape, handleFloodFill } from './ClippingMask.js'
 import { fitTransformToMask, generatePreview } from './Transformation.js'
 import { getPointAtUV, getShapeBoundingBox, checkMaskCoverage, drawSmoothPath, getUVAtPoint, calculateBoundaryPoints } from './Shared.js'
+import { upscaleMockup, getMockupDetail } from '../../../services/mockupApi.js'
 
-export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: initialLayers, onConfigChange, onSave, onCancel }) => {
+export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: initialLayers, onConfigChange, onSave, onCancel, mockup }) => {
     // --- State ---
     const state = {
         mode: 'clipping',
@@ -98,6 +99,14 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         }, 0)]
     }
 
+    // --- Upscaling Logic ---
+    // Poll for status if processing or if we need to start it.
+    // Passed 'mockup' prop might be stale if we don't refresh it, but we can manage local status.
+    // We need to know mockup ID. 'mockup' object is not explicitly passed in args above, let's fix that in arguments.
+    // Wait, the function signature is:
+    // export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: initialLayers, onConfigChange, onSave, onCancel }) => {
+    // I need to add 'mockup' to arguments.
+
     function initLayerObject(l, index) {
         const layer = {
             id: l.id || `layer-${index + 1}`,
@@ -135,8 +144,6 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                 if (layer.config.transform.warpVectors) layer.warpVectors = layer.config.transform.warpVectors.map(v => ({ ...v }))
                 if (layer.config.transform.printArea) layer.printArea = { ...layer.config.transform.printArea }
                 if (layer.config.transform.productColor) layer.productColor = layer.config.transform.productColor
-                // foldExclusion not easily parsed back from dataURL without loading image, 
-                // handling that might be tricky asynchronously.
             }
         }
         return layer
@@ -501,6 +508,43 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
     // Initialize State
     loadLayerToState(state.activeLayerIndex)
     renderLayerList()
+
+    // Check upscale status
+    checkUpscaleStatus()
+
+    async function checkUpscaleStatus() {
+        if (!mockup || !mockup.id) return
+
+        // Initial Trigger
+        if (mockup.upscale_status === 'original') {
+            try {
+                ui.showToast('Upscaling base image...', 'info') // We need to handle 'info' type or just standard
+                await upscaleMockup(mockup.id)
+                mockup.upscale_status = 'processing'
+            } catch (e) {
+                console.error("Failed to trigger upscale", e)
+            }
+        }
+
+        if (mockup.upscale_status === 'processing' || mockup.upscale_status === 'original') {
+            // Start Polling
+            const poll = setInterval(async () => {
+                try {
+                    const fresh = await getMockupDetail(mockup.id)
+                    if (fresh.upscale_status === 'upscaled') {
+                        clearInterval(poll)
+                        ui.showToast('Upscale Complete! High-res available for generator.', 'success')
+                        // We do NOT replace the image in editor anymore (performance)
+                    } else if (fresh.upscale_status === 'failed') {
+                        clearInterval(poll)
+                        ui.showToast('Upscaling failed', 'error')
+                    }
+                } catch (e) {
+                    console.error("Polling error", e)
+                }
+            }, 3000)
+        }
+    }
 
     function addLayer() {
         syncStateToLayer(state.activeLayerIndex)

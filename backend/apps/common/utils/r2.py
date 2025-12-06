@@ -66,3 +66,20 @@ def delete_object(key):
         client.delete_object(Bucket=settings.R2_BUCKET_NAME, Key=key)
     except Exception as e:
         print(f"Error deleting object from R2: {e}")
+
+def upload_file_content(key, content, content_type):
+    """
+    Upload bytes content directly to R2.
+    """
+    client = get_r2_client()
+    try:
+        client.put_object(
+            Bucket=settings.R2_BUCKET_NAME,
+            Key=key,
+            Body=content,
+            ContentType=content_type
+        )
+        return True
+    except Exception as e:
+        print(f"Error uploading to R2: {e}")
+        return False

@@ -18,13 +18,22 @@ class Mockup(models.Model):
         ('rejected', 'Rejected'),
     ]
 
+    UPSCALE_STATUS_CHOICES = [
+        ('original', 'Original'),
+        ('processing', 'Processing'),
+        ('upscaled', 'Upscaled'),
+        ('failed', 'Failed'),
+    ]
+
     tags = models.JSONField(default=list, blank=True)
     base_image_path = models.CharField(max_length=1024, blank=True, null=True)
+    upscaled_base_image_path = models.CharField(max_length=1024, blank=True, null=True)
     thumbnail_path = models.CharField(max_length=1024, blank=True, null=True)
     preview_thumbnail_path = models.CharField(max_length=1024, blank=True, null=True)
     is_public = models.BooleanField(default=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending')
-    created_at = models.DateTimeField(auto_now_add=True)
+    upscale_status = models.CharField(max_length=20, choices=UPSCALE_STATUS_CHOICES, default='original')
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     favorites = models.ManyToManyField(User, related_name='favorite_mockups', blank=True)
@@ -90,4 +99,3 @@ def cleanup_layer_files(sender, instance, **kwargs):
         delete_object(instance.mask_image_path)
     if instance.displacement_map_path:
         delete_object(instance.displacement_map_path)
-

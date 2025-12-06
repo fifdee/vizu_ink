@@ -9,7 +9,8 @@ from .views import (
     GenerateImageAPIView, 
     GenerateTagsAPIView, 
     GetGenerationStatusAPIView,
-    UploadUrlView
+    UploadUrlView,
+    UpscaleMockupView
 )
 
 router = DefaultRouter()
@@ -22,4 +23,5 @@ urlpatterns = [
     path('generate-image/status/<uuid:task_id>/', GetGenerationStatusAPIView.as_view(), name='generate-image-status'),
     path('generate-tags/', GenerateTagsAPIView.as_view(), name='generate-tags'),
     path('upload-url/', UploadUrlView.as_view(), name='upload-url'),
+    path('mockups/<int:pk>/upscale/', UpscaleMockupView.as_view(), name='upscale-mockup'),
 ]
