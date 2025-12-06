@@ -25,7 +25,9 @@ class Mockup(models.Model):
     is_public = models.BooleanField(default=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending')
     created_at = models.DateTimeField(auto_now_add=True)
+    created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    favorites = models.ManyToManyField(User, related_name='favorite_mockups', blank=True)
 
     def __str__(self):
         return f"Mockup {self.id}"

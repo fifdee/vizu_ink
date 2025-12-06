@@ -26,13 +26,30 @@ from .permissions import (
 
 
 class PublicMockupViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = Mockup.objects.filter(is_public=True, status='approved')
     serializer_class = PublicMockupSerializer
     permission_classes = [permissions.AllowAny]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ['creator']
     search_fields = ['tags']
     ordering = ['-created_at']
+
+    def get_queryset(self):
+        queryset = Mockup.objects.filter(is_public=True, status='approved')
+        favorites_only = self.request.query_params.get('favorites_only')
+        if favorites_only == 'true' and self.request.user.is_authenticated:
+            queryset = queryset.filter(favorites=self.request.user)
+        return queryset
+
+    @action(detail=True, methods=['post'], permission_classes=[permissions.IsAuthenticated])
+    def toggle_favorite(self, request, pk=None):
+        mockup = self.get_object()
+        user = request.user
+        if user in mockup.favorites.all():
+            mockup.favorites.remove(user)
+            return Response({'status': 'removed', 'is_favorited': False})
+        else:
+            mockup.favorites.add(user)
+            return Response({'status': 'added', 'is_favorited': True})
 
     def list(self, request, *args, **kwargs):
         if request.user.is_anonymous:

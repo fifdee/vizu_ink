@@ -1,7 +1,7 @@
 /*
  * Mockup Generator - Bulk Generation Version
  */
-import { getPublicMockups, getAllMockups, getMockupDetail } from '../../services/mockupApi.js'
+import { getPublicMockups, getAllMockups, getMockupDetail, toggleFavorite } from '../../services/mockupApi.js'
 import { isAuthenticated } from '../../services/auth.js'
 import { BatchProcessor } from '../../services/BatchProcessor.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
@@ -23,8 +23,10 @@ export const MockupGenerator = () => {
     isLoading: false,
     searchQuery: '',
     generatedCount: 0,
+    generatedCount: 0,
     generatedMockups: new Set(),
-    cardStates: {} // Map<cardId, editorState>
+    cardStates: {}, // Map<cardId, editorState>
+    filterMode: 'all' // 'all' or 'favorites'
   }
 
   const batchProcessor = new BatchProcessor()
@@ -61,6 +63,12 @@ export const MockupGenerator = () => {
       <!-- 2. Filter Mockups -->
       <div id="filter-section">
         <label class="block text-sm font-medium text-gray-700 mb-2">2. Filter Templates</label>
+        
+        <div class="flex space-x-2 mb-2">
+            <button id="filter-all-btn" class="flex-1 py-1.5 text-xs font-medium rounded-md bg-primary-600 text-white shadow-sm transition-colors">All Templates</button>
+            <button id="filter-fav-btn" class="flex-1 py-1.5 text-xs font-medium rounded-md bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 transition-colors">Favorites</button>
+        </div>
+
         <div class="relative">
             <input type="text" id="tag-search" placeholder="Search tags (e.g. mug, shirt)..." 
                 class="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500" />
@@ -300,6 +308,34 @@ export const MockupGenerator = () => {
       loadMockups(true) // Reset and reload
     }, 500)
   })
+
+  // 2.5 Filter Buttons
+  const filterAllBtn = sidebar.querySelector('#filter-all-btn')
+  const filterFavBtn = sidebar.querySelector('#filter-fav-btn')
+
+  if (filterAllBtn && filterFavBtn) {
+    const updateFilterBtns = () => {
+      if (state.filterMode === 'all') {
+        filterAllBtn.className = 'flex-1 py-1.5 text-xs font-medium rounded-md bg-primary-600 text-white shadow-sm transition-colors'
+        filterFavBtn.className = 'flex-1 py-1.5 text-xs font-medium rounded-md bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 transition-colors'
+      } else {
+        filterAllBtn.className = 'flex-1 py-1.5 text-xs font-medium rounded-md bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 transition-colors'
+        filterFavBtn.className = 'flex-1 py-1.5 text-xs font-medium rounded-md bg-primary-600 text-white shadow-sm transition-colors'
+      }
+    }
+
+    filterAllBtn.addEventListener('click', () => {
+      state.filterMode = 'all'
+      updateFilterBtns()
+      loadMockups(true)
+    })
+
+    filterFavBtn.addEventListener('click', () => {
+      state.filterMode = 'favorites'
+      updateFilterBtns()
+      loadMockups(true)
+    })
+  }
 
   // 3. Generation Options Logic
   const overrideColorCheck = sidebar.querySelector('#override-color-check')
@@ -825,8 +861,13 @@ export const MockupGenerator = () => {
     }
 
     try {
-      const promises = [getPublicMockups({ search: state.searchQuery })]
-      if (isAuthenticated()) {
+      const params = { search: state.searchQuery }
+      if (state.filterMode === 'favorites') {
+        params.favorites_only = 'true'
+      }
+
+      const promises = [getPublicMockups(params)]
+      if (isAuthenticated() && state.filterMode !== 'favorites') {
         promises.push(getAllMockups({ search: state.searchQuery }))
       }
 
@@ -913,6 +954,12 @@ export const MockupGenerator = () => {
                 <img src="${mockup.preview_thumbnail_url || '/images/placeholder.webp'}" crossorigin="anonymous" class="placeholder-overlay absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none z-10" />
 
                 <div class="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-2 z-20">
+                    <button class="p-2 bg-white rounded-full hover:bg-gray-100 text-gray-900 shadow-lg favorite-btn transform hover:scale-110 transition-transform ${isAuthenticated() ? '' : 'hidden'}" title="${mockup.is_favorited ? 'Remove from Favorites' : 'Add to Favorites'}">
+                         <svg class="h-5 w-5 ${mockup.is_favorited ? 'text-red-500 fill-current' : 'text-gray-400'}" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+                        </svg>            
+                    </button>
+
                     <button class="p-2 bg-primary-600 rounded-full hover:bg-primary-700 text-white shadow-lg generate-single-btn transform hover:scale-110 transition-transform ${isGenerated ? 'hidden' : ''}" title="Generate Mockup">
                         <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
@@ -938,6 +985,31 @@ export const MockupGenerator = () => {
             </div>
 
         `
+
+        const favoriteBtn = card.querySelector('.favorite-btn')
+        if (favoriteBtn) {
+          favoriteBtn.addEventListener('click', async (e) => {
+            e.stopPropagation()
+            try {
+              const result = await toggleFavorite(mockup.id)
+              mockup.is_favorited = result.is_favorited
+
+              // Update UI
+              const svg = favoriteBtn.querySelector('svg')
+              if (mockup.is_favorited) {
+                favoriteBtn.title = 'Remove from Favorites'
+                svg.classList.remove('text-gray-400')
+                svg.classList.add('text-red-500', 'fill-current')
+              } else {
+                favoriteBtn.title = 'Add to Favorites'
+                svg.classList.remove('text-red-500', 'fill-current')
+                svg.classList.add('text-gray-400')
+              }
+            } catch (err) {
+              console.error('Failed to toggle favorite', err)
+            }
+          })
+        }
 
         const generateSingleBtn = card.querySelector('.generate-single-btn')
         generateSingleBtn.addEventListener('click', async (e) => {

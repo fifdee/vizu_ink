@@ -28,6 +28,7 @@ class MockupSerializer(serializers.ModelSerializer):
     thumbnail_url = serializers.SerializerMethodField()
     preview_thumbnail_url = serializers.SerializerMethodField()
     layers = MockupLayerSerializer(many=True, read_only=True)
+    is_favorited = serializers.SerializerMethodField()
 
     class Meta:
         model = Mockup
@@ -35,7 +36,7 @@ class MockupSerializer(serializers.ModelSerializer):
                   'thumbnail_path', 'thumbnail_url', 
                   'preview_thumbnail_path', 'preview_thumbnail_url', 
                   'is_public', 'created_at', 'updated_at',
-                  'creator_username', 'layers')
+                  'creator_username', 'layers', 'is_favorited')
         read_only_fields = ('id', 'created_at', 'updated_at', 'base_image_url', 'thumbnail_url', 'preview_thumbnail_url',
                            'creator_username')
 
@@ -47,6 +48,15 @@ class MockupSerializer(serializers.ModelSerializer):
 
     def get_preview_thumbnail_url(self, obj):
         return generate_presigned_get_url(obj.preview_thumbnail_path)
+
+    def get_is_favorited(self, obj):
+        try:
+            request = self.context.get('request')
+            if request and request.user.is_authenticated:
+                return obj.favorites.filter(id=request.user.id).exists()
+        except:
+            pass
+        return False
 
     def update(self, instance, validated_data):
         # Handle layer updates
@@ -218,13 +228,14 @@ class MockupListSerializer(serializers.ModelSerializer):
     thumbnail_url = serializers.SerializerMethodField()
     preview_thumbnail_url = serializers.SerializerMethodField()
     layers = MockupLayerSerializer(many=True, read_only=True)
+    is_favorited = serializers.SerializerMethodField()
 
     class Meta:
         model = Mockup
         fields = ('id', 'tags', 'thumbnail_path', 'thumbnail_url', 
                   'preview_thumbnail_path', 'preview_thumbnail_url', 
                   'base_image_path', 'base_image_url', 
-                  'is_public', 'created_at', 'creator_username', 'status', 'layers')
+                  'is_public', 'created_at', 'creator_username', 'status', 'layers', 'is_favorited')
         read_only_fields = fields
 
     def get_base_image_url(self, obj):
@@ -235,6 +246,15 @@ class MockupListSerializer(serializers.ModelSerializer):
 
     def get_preview_thumbnail_url(self, obj):
         return generate_presigned_get_url(obj.preview_thumbnail_path)
+
+    def get_is_favorited(self, obj):
+        try:
+            request = self.context.get('request')
+            if request and request.user.is_authenticated:
+                return obj.favorites.filter(id=request.user.id).exists()
+        except:
+            pass
+        return False
 
 
 class PublicMockupSerializer(serializers.ModelSerializer):
@@ -243,13 +263,14 @@ class PublicMockupSerializer(serializers.ModelSerializer):
     thumbnail_url = serializers.SerializerMethodField()
     preview_thumbnail_url = serializers.SerializerMethodField()
     layers = MockupLayerSerializer(many=True, read_only=True)
+    is_favorited = serializers.SerializerMethodField()
 
     class Meta:
         model = Mockup
         fields = ('id', 'tags', 'base_image_path', 'base_image_url', 
                   'thumbnail_path', 'thumbnail_url', 
                   'preview_thumbnail_path', 'preview_thumbnail_url',
-                  'created_at', 'creator_username', 'layers')
+                  'created_at', 'creator_username', 'layers', 'is_favorited')
         read_only_fields = fields
 
     def get_base_image_url(self, obj):
@@ -260,3 +281,9 @@ class PublicMockupSerializer(serializers.ModelSerializer):
 
     def get_preview_thumbnail_url(self, obj):
         return generate_presigned_get_url(obj.preview_thumbnail_path)
+
+    def get_is_favorited(self, obj):
+        request = self.context.get('request')
+        if request and request.user.is_authenticated:
+            return obj.favorites.filter(id=request.user.id).exists()
+        return False
