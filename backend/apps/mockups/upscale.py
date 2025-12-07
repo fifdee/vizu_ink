@@ -9,7 +9,7 @@ from .models import Mockup
 from apps.common.utils.r2 import upload_file_content, generate_presigned_get_url, delete_object
 
 REPLICATE_API_URL = "https://api.replicate.com/v1/predictions"
-MODEL_VERSION = "b3ef194191d13140337468c916c2c5b96dd0cb06dffc032a022a31807f6a5ea8" # nightmareai/real-esrgan (v2?)
+MODEL_VERSION = "mv-lab/swin2sr:a01b0512004918ca55d02e554914a9eca63909fa83a29ff0f115c78a7045574f"
 
 def process_upscale_task(mockup_id):
     try:
@@ -42,8 +42,9 @@ def process_upscale_task(mockup_id):
             "version": MODEL_VERSION,
             "input": {
                 "image": input_url,
-                "scale": 4,
-                "face_enhance": False
+                "task": "real_sr"
+                #"scale": 4,
+                #"face_enhance": False
             }
         }
 
