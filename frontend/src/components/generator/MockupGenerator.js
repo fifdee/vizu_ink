@@ -826,7 +826,7 @@ export const MockupGenerator = () => {
         }
 
         const link = document.createElement('a')
-        link.download = `mockup_${mockup.id}_edited.png`
+        link.download = `mockup_${mockup.id}_edited.jpg`
         link.href = result.url
         link.click()
       } catch (e) {
@@ -1057,7 +1057,7 @@ export const MockupGenerator = () => {
           e.stopPropagation()
           const img = card.querySelector(`#preview-${cardId}`)
           const link = document.createElement('a')
-          link.download = `mockup_${mockup.id}_${index + 1}.png`
+          link.download = `mockup_${mockup.id}_${index + 1}.jpg`
           link.href = img.src
           link.click()
         })
@@ -1209,7 +1209,7 @@ export const MockupGenerator = () => {
           try {
             const response = await fetch(img.src)
             const blob = await response.blob()
-            const name = `mockup_${id}.png`
+            const name = `mockup_${id}.jpg`
             zip.file(name, blob)
           } catch (e) {
             console.error(`Failed to fetch blob for ${id}`, e)

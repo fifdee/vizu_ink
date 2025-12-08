@@ -3,8 +3,7 @@ import { transformEngine } from './transformEngine.js'
 /**
  * Renders a mockup with the given configuration and product image.
  * Applies masking, shading, texture, and highlights.
- * 
- * @param {Object} mockup - The mockup object containing base_image_url, mask_image, config_json, etc.
+ * * @param {Object} mockup - The mockup object containing base_image_url, mask_image, config_json, etc.
  * @param {HTMLImageElement} productImg - The loaded product image element.
  * @param {Object} options - Optional parameters.
  * @param {HTMLImageElement} [options.baseImg] - Pre-loaded base image. If not provided, it will be loaded from mockup.base_image_url.
@@ -52,6 +51,31 @@ export async function renderMockup(mockup, productImg, options = {}) {
     const lightingWidth = lightingImg.naturalWidth || lightingImg.width
     const lightingHeight = lightingImg.naturalHeight || lightingImg.height
 
+    // --- Pre-load Layer Resources (Parallel) ---
+    console.time('Resource Loading')
+    const resourceMap = new Map()
+    const urlsToLoad = new Set()
+
+    // Collect URLs
+    layers.forEach(layer => {
+        if (layer.maskUrl) urlsToLoad.add(layer.maskUrl)
+        const config = layer.config
+        if (config.transform && config.transform.foldExclusionMask) {
+            urlsToLoad.add(config.transform.foldExclusionMask)
+        }
+    })
+
+    // Load in parallel
+    await Promise.all(Array.from(urlsToLoad).map(async (url) => {
+        try {
+            const img = await loadImage(url)
+            resourceMap.set(url, img)
+        } catch (e) {
+            console.error(`Failed to load resource: ${url}`, e)
+        }
+    }))
+    console.timeEnd('Resource Loading')
+
 
     const canvas = document.createElement('canvas')
     canvas.width = imgWidth
@@ -87,29 +111,14 @@ export async function renderMockup(mockup, productImg, options = {}) {
             if (options.overrides.offsets) config.transform.offsets = options.overrides.offsets
         }
 
-        // Load Mask
+        // Get Resources from Cache
         let maskImg = null
-        console.time('Mask Loading')
-        if (layer.maskUrl) {
-            try {
-                maskImg = await loadImage(layer.maskUrl)
-            } catch (e) {
-                console.error("Failed to load mask image", e)
-            }
-        }
-        console.timeEnd('Mask Loading')
+        if (layer.maskUrl) maskImg = resourceMap.get(layer.maskUrl)
 
-        // Load Fold Exclusion
         let foldExclusionImg = null
-        console.time('Fold Exclusion Loading')
         if (config.transform && config.transform.foldExclusionMask) {
-            try {
-                foldExclusionImg = await loadImage(config.transform.foldExclusionMask)
-            } catch (e) {
-                console.error("Failed to load fold exclusion mask", e)
-            }
+            foldExclusionImg = resourceMap.get(config.transform.foldExclusionMask)
         }
-        console.timeEnd('Fold Exclusion Loading')
 
         // 1.5 Product Color - MOVED below to allow knockout by product graphic
 
@@ -576,18 +585,31 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
     const tExportStart = performance.now()
     console.log('--- Start Export ---')
-    const promise = new Promise((resolve) => {
-        finalCanvas.toBlob((blob) => {
-            console.log(`Export Time: ${performance.now() - tExportStart}ms`)
-            console.timeEnd('Total Render')
-            resolve({
-                blob,
-                url: finalCanvas.toDataURL('image/png')
-            })
-        }, 'image/png')
-    })
+    console.log(`Output Dimensions: ${finalCanvas.width}x${finalCanvas.height}`)
 
-    return promise
+    let blob
+    if (typeof OffscreenCanvas !== 'undefined' && finalCanvas.width > 0 && finalCanvas.height > 0) {
+        try {
+            const offscreen = new OffscreenCanvas(finalCanvas.width, finalCanvas.height)
+            const oCtx = offscreen.getContext('2d')
+            oCtx.drawImage(finalCanvas, 0, 0)
+            blob = await offscreen.convertToBlob({ type: 'image/jpeg', quality: 0.9 })
+        } catch (e) {
+            console.warn('OffscreenCanvas export failed, falling back to standard', e)
+        }
+    }
+
+    if (!blob) {
+        blob = await new Promise((resolve) => finalCanvas.toBlob(resolve, 'image/jpeg', 0.9))
+    }
+
+    console.log(`Export Time: ${performance.now() - tExportStart}ms`)
+    console.timeEnd('Total Render')
+
+    return {
+        blob,
+        url: URL.createObjectURL(blob)
+    }
 }
 
 async function maskLayer(layerCanvas, maskImg, config) {
@@ -929,7 +951,68 @@ export function getBrightnessCorrection(baseImg, maskImg, config) {
     return factor
 }
 
+const luminanceCache = new Map()
+
+export function calculateAverageLuminance(baseImg, maskImg, config) {
+    // Generate key based on image source and mask
+    let key = baseImg.src
+    if (maskImg) key += '-' + maskImg.src
+    if (config.mask && config.mask.points) key += '-' + JSON.stringify(config.mask.points)
+
+    if (luminanceCache.has(key)) {
+        return luminanceCache.get(key)
+    }
+
+    console.time('calculateAverageLuminance')
+    const size = 64
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d')
+
+    // Draw Base
+    ctx.drawImage(baseImg, 0, 0, size, size)
+    const baseData = ctx.getImageData(0, 0, size, size).data
+
+    // Draw Mask
+    const maskCanvas = document.createElement('canvas')
+    maskCanvas.width = size
+    maskCanvas.height = size
+    const maskCtx = maskCanvas.getContext('2d')
+    if (maskImg) {
+        maskCtx.drawImage(maskImg, 0, 0, size, size)
+    } else if (config.mask && config.mask.points) {
+        drawSmartClipPath(maskCtx, config, size, size)
+        maskCtx.fill()
+    }
+    const maskData = maskCtx.getImageData(0, 0, size, size).data
+
+    let totalLum = 0
+    let count = 0
+    for (let i = 0; i < baseData.length; i += 4) {
+        if (maskData[i + 3] > 128) {
+            const lum = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
+            totalLum += lum
+            count++
+        }
+    }
+    const avg = count > 0 ? totalLum / count : 128
+
+    luminanceCache.set(key, avg)
+    console.timeEnd('calculateAverageLuminance')
+    return avg
+}
+
+const padCache = new Map()
+
 function padImageEdges(img, maskImg, config, padding, width, height) {
+    let key = `${img.src}-${width}x${height}-${padding}`
+    if (maskImg) key += `-${maskImg.src}`
+
+    if (padCache.has(key)) {
+        return padCache.get(key)
+    }
+
     // 1. Isolate the shirt (Hard Mask)
     const isolatedCanvas = document.createElement('canvas')
     isolatedCanvas.width = width
@@ -997,41 +1080,6 @@ function padImageEdges(img, maskImg, config, padding, width, height) {
     // które teraz ma kolor wnętrza koszulki, a nie białej obwódki.
     sCtx.drawImage(cleanSourceCanvas, 0, 0)
 
+    padCache.set(key, smearCanvas)
     return smearCanvas
-}
-
-export function calculateAverageLuminance(baseImg, maskImg, config) {
-    const size = 64
-    const canvas = document.createElement('canvas')
-    canvas.width = size
-    canvas.height = size
-    const ctx = canvas.getContext('2d')
-
-    // Draw Base
-    ctx.drawImage(baseImg, 0, 0, size, size)
-    const baseData = ctx.getImageData(0, 0, size, size).data
-
-    // Draw Mask
-    const maskCanvas = document.createElement('canvas')
-    maskCanvas.width = size
-    maskCanvas.height = size
-    const maskCtx = maskCanvas.getContext('2d')
-    if (maskImg) {
-        maskCtx.drawImage(maskImg, 0, 0, size, size)
-    } else if (config.mask && config.mask.points) {
-        drawSmartClipPath(maskCtx, config, size, size)
-        maskCtx.fill()
-    }
-    const maskData = maskCtx.getImageData(0, 0, size, size).data
-
-    let totalLum = 0
-    let count = 0
-    for (let i = 0; i < baseData.length; i += 4) {
-        if (maskData[i + 3] > 128) {
-            const lum = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
-            totalLum += lum
-            count++
-        }
-    }
-    return count > 0 ? totalLum / count : 128
 }
