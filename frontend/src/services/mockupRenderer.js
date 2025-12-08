@@ -327,245 +327,81 @@ export async function renderMockup(mockup, productImg, options = {}) {
             }
         }
         // 3. Shading & Blending
+        // 3. Shading & Blending
         if ((config.mask && config.mask.points) || maskImg) {
-            // Use lightingImg for lighting calculations
-            const scaleFactor = Math.max(lightingWidth, lightingHeight) / 1024
-            const upscaleRatio = canvas.width / lightingWidth
-            // Stronger blur for shading to ensure gradients are smooth when upscaled
-            const blurRadius = upscaleRatio > 1.1 ? upscaleRatio : 0
+            console.time('Get Lighting Layers (Cache)')
+            const { shadingCanvas: baseShading, textureCanvas: baseTexture, highlightCanvas: baseHighlight } = await getLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, canvas.width, canvas.height)
+            console.timeEnd('Get Lighting Layers (Cache)')
 
-            const tempCanvas = document.createElement('canvas')
-            tempCanvas.width = lightingWidth
-            tempCanvas.height = lightingHeight
-            const tempCtx = tempCanvas.getContext('2d')
-
-            // Padded Source: Isolate shirt and dilate edges to prevent ringing during blur
-            const paddingAmount = Math.max(8, Math.ceil(Math.min(lightingWidth, lightingHeight) / 100))
-            console.time('padImageEdges')
-            const paddedLightingCanvas = padImageEdges(lightingImg, maskImg, config, paddingAmount, lightingWidth, lightingHeight)
-            console.timeEnd('padImageEdges')
-
-            // Frequency Separation: Blur PADDED source to extract Volume (Low Freq)
-            // Removes source noise/blocks from Shading map.
-            // REDUCED: Was too aggressive, washing out folds. Capped at 2px.
-            console.time('Pre-Shading Sync')
-            const preBlur = Math.max(1, Math.min(lightingWidth, lightingHeight) / 500)
-            tempCtx.filter = `blur(${Math.min(2, preBlur)}px)`
-            tempCtx.drawImage(paddedLightingCanvas, 0, 0)
-            tempCtx.filter = 'none'
-
-            const lightingData = tempCtx.getImageData(0, 0, lightingWidth, lightingHeight).data
-            console.timeEnd('Pre-Shading Sync')
-
-            // Auto-Exposure
-            const avgLuminance = calculateAverageLuminance(lightingImg, maskImg, config)
-
-            // Volume (Shading) - SHADOWS ONLY
-            // Calculate on LOW RES (lightingWidth/Height)
-            console.time('Shading Loop')
-            const shadingCanvasLowRes = document.createElement('canvas')
-            // Draw SHADOWS to HIGH RES
-            shadingCanvasLowRes.width = lightingWidth
-            shadingCanvasLowRes.height = lightingHeight
-            const shadingCtxLowRes = shadingCanvasLowRes.getContext('2d')
-            const shadingID = shadingCtxLowRes.createImageData(lightingWidth, lightingHeight)
-            const sData = shadingID.data
-            // SHADOW STRENGTH: Reduced from 3.5 to prevent "burnt" look on white shirts
-            const shadowStrength = 1.8;
-            const maxShadowOpacity = 0.85; // Cap darkness to avoid pure black
-
-            for (let i = 0; i < lightingData.length; i += 4) {
-                const gray = lightingData[i] * 0.299 + lightingData[i + 1] * 0.587 + lightingData[i + 2] * 0.114
-
-                // Shadows: Multiply Map (White = Transparent, Darker = Shadow)
-                let val = 255;
-                if (gray < avgLuminance) {
-                    // Normalize difference based on range
-                    const diff = (avgLuminance - gray);
-                    // Non-linear response could be better, but linear is predictable.
-                    let shadow = diff * shadowStrength;
-
-                    // Dithering
-                    shadow += (Math.random() - 0.5) * 4;
-
-                    // Compute result (inverse of alpha)
-                    // If shadow is 0, val is 255. If shadow is 255, val is 0.
-                    val = 255 - shadow;
-                }
-
-                // Clamp to prevent pure black if needed
-                val = Math.max(255 * (1 - maxShadowOpacity), Math.min(255, val));
-                sData[i] = val; sData[i + 1] = val; sData[i + 2] = val; sData[i + 3] = 255;
-            }
-            console.timeEnd('Shading Loop')
-            console.time('Shading Put')
-            shadingCtxLowRes.putImageData(shadingID, 0, 0)
-            console.timeEnd('Shading Put')
-
-            console.time('Shading Upscale & Blend')
-            // Draw SHADOWS to HIGH RES
+            // --- A. SHADING ---
+            console.time('Shading Blend')
             const shadingCanvas = document.createElement('canvas')
             shadingCanvas.width = canvas.width
             shadingCanvas.height = canvas.height
-            const shadingCtx = shadingCanvas.getContext('2d')
-            shadingCtx.imageSmoothingEnabled = true
-            shadingCtx.imageSmoothingQuality = 'high'
-
-            if (blurRadius > 0) shadingCtx.filter = `blur(${blurRadius}px)`
-            shadingCtx.drawImage(shadingCanvasLowRes, 0, 0, canvas.width, canvas.height) // Upscale
-            shadingCtx.filter = 'none'
+            const sCtx = shadingCanvas.getContext('2d')
+            sCtx.drawImage(baseShading, 0, 0)
 
             if (transformedCanvas) {
-                shadingCtx.globalCompositeOperation = 'destination-in'
-                if (transformedCanvas.width === canvas.width) shadingCtx.drawImage(transformedCanvas, 0, 0)
-                else shadingCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
+                sCtx.globalCompositeOperation = 'destination-in'
+                if (transformedCanvas.width === canvas.width) sCtx.drawImage(transformedCanvas, 0, 0)
+                else sCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
             }
 
-            await maskLayer(shadingCanvas, maskImg, config)
-
             ctx.save()
-            ctx.globalCompositeOperation = 'multiply' // MULTIPLY for Shadows
+            ctx.globalCompositeOperation = 'multiply'
             ctx.globalAlpha = 1.0
             ctx.drawImage(shadingCanvas, 0, 0)
             ctx.restore()
-            console.timeEnd('Shading Upscale & Blend')
+            console.timeEnd('Shading Blend')
 
-            // 2. Texture (Grain/Detail) - HIGH PASS FREQUENCY SEPARATION
-            // Use High-Res lighting image to capture fabric grain
-            const texCanvas = document.createElement('canvas')
-            texCanvas.width = canvas.width
-            texCanvas.height = canvas.height
-            const texCtx = texCanvas.getContext('2d', { willReadFrequently: true })
-
-            // Get Sharp Data (Original High Res)
-            texCtx.drawImage(paddedLightingCanvas, 0, 0, canvas.width, canvas.height)
-            console.time('Texture Setup')
-            const sharpData = texCtx.getImageData(0, 0, canvas.width, canvas.height)
-            console.timeEnd('Texture Setup')
-
-            const blurCanvas = document.createElement('canvas')
-            blurCanvas.width = canvas.width
-            blurCanvas.height = canvas.height
-            const blurCtx = blurCanvas.getContext('2d')
-            // Blur radius: Enough to kill texture but keep shape.
-            const texBlur = Math.max(2, Math.min(canvas.width, canvas.height) / 200)
-            blurCtx.filter = `blur(${texBlur}px)`
-            blurCtx.drawImage(paddedLightingCanvas, 0, 0, canvas.width, canvas.height)
-            const blurData = blurCtx.getImageData(0, 0, canvas.width, canvas.height)
-
-            const tData = sharpData.data
-            const bData = blurData.data
-            // Texture Contrast: Boosts the visibility of the weave
-            const textureContrast = 2.0
-
-            console.time('Texture Loop')
-            for (let i = 0; i < tData.length; i += 4) {
-                const s = 0.299 * tData[i] + 0.587 * tData[i + 1] + 0.114 * tData[i + 2]
-                const b = 0.299 * bData[i] + 0.587 * bData[i + 1] + 0.114 * bData[i + 2]
-
-                // High Pass: (Sharp - Blur) + 128 (Neutral Gray)
-                let hp = (s - b) * textureContrast + 128
-                hp = Math.max(0, Math.min(255, hp))
-
-                tData[i] = hp; tData[i + 1] = hp; tData[i + 2] = hp; tData[i + 3] = 255;
-            }
-            console.timeEnd('Texture Loop')
-            console.time('Texture Put')
-            texCtx.putImageData(sharpData, 0, 0)
-            console.timeEnd('Texture Put')
-
-            // Apply Mask and Draw
+            // --- B. TEXTURE ---
+            // Texture is already fully prepared (masked to shirt + refineEdge) in the cache
             console.time('Texture Blend')
-            await maskLayer(texCanvas, maskImg, config)
-
-            // HYBRID: Padding fixed the source, but 2px erosion is a safe final polish
-            // console.time('refineEdge Texture')
-            const refinedTex = refineEdge(texCanvas, 2, 0.5)
-            // console.timeEnd('refineEdge Texture')
-
             ctx.save()
-            // Hard Light on Neutral Gray (128) is transparent.
             ctx.globalCompositeOperation = 'hard-light'
-            ctx.globalAlpha = 0.6 // Increased alpha because HighPass is subtle
-            ctx.drawImage(refinedTex, 0, 0)
+            ctx.globalAlpha = 0.6
+            ctx.drawImage(baseTexture, 0, 0)
             ctx.restore()
             console.timeEnd('Texture Blend')
 
-            // Highlights - LIGHTS ONLY
-            // Calculate on LOW RES (lightingImg)
-            const hlCanvasLowRes = document.createElement('canvas')
-            hlCanvasLowRes.width = lightingWidth
-            hlCanvasLowRes.height = lightingHeight
-            const hlCtxLowRes = hlCanvasLowRes.getContext('2d')
-            const hlID = hlCtxLowRes.createImageData(lightingWidth, lightingHeight)
-            const hData = hlID.data
-            // Reduced highlight strength to prevent washout
-            const hlStrength = 0.8;
-
-            console.time('Highlights Loop')
-            for (let i = 0; i < lightingData.length; i += 4) {
-                const gray = lightingData[i] * 0.299 + lightingData[i + 1] * 0.587 + lightingData[i + 2] * 0.114
-
-                // Highlights: Screen Map (Black = Transparent, Lighter = Highlight)
-                let val = 0;
-                if (gray > avgLuminance) {
-                    val = (gray - avgLuminance) * hlStrength;
-                    // Dithering
-                    val += (Math.random() - 0.5) * 4;
-                }
-
-                val = Math.max(0, Math.min(255, val));
-                hData[i] = val; hData[i + 1] = val; hData[i + 2] = val; hData[i + 3] = 255;
-            }
-            console.timeEnd('Highlights Loop')
-            console.time('Highlights Put')
-            hlCtxLowRes.putImageData(hlID, 0, 0)
-            console.timeEnd('Highlights Put')
-
-            console.time('Highlights Upscale & Blend')
-            // Draw HIGHLIGHTS to HIGH RES
+            // --- C. HIGHLIGHTS ---
+            console.time('Highlights Blend')
             const hlCanvas = document.createElement('canvas')
             hlCanvas.width = canvas.width
             hlCanvas.height = canvas.height
             const hlCtx = hlCanvas.getContext('2d')
-            hlCtx.imageSmoothingEnabled = true
-            hlCtx.imageSmoothingQuality = 'high'
-
-            if (blurRadius > 0) hlCtx.filter = `blur(${blurRadius}px)`
-            hlCtx.drawImage(hlCanvasLowRes, 0, 0, canvas.width, canvas.height) // Upscale
-            hlCtx.filter = 'none'
-
-            // Padded source handles the edge logic, so simple mask is fine
-            await maskLayer(hlCanvas, maskImg, config)
-
-            const softHlCanvas = document.createElement('canvas')
-            softHlCanvas.width = canvas.width
-            softHlCanvas.height = canvas.height
-            const softHlCtx = softHlCanvas.getContext('2d')
-
-            const hiScaleFactor = Math.max(canvas.width, canvas.height) / 1024
-            softHlCtx.filter = `blur(${5 * hiScaleFactor}px)`
-            softHlCtx.drawImage(hlCanvas, 0, 0)
+            hlCtx.drawImage(baseHighlight, 0, 0)
 
             if (transformedCanvas) {
-                softHlCtx.globalCompositeOperation = 'destination-in'
-                if (transformedCanvas.width === canvas.width) softHlCtx.drawImage(transformedCanvas, 0, 0)
-                else softHlCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
+                hlCtx.globalCompositeOperation = 'destination-in'
+                if (transformedCanvas.width === canvas.width) hlCtx.drawImage(transformedCanvas, 0, 0)
+                else hlCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
             }
 
-            await maskLayer(softHlCanvas, maskImg, config)
+            // Note: Highlights in cache are NOT refineEdged yet because that depends on the clip?
+            // Actually original code did refineEdge(softHlCanvas) which was clipped to transformedCanvas in the original code? 
+            // Original:
+            // 1. Draw HL
+            // 2. Clip to transformedCanvas (if exists)
+            // 3. Mask to maskImg
+            // 4. refineEdge
+            //
+            // If we cache the HL layer, it's only masked to maskImg. 
+            // Prior clipping to transformedCanvas happens *before* refineEdge in original logic (lines 535-538, then 545 refineEdge).
+            // So we must refineEdge AFTER clipping to transformedCanvas.
+            // But refineEdge affects the *alpha* edge.
 
-            // HYBRID: Padding fixed the source, but 2px erosion is a safe final polish
+            // HYBRID: We perform the clipping above. Now we refine the edge of the *result*.
             // console.time('refineEdge Highlights')
-            const refinedHl = refineEdge(softHlCanvas, 2, 0.5)
+            const refinedHl = refineEdge(hlCanvas, 2, 0.5)
             // console.timeEnd('refineEdge Highlights')
 
             ctx.save()
-            ctx.globalCompositeOperation = 'screen' // SCREEN for Highlights
-            ctx.globalAlpha = 0.6 // Boosted alpha
+            ctx.globalCompositeOperation = 'screen'
+            ctx.globalAlpha = 0.6
             ctx.drawImage(refinedHl, 0, 0)
             ctx.restore()
-            console.timeEnd('Highlights Upscale & Blend')
+            console.timeEnd('Highlights Blend')
         }
 
     }
@@ -626,6 +462,191 @@ export async function renderMockup(mockup, productImg, options = {}) {
         blob,
         url: URL.createObjectURL(blob)
     }
+}
+
+// --- LAYER CACHE HELPER ---
+const layerCache = new Map()
+
+async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, outputWidth, outputHeight) {
+    // Create unique key
+    let key = `${lightingImg.src}-${maskImg ? maskImg.src : 'nomask'}-${outputWidth}x${outputHeight}`
+    if (config.mask && config.mask.points) key += JSON.stringify(config.mask.points)
+
+    // Add versioning for params if they change (currently hardcoded)
+    key += '-v1'
+
+    if (layerCache.has(key)) {
+        console.log('Using Cached Lighting Layers')
+        return layerCache.get(key)
+    }
+
+    console.log('Computing Lighting Layers...')
+
+    // Padded Source
+    const paddingAmount = Math.max(8, Math.ceil(Math.min(lightingWidth, lightingHeight) / 100))
+    console.time('padImageEdges')
+    const paddedLightingCanvas = padImageEdges(lightingImg, maskImg, config, paddingAmount, lightingWidth, lightingHeight)
+    console.timeEnd('padImageEdges')
+
+    const tempCanvas = document.createElement('canvas')
+    tempCanvas.width = lightingWidth
+    tempCanvas.height = lightingHeight
+    const tempCtx = tempCanvas.getContext('2d')
+
+    // Blur for structure
+    console.time('Pre-Shading Sync')
+    const preBlur = Math.max(1, Math.min(lightingWidth, lightingHeight) / 500)
+    tempCtx.filter = `blur(${Math.min(2, preBlur)}px)`
+    tempCtx.drawImage(paddedLightingCanvas, 0, 0)
+    tempCtx.filter = 'none'
+
+    const lightingData = tempCtx.getImageData(0, 0, lightingWidth, lightingHeight).data
+    console.timeEnd('Pre-Shading Sync')
+
+    const avgLuminance = calculateAverageLuminance(lightingImg, maskImg, config)
+
+    // --- 1. SHADING (Shadows) ---
+    console.time('Shading Loop')
+    const shadingCanvasLowRes = document.createElement('canvas')
+    shadingCanvasLowRes.width = lightingWidth
+    shadingCanvasLowRes.height = lightingHeight
+    const shadingCtxLowRes = shadingCanvasLowRes.getContext('2d')
+    const shadingID = shadingCtxLowRes.createImageData(lightingWidth, lightingHeight)
+    const sData = shadingID.data
+    const shadowStrength = 1.8;
+    const maxShadowOpacity = 0.85;
+
+    for (let i = 0; i < lightingData.length; i += 4) {
+        const gray = lightingData[i] * 0.299 + lightingData[i + 1] * 0.587 + lightingData[i + 2] * 0.114
+        let val = 255;
+        if (gray < avgLuminance) {
+            const diff = (avgLuminance - gray);
+            let shadow = diff * shadowStrength;
+            shadow += (Math.random() - 0.5) * 4;
+            val = 255 - shadow;
+        }
+        val = Math.max(255 * (1 - maxShadowOpacity), Math.min(255, val));
+        sData[i] = val; sData[i + 1] = val; sData[i + 2] = val; sData[i + 3] = 255;
+    }
+    console.timeEnd('Shading Loop')
+    shadingCtxLowRes.putImageData(shadingID, 0, 0)
+
+    // Upscale Shading
+    const shadingCanvas = document.createElement('canvas')
+    shadingCanvas.width = outputWidth
+    shadingCanvas.height = outputHeight
+    const shadingCtx = shadingCanvas.getContext('2d')
+    shadingCtx.imageSmoothingEnabled = true
+    shadingCtx.imageSmoothingQuality = 'high'
+    // Stronger blur for shading
+    const upscaleRatio = outputWidth / lightingWidth
+    const blurRadius = upscaleRatio > 1.1 ? upscaleRatio : 0
+    if (blurRadius > 0) shadingCtx.filter = `blur(${blurRadius}px)`
+    shadingCtx.drawImage(shadingCanvasLowRes, 0, 0, outputWidth, outputHeight)
+    shadingCtx.filter = 'none'
+
+    // Mask Shading (Generic Mask)
+    await maskLayer(shadingCanvas, maskImg, config)
+
+
+    // --- 2. TEXTURE (High Pass) ---
+    const texCanvas = document.createElement('canvas')
+    texCanvas.width = outputWidth
+    texCanvas.height = outputHeight
+    const texCtx = texCanvas.getContext('2d', { willReadFrequently: true })
+
+    texCtx.drawImage(paddedLightingCanvas, 0, 0, outputWidth, outputHeight)
+    console.time('Texture Setup')
+    const sharpData = texCtx.getImageData(0, 0, outputWidth, outputHeight)
+    console.timeEnd('Texture Setup')
+
+    const blurCanvas = document.createElement('canvas')
+    blurCanvas.width = outputWidth
+    blurCanvas.height = outputHeight
+    const blurCtx = blurCanvas.getContext('2d')
+    const texBlur = Math.max(2, Math.min(outputWidth, outputHeight) / 200)
+    blurCtx.filter = `blur(${texBlur}px)`
+    blurCtx.drawImage(paddedLightingCanvas, 0, 0, outputWidth, outputHeight)
+    const blurData = blurCtx.getImageData(0, 0, outputWidth, outputHeight)
+
+    const tData = sharpData.data
+    const bData = blurData.data
+    const textureContrast = 2.0
+
+    console.time('Texture Loop')
+    for (let i = 0; i < tData.length; i += 4) {
+        const s = 0.299 * tData[i] + 0.587 * tData[i + 1] + 0.114 * tData[i + 2]
+        const b = 0.299 * bData[i] + 0.587 * bData[i + 1] + 0.114 * bData[i + 2]
+        let hp = (s - b) * textureContrast + 128
+        hp = Math.max(0, Math.min(255, hp))
+        tData[i] = hp; tData[i + 1] = hp; tData[i + 2] = hp; tData[i + 3] = 255;
+    }
+    console.timeEnd('Texture Loop')
+    texCtx.putImageData(sharpData, 0, 0)
+
+    await maskLayer(texCanvas, maskImg, config)
+
+    // Refine Edge (Final Polish for Texture)
+    // console.time('refineEdge Texture')
+    const refinedTex = refineEdge(texCanvas, 2, 0.5)
+    // console.timeEnd('refineEdge Texture')
+
+
+    // --- 3. HIGHLIGHTS ---
+    const hlCanvasLowRes = document.createElement('canvas')
+    hlCanvasLowRes.width = lightingWidth
+    hlCanvasLowRes.height = lightingHeight
+    const hlCtxLowRes = hlCanvasLowRes.getContext('2d')
+    const hlID = hlCtxLowRes.createImageData(lightingWidth, lightingHeight)
+    const hData = hlID.data
+    const hlStrength = 0.8;
+
+    console.time('Highlights Loop')
+    for (let i = 0; i < lightingData.length; i += 4) {
+        const gray = lightingData[i] * 0.299 + lightingData[i + 1] * 0.587 + lightingData[i + 2] * 0.114
+        let val = 0;
+        if (gray > avgLuminance) {
+            val = (gray - avgLuminance) * hlStrength;
+            val += (Math.random() - 0.5) * 4;
+        }
+        val = Math.max(0, Math.min(255, val));
+        hData[i] = val; hData[i + 1] = val; hData[i + 2] = val; hData[i + 3] = 255;
+    }
+    console.timeEnd('Highlights Loop')
+    hlCtxLowRes.putImageData(hlID, 0, 0)
+
+    const hlCanvas = document.createElement('canvas')
+    hlCanvas.width = outputWidth
+    hlCanvas.height = outputHeight
+    const hlCtx = hlCanvas.getContext('2d')
+    hlCtx.imageSmoothingEnabled = true
+    hlCtx.imageSmoothingQuality = 'high'
+    if (blurRadius > 0) hlCtx.filter = `blur(${blurRadius}px)`
+    hlCtx.drawImage(hlCanvasLowRes, 0, 0, outputWidth, outputHeight)
+    hlCtx.filter = 'none'
+
+    await maskLayer(hlCanvas, maskImg, config)
+
+    const softHlCanvas = document.createElement('canvas')
+    softHlCanvas.width = outputWidth
+    softHlCanvas.height = outputHeight
+    const softHlCtx = softHlCanvas.getContext('2d')
+    const hiScaleFactor = Math.max(outputWidth, outputHeight) / 1024
+    softHlCtx.filter = `blur(${5 * hiScaleFactor}px)`
+    softHlCtx.drawImage(hlCanvas, 0, 0)
+
+    await maskLayer(softHlCanvas, maskImg, config)
+
+    // Note: We return softHlCanvas, refineEdge will happen in main loop after clipping to product
+
+    const result = {
+        shadingCanvas: shadingCanvas,
+        textureCanvas: refinedTex,
+        highlightCanvas: softHlCanvas
+    }
+
+    layerCache.set(key, result)
+    return result
 }
 
 async function maskLayer(layerCanvas, maskImg, config) {
