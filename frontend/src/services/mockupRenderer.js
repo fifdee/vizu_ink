@@ -246,14 +246,24 @@ export async function renderMockup(mockup, productImg, options = {}) {
                     colorCtx.globalCompositeOperation = 'destination-out'
 
                     // MODE: COVER -> Prioritize killing bleed (Dilation)
+                    // MODE: COVER -> Prioritize killing bleed (Dilation)
                     const scaleFactor = Math.max(imgWidth, imgHeight) / 1000
                     const dilationRadius = Math.max(2, Math.ceil(2 * scaleFactor))
-                    for (let ox = -dilationRadius; ox <= dilationRadius; ox++) {
-                        for (let oy = -dilationRadius; oy <= dilationRadius; oy++) {
-                            if (transformedCanvas.width === imgWidth) colorCtx.drawImage(transformedCanvas, ox, oy)
-                            else colorCtx.drawImage(transformedCanvas, ox, oy, imgWidth, imgHeight)
-                        }
+
+                    // Optimization: Use shadowBlur for dilation instead of O(N^2) drawImage loop
+                    colorCtx.shadowColor = 'black'
+                    colorCtx.shadowBlur = dilationRadius
+
+                    // Draw a few times to ensure the shadow is dense enough to knockout cleanly
+                    const passes = 4
+                    for (let i = 0; i < passes; i++) {
+                        if (transformedCanvas.width === imgWidth) colorCtx.drawImage(transformedCanvas, 0, 0)
+                        else colorCtx.drawImage(transformedCanvas, 0, 0, imgWidth, imgHeight)
                     }
+
+                    // Reset shadow
+                    colorCtx.shadowBlur = 0
+                    colorCtx.shadowColor = 'transparent'
                 }
 
                 // Mask to Clipping Mask
@@ -404,7 +414,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             const texCanvas = document.createElement('canvas')
             texCanvas.width = canvas.width
             texCanvas.height = canvas.height
-            const texCtx = texCanvas.getContext('2d')
+            const texCtx = texCanvas.getContext('2d', { willReadFrequently: true })
 
             // Get Sharp Data (Original High Res)
             texCtx.drawImage(paddedLightingCanvas, 0, 0, canvas.width, canvas.height)
@@ -464,7 +474,6 @@ export async function renderMockup(mockup, productImg, options = {}) {
             hlCanvasLowRes.width = lightingWidth
             hlCanvasLowRes.height = lightingHeight
             const hlCtxLowRes = hlCanvasLowRes.getContext('2d')
-            console.time('Highlights Setup')
             const hlID = hlCtxLowRes.createImageData(lightingWidth, lightingHeight)
             const hData = hlID.data
             // Reduced highlight strength to prevent washout
@@ -602,11 +611,12 @@ function maskLayer(layerCanvas, maskImg, config) {
         if (maskImg) {
             mCtx.drawImage(maskImg, 0, 0, layerCanvas.width, layerCanvas.height)
         } else if (config.mask && config.mask.points) {
-            drawSmartClipPath(mCtx, config, layerCanvas.width, layerCanvas.height)
             mCtx.fill()
         }
 
+        console.time('applySmartSmoothing')
         applySmartSmoothing(mCtx, layerCanvas.width, layerCanvas.height, edgeSoftness)
+        console.timeEnd('applySmartSmoothing')
 
         ctx.drawImage(maskCanvas, 0, 0)
     } else {
