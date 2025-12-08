@@ -267,7 +267,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 }
 
                 // Mask to Clipping Mask
-                maskLayer(colorCanvas, maskImg, config)
+                await maskLayer(colorCanvas, maskImg, config)
 
                 // Blend with Base (Multiply)
                 ctx.save()
@@ -291,7 +291,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             if (transformedCanvas.width === canvas.width) pCtx.drawImage(transformedCanvas, 0, 0)
             else pCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
 
-            maskLayer(productLayer, maskImg, config)
+            await maskLayer(productLayer, maskImg, config)
             ctx.drawImage(productLayer, 0, 0)
         } else {
             // If no graphic, still render product color if set
@@ -302,7 +302,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 const colorCtx = colorCanvas.getContext('2d')
                 colorCtx.fillStyle = config.transform.productColor
                 colorCtx.fillRect(0, 0, imgWidth, imgHeight)
-                maskLayer(colorCanvas, maskImg, config)
+                await maskLayer(colorCanvas, maskImg, config)
                 ctx.save()
                 ctx.globalCompositeOperation = 'multiply'
                 ctx.drawImage(colorCanvas, 0, 0)
@@ -401,7 +401,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 else shadingCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
             }
 
-            maskLayer(shadingCanvas, maskImg, config)
+            await maskLayer(shadingCanvas, maskImg, config)
 
             ctx.save()
             ctx.globalCompositeOperation = 'multiply' // MULTIPLY for Shadows
@@ -454,7 +454,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             console.timeEnd('Texture Put')
 
             // Apply Mask and Draw
-            maskLayer(texCanvas, maskImg, config)
+            await maskLayer(texCanvas, maskImg, config)
 
             // HYBRID: Padding fixed the source, but 2px erosion is a safe final polish
             console.time('refineEdge Texture')
@@ -512,7 +512,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             hlCtx.filter = 'none'
 
             // Padded source handles the edge logic, so simple mask is fine
-            maskLayer(hlCanvas, maskImg, config)
+            await maskLayer(hlCanvas, maskImg, config)
 
             const softHlCanvas = document.createElement('canvas')
             softHlCanvas.width = canvas.width
@@ -529,7 +529,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 else softHlCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
             }
 
-            maskLayer(softHlCanvas, maskImg, config)
+            await maskLayer(softHlCanvas, maskImg, config)
 
             // HYBRID: Padding fixed the source, but 2px erosion is a safe final polish
             console.time('refineEdge Highlights')
@@ -590,7 +590,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
     return promise
 }
 
-function maskLayer(layerCanvas, maskImg, config) {
+async function maskLayer(layerCanvas, maskImg, config) {
     const ctx = layerCanvas.getContext('2d')
     ctx.globalCompositeOperation = 'destination-in'
     const edgeSoftness = config.mask?.edgeSoftness || 0
@@ -615,7 +615,7 @@ function maskLayer(layerCanvas, maskImg, config) {
         }
 
         console.time('applySmartSmoothing')
-        applySmartSmoothing(mCtx, layerCanvas.width, layerCanvas.height, edgeSoftness)
+        await applySmartSmoothing(mCtx, layerCanvas.width, layerCanvas.height, edgeSoftness)
         console.timeEnd('applySmartSmoothing')
 
         ctx.drawImage(maskCanvas, 0, 0)
@@ -759,7 +759,7 @@ function refineEdge(canvas, erosion = 2, blur = 1) {
     return resultCanvas
 }
 
-export function applySmartSmoothing(ctx, width, height, radius) {
+export async function applySmartSmoothing(ctx, width, height, radius) {
     // Scale radius based on resolution (relative to 1024px)
     // This ensures that "1px" looks the same on a 4k image as it does on a 1k image.
     const maxDim = Math.max(width, height)
@@ -779,24 +779,29 @@ export function applySmartSmoothing(ctx, width, height, radius) {
     ctx.filter = 'none'
 
     // 2. Apply Alpha Contrast (Tighten Edge)
-    const imgData = ctx.getImageData(0, 0, width, height)
-    const data = imgData.data
-    const contrast = 2.5 // Increased for tighter edges (was 1.5)
+    // Use WebGL for performance
+    try {
+        const result = await transformEngine.applyAlphaSmoothingWebGL(ctx.canvas, 2.5)
+        ctx.clearRect(0, 0, width, height)
+        ctx.drawImage(result, 0, 0)
+    } catch (e) {
+        console.warn("WebGL Smoothing failed, falling back to CPU", e)
+        // Fallback or just skip
+        const imgData = ctx.getImageData(0, 0, width, height)
+        const data = imgData.data
+        const contrast = 2.5
 
-    for (let i = 3; i < data.length; i += 4) {
-        const alpha = data[i]
-        if (alpha > 0 && alpha < 255) {
-            // Map 0-255 to -128 to 128
-            let val = alpha - 128
-            // Apply contrast
-            val = val * contrast
-            // Map back
-            val = val + 128
-            // Clamp
-            data[i] = Math.max(0, Math.min(255, val))
+        for (let i = 3; i < data.length; i += 4) {
+            const alpha = data[i]
+            if (alpha > 0 && alpha < 255) {
+                let val = alpha - 128
+                val = val * contrast
+                val = val + 128
+                data[i] = Math.max(0, Math.min(255, val))
+            }
         }
+        ctx.putImageData(imgData, 0, 0)
     }
-    ctx.putImageData(imgData, 0, 0)
 }
 
 export function getBrightnessCorrection(baseImg, maskImg, config) {

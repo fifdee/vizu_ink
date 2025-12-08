@@ -25,6 +25,13 @@ function getSharedRenderer(width, height) {
   return sharedRenderer;
 }
 
+// Cached WebGL Objects for Smoothing
+let smoothingScene = null;
+let smoothingCamera = null;
+let smoothingMaterial = null;
+let smoothingPlane = null;
+let smoothingGeometry = null;
+
 const createHTMLCanvas = (width, height) => {
   const canvas = document.createElement('canvas')
   canvas.width = width
@@ -676,9 +683,13 @@ export const transformEngine = {
     return new Promise((resolve) => {
       canvas.toBlob((blob) => resolve(blob), 'image/png')
     })
-  }
+  },
+
+  generateDisplacementMapWebGL,
+  applyAlphaSmoothingWebGL
 }
 
+export default transformEngine
 
 // Apply perspective transform using Three.js
 // Apply perspective transform using Three.js
@@ -741,15 +752,15 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
   const uvs = [];
   const indices = [];
 
+  const p0 = targetPointsPixels[0];
+  const p1 = targetPointsPixels[1];
+  const p2 = targetPointsPixels[2];
+  const p3 = targetPointsPixels[3];
+
   for (let j = 0; j <= segments; j++) {
     const v = j / segments;
     for (let i = 0; i <= segments; i++) {
       const u = i / segments;
-
-      const p0 = targetPointsPixels[0];
-      const p1 = targetPointsPixels[1];
-      const p2 = targetPointsPixels[2];
-      const p3 = targetPointsPixels[3];
 
       const top_point = { x: p0.x * (1 - u) + p1.x * u, y: p0.y * (1 - u) + p1.y * u };
       const bottom_point = { x: p3.x * (1 - u) + p2.x * u, y: p3.y * (1 - u) + p2.y * u };
@@ -878,12 +889,12 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
   const ctx = resultCanvas.getContext('2d');
   ctx.drawImage(renderer.domElement, 0, 0);
 
-  geometry.dispose()
-  material.dispose()
-  texture.dispose()
-  // renderer.dispose()
+  geometry.dispose();
+  material.dispose();
+  texture.dispose();
+  // renderer.dispose(); // DO NOT DISPOSE SHARED RENDERER
 
-  return resultCanvas
+  return resultCanvas;
 }
 
 export async function generateDisplacementMapWebGL(img, width, height, exclusionImg) {
@@ -982,4 +993,70 @@ export async function generateDisplacementMapWebGL(img, width, height, exclusion
   if (uniforms.tExclusion.value) uniforms.tExclusion.value.dispose();
 
   return ctx.getImageData(0, 0, width, height);
+}
+
+export async function applyAlphaSmoothingWebGL(canvas, contrast = 2.5) {
+  const width = canvas.width;
+  const height = canvas.height;
+  const renderer = getSharedRenderer(width, height);
+
+  if (!smoothingScene) {
+    smoothingScene = new THREE.Scene();
+    smoothingCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    smoothingGeometry = new THREE.PlaneGeometry(2, 2);
+
+    smoothingMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        tDiffuse: { value: null },
+        contrast: { value: 2.5 }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform float contrast;
+        varying vec2 vUv;
+        void main() {
+          vec4 color = texture2D(tDiffuse, vUv);
+          float alpha = color.a;
+          if (alpha > 0.0 && alpha < 1.0) {
+             float val = alpha - 0.5;
+             val = val * contrast;
+             val = val + 0.5;
+             alpha = clamp(val, 0.0, 1.0);
+          }
+          gl_FragColor = vec4(color.rgb, alpha);
+        }
+      `,
+      transparent: true
+    });
+
+    smoothingPlane = new THREE.Mesh(smoothingGeometry, smoothingMaterial);
+    smoothingScene.add(smoothingPlane);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+
+  smoothingMaterial.uniforms.tDiffuse.value = texture;
+  smoothingMaterial.uniforms.contrast.value = contrast;
+
+  renderer.render(smoothingScene, smoothingCamera);
+
+  // Return a new canvas with the result
+  const resultCanvas = document.createElement('canvas');
+  resultCanvas.width = width;
+  resultCanvas.height = height;
+  resultCanvas.getContext('2d').drawImage(renderer.domElement, 0, 0);
+
+  // Cleanup Texture Only (keep scene/mat/geo)
+  texture.dispose();
+
+  return resultCanvas;
 }
