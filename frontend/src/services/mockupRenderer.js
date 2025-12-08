@@ -15,6 +15,12 @@ export async function renderMockup(mockup, productImg, options = {}) {
     const tStart = performance.now()
     console.log('--- Start Render Mockup ---')
     console.time('Total Render')
+
+    // Track cumulative times
+    const times = {}
+    const tick = (label) => console.time(label)
+    const tock = (label) => console.timeEnd(label)
+
     let layers = []
     if (mockup.layers && mockup.layers.length > 0) {
         layers = mockup.layers.map(l => ({
@@ -77,6 +83,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
     console.timeEnd('Resource Loading')
 
 
+    console.time('Canvas Init')
     const canvas = document.createElement('canvas')
     canvas.width = imgWidth
     canvas.height = imgHeight
@@ -95,6 +102,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
     cleanCtx.imageSmoothingEnabled = true;
     cleanCtx.imageSmoothingQuality = 'high';
     cleanCtx.drawImage(productImg, 0, 0);
+    console.timeEnd('Canvas Init')
 
     // Iterate Layers
     for (const layer of layers) {
@@ -340,12 +348,14 @@ export async function renderMockup(mockup, productImg, options = {}) {
             // Frequency Separation: Blur PADDED source to extract Volume (Low Freq)
             // Removes source noise/blocks from Shading map.
             // REDUCED: Was too aggressive, washing out folds. Capped at 2px.
+            console.time('Pre-Shading Sync')
             const preBlur = Math.max(1, Math.min(lightingWidth, lightingHeight) / 500)
             tempCtx.filter = `blur(${Math.min(2, preBlur)}px)`
             tempCtx.drawImage(paddedLightingCanvas, 0, 0)
             tempCtx.filter = 'none'
 
             const lightingData = tempCtx.getImageData(0, 0, lightingWidth, lightingHeight).data
+            console.timeEnd('Pre-Shading Sync')
 
             // Auto-Exposure
             const avgLuminance = calculateAverageLuminance(lightingImg, maskImg, config)
@@ -392,6 +402,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             shadingCtxLowRes.putImageData(shadingID, 0, 0)
             console.timeEnd('Shading Put')
 
+            console.time('Shading Upscale & Blend')
             // Draw SHADOWS to HIGH RES
             const shadingCanvas = document.createElement('canvas')
             shadingCanvas.width = canvas.width
@@ -417,6 +428,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             ctx.globalAlpha = 1.0
             ctx.drawImage(shadingCanvas, 0, 0)
             ctx.restore()
+            console.timeEnd('Shading Upscale & Blend')
 
             // 2. Texture (Grain/Detail) - HIGH PASS FREQUENCY SEPARATION
             // Use High-Res lighting image to capture fabric grain
@@ -463,12 +475,13 @@ export async function renderMockup(mockup, productImg, options = {}) {
             console.timeEnd('Texture Put')
 
             // Apply Mask and Draw
+            console.time('Texture Blend')
             await maskLayer(texCanvas, maskImg, config)
 
             // HYBRID: Padding fixed the source, but 2px erosion is a safe final polish
-            console.time('refineEdge Texture')
+            // console.time('refineEdge Texture')
             const refinedTex = refineEdge(texCanvas, 2, 0.5)
-            console.timeEnd('refineEdge Texture')
+            // console.timeEnd('refineEdge Texture')
 
             ctx.save()
             // Hard Light on Neutral Gray (128) is transparent.
@@ -476,6 +489,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             ctx.globalAlpha = 0.6 // Increased alpha because HighPass is subtle
             ctx.drawImage(refinedTex, 0, 0)
             ctx.restore()
+            console.timeEnd('Texture Blend')
 
             // Highlights - LIGHTS ONLY
             // Calculate on LOW RES (lightingImg)
@@ -508,6 +522,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             hlCtxLowRes.putImageData(hlID, 0, 0)
             console.timeEnd('Highlights Put')
 
+            console.time('Highlights Upscale & Blend')
             // Draw HIGHLIGHTS to HIGH RES
             const hlCanvas = document.createElement('canvas')
             hlCanvas.width = canvas.width
@@ -541,15 +556,16 @@ export async function renderMockup(mockup, productImg, options = {}) {
             await maskLayer(softHlCanvas, maskImg, config)
 
             // HYBRID: Padding fixed the source, but 2px erosion is a safe final polish
-            console.time('refineEdge Highlights')
+            // console.time('refineEdge Highlights')
             const refinedHl = refineEdge(softHlCanvas, 2, 0.5)
-            console.timeEnd('refineEdge Highlights')
+            // console.timeEnd('refineEdge Highlights')
 
             ctx.save()
             ctx.globalCompositeOperation = 'screen' // SCREEN for Highlights
             ctx.globalAlpha = 0.6 // Boosted alpha
             ctx.drawImage(refinedHl, 0, 0)
             ctx.restore()
+            console.timeEnd('Highlights Upscale & Blend')
         }
 
     }
