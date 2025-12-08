@@ -4,25 +4,85 @@ Uses Three.js for proper WebGL-based perspective transforms.
 */
 import * as THREE from 'three'
 
-// Shared Renderer Instance
-let sharedRenderer = null;
-function getSharedRenderer(width, height) {
-  if (!sharedRenderer) {
-    sharedRenderer = new THREE.WebGLRenderer({
+// WebGL Renderer Pool to prevent "Too many active WebGL contexts"
+class RendererPool {
+  constructor(maxSize = 4) {
+    this.maxSize = maxSize;
+    this.pool = [];
+    this.active = 0;
+    this.queue = [];
+  }
+
+  async acquire(width, height) {
+    // Try to get from pool
+    if (this.pool.length > 0) {
+      const renderer = this.pool.pop();
+      // Only resize if significantly different to save overhead? 
+      // Three.js setSize is relatively cheap if ignoring canvas resize which we want anyway.
+      renderer.setSize(width, height, false);
+      renderer.clear();
+      return renderer;
+    }
+
+    // Try to create new
+    if (this.active < this.maxSize) {
+      this.active++;
+      return this.createRenderer(width, height);
+    }
+
+    // Wait in queue
+    return new Promise(resolve => {
+      this.queue.push({ width, height, resolve });
+    });
+  }
+
+  release(renderer) {
+    if (this.queue.length > 0) {
+      // Hand over to next in queue
+      const next = this.queue.shift();
+      renderer.setSize(next.width, next.height, false);
+      renderer.clear();
+      next.resolve(renderer);
+    } else {
+      // Return to pool
+      this.pool.push(renderer);
+    }
+  }
+
+  createRenderer(width, height) {
+    const renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: true,
       premultipliedAlpha: true
     });
-    sharedRenderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.setSize(width, height, false);
+    renderer.setClearColor(0xffffff, 0);
+    renderer.clear();
+    return renderer;
   }
-  // Resize if needed (avoid resizing if dimensions match to save frames?) 
-  // For now just setSize, Three.js handles optimization internally if size matches.
-  if (sharedRenderer.domElement.width !== width || sharedRenderer.domElement.height !== height) {
-    sharedRenderer.setSize(width, height, false);
+}
+
+const globalRendererPool = new RendererPool(4);
+
+// Helper to use the pool
+async function withRenderer(width, height, callback) {
+  const renderer = await globalRendererPool.acquire(width, height);
+  try {
+    return await callback(renderer);
+  } finally {
+    globalRendererPool.release(renderer);
   }
-  sharedRenderer.setClearColor(0xffffff, 0);
-  sharedRenderer.clear();
-  return sharedRenderer;
+}
+
+// Deprecated direct create
+function createRenderer(width, height) {
+  // This should not be used directly anymore
+  // But we keep it as a fallback wrapper if needed, 
+  // though we should migrate all calls to withRenderer or pool.acquire
+  console.warn("Direct createRenderer call - bypassing pool!");
+  const p = new RendererPool(1);
+  return p.createRenderer(width, height);
 }
 
 // Cached WebGL Objects for Smoothing
@@ -453,9 +513,7 @@ export const transformEngine = {
     const width = canvasWidth;
     const height = canvasHeight;
     // const canvas = createHTMLCanvas(width, height); // Removed in favor of shared renderer
-    const renderer = getSharedRenderer(width, height);
-    // renderer outputColorSpace is set in getSharedRenderer
-    // renderer setClearColor is set in getSharedRenderer
+    const renderer = createRenderer(width, height);
 
     const scene = new THREE.Scene();
     const camera = new THREE.OrthographicCamera(0, width, 0, height, -1000, 1000);
@@ -647,7 +705,7 @@ export const transformEngine = {
     geometry.dispose();
     material.dispose();
     texture.dispose();
-    // renderer.dispose(); // DO NOT DISPOSE SHARED RENDERER
+    renderer.dispose(); // Dispose local renderer
 
     return resultCanvas;
   },
@@ -708,8 +766,8 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
   const width = canvasWidth;
   const height = canvasHeight;
   // const canvas = createHTMLCanvas(width, height) // Removed
-  const renderer = getSharedRenderer(width, height);
-  // renderer options set in getSharedRenderer
+  const renderer = await globalRendererPool.acquire(width, height);
+  // renderer options set in createRenderer
 
   const scene = new THREE.Scene()
   const camera = new THREE.OrthographicCamera(0, width, 0, height, -1000, 1000)
@@ -892,13 +950,13 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
   geometry.dispose();
   material.dispose();
   texture.dispose();
-  // renderer.dispose(); // DO NOT DISPOSE SHARED RENDERER
+  globalRendererPool.release(renderer);
 
   return resultCanvas;
 }
 
 export async function generateDisplacementMapWebGL(img, width, height, exclusionImg) {
-  const renderer = getSharedRenderer(width, height);
+  const renderer = await globalRendererPool.acquire(width, height);
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-width / 2, width / 2, height / 2, -height / 2, 0, 10);
   camera.position.z = 1;
@@ -965,23 +1023,6 @@ export async function generateDisplacementMapWebGL(img, width, height, exclusion
 
   renderer.render(scene, camera);
 
-  // Read pixels? Or return canvas? 
-  // The current CPU implementation returns ImageData.
-  // To match that, we need to readPixels.
-  // However, repeatedly calling readPixels is slow (CPU<->GPU sync).
-  // Better to keep it on GPU if the consumption is also on GPU...
-  // But applying transform currently expects CPU displacement map for 'bend' mode as implemented?
-  // Wait, the current `applyBendTransform` logic reads displacement map via `displacementMap.data[idx]`.
-  // So we MUST read pixels back if we don't refactor `applyBendTransform` shader logic (which uses CPU loop for displacement currently).
-
-  // Refactoring `applyBendTransform` to use vertex shader displacement involving 
-  // texture lookups would be the REAL optimization.
-  // But for now, let's see if WebGL render + readPixels is faster than Canvas2D GetImageData + Loop.
-
-  // Actually, `applyBendTransform` in `transformEngine.js` line 515 calculates displacement 
-  // inside a loop on CPU: `const lum = displacementMap.data[idx] ...`
-  // So we need ImageData.
-
   const resultCanvas = createHTMLCanvas(width, height);
   const ctx = resultCanvas.getContext('2d');
   ctx.drawImage(renderer.domElement, 0, 0);
@@ -990,6 +1031,7 @@ export async function generateDisplacementMapWebGL(img, width, height, exclusion
   geometry.dispose();
   material.dispose();
   texture.dispose();
+  globalRendererPool.release(renderer);
   if (uniforms.tExclusion.value) uniforms.tExclusion.value.dispose();
 
   return ctx.getImageData(0, 0, width, height);
@@ -998,7 +1040,7 @@ export async function generateDisplacementMapWebGL(img, width, height, exclusion
 export async function applyAlphaSmoothingWebGL(canvas, contrast = 2.5) {
   const width = canvas.width;
   const height = canvas.height;
-  const renderer = getSharedRenderer(width, height);
+  const renderer = await globalRendererPool.acquire(width, height);
 
   if (!smoothingScene) {
     smoothingScene = new THREE.Scene();
@@ -1057,6 +1099,7 @@ export async function applyAlphaSmoothingWebGL(canvas, contrast = 2.5) {
 
   // Cleanup Texture Only (keep scene/mat/geo)
   texture.dispose();
+  globalRendererPool.release(renderer);
 
   return resultCanvas;
 }

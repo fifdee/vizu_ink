@@ -1180,7 +1180,7 @@ export const MockupGenerator = () => {
 
       const overrides = getOverrides()
       return await generateMockup(item.mockup, item.file, overrides)
-    })
+    }, 4)
   }
 
   downloadZipBtn.addEventListener('click', async () => {

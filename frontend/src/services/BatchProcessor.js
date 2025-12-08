@@ -17,33 +17,49 @@ export class BatchProcessor {
         this.currentIndex = 0
     }
 
-    async start(processFn) {
+    async start(processFn, concurrency = 1) {
         if (this.isProcessing) return
         this.isProcessing = true
 
-        for (let i = 0; i < this.queue.length; i++) {
-            if (!this.isProcessing) break;
-            this.currentIndex = i
+        const activePromises = []
+        let completedCount = 0
 
-            if (this.onProgress) {
-                this.onProgress({
-                    current: i + 1,
-                    total: this.queue.length,
-                    percent: Math.round(((i + 1) / this.queue.length) * 100)
-                })
-            }
+        const runNext = async () => {
+            if (!this.isProcessing || this.currentIndex >= this.queue.length) return
+
+            const index = this.currentIndex++
+            const item = this.queue[index]
 
             try {
-                const result = await processFn(this.queue[i], i)
+                const result = await processFn(item, index)
                 if (this.onItemComplete) {
-                    this.onItemComplete(this.queue[i], result)
+                    this.onItemComplete(item, result)
                 }
             } catch (error) {
                 if (this.onError) {
-                    this.onError(error, i)
+                    this.onError(error, index)
                 }
+            } finally {
+                completedCount++
+                if (this.onProgress) {
+                    this.onProgress({
+                        current: completedCount,
+                        total: this.queue.length,
+                        percent: Math.round((completedCount / this.queue.length) * 100)
+                    })
+                }
+                // Trigger next
+                await runNext()
             }
         }
+
+        // Start initial batch
+        const initialBatchSize = Math.min(concurrency, this.queue.length)
+        for (let i = 0; i < initialBatchSize; i++) {
+            activePromises.push(runNext())
+        }
+
+        await Promise.all(activePromises)
 
         this.isProcessing = false
         if (this.onComplete) {

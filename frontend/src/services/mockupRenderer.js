@@ -13,13 +13,14 @@ import { transformEngine } from './transformEngine.js'
  */
 export async function renderMockup(mockup, productImg, options = {}) {
     const tStart = performance.now()
-    console.log('--- Start Render Mockup ---')
-    console.time('Total Render')
+    const renderId = `[${mockup.id}]`
+    console.log(`--- Start Render Mockup ${renderId} ---`)
+    console.time(`Total Render ${renderId}`)
 
     // Track cumulative times
     const times = {}
-    const tick = (label) => console.time(label)
-    const tock = (label) => console.timeEnd(label)
+    const tick = (label) => console.time(`${label} ${renderId}`)
+    const tock = (label) => console.timeEnd(`${label} ${renderId}`)
 
     let layers = []
     if (mockup.layers && mockup.layers.length > 0) {
@@ -58,7 +59,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
     const lightingHeight = lightingImg.naturalHeight || lightingImg.height
 
     // --- Pre-load Layer Resources (Parallel) ---
-    console.time('Resource Loading')
+    tick('Resource Loading')
     const resourceMap = new Map()
     const urlsToLoad = new Set()
 
@@ -80,10 +81,10 @@ export async function renderMockup(mockup, productImg, options = {}) {
             console.error(`Failed to load resource: ${url}`, e)
         }
     }))
-    console.timeEnd('Resource Loading')
+    tock('Resource Loading')
 
 
-    console.time('Canvas Init')
+    tick('Canvas Init')
     const canvas = document.createElement('canvas')
     canvas.width = imgWidth
     canvas.height = imgHeight
@@ -102,7 +103,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
     cleanCtx.imageSmoothingEnabled = true;
     cleanCtx.imageSmoothingQuality = 'high';
     cleanCtx.drawImage(productImg, 0, 0);
-    console.timeEnd('Canvas Init')
+    tock('Canvas Init')
 
     // Iterate Layers
     for (const layer of layers) {
@@ -327,11 +328,10 @@ export async function renderMockup(mockup, productImg, options = {}) {
             }
         }
         // 3. Shading & Blending
-        // 3. Shading & Blending
         if ((config.mask && config.mask.points) || maskImg) {
-            console.time('Get Lighting Layers (Cache)')
+            tick('Get Lighting Layers (Cache)')
             const { shadingCanvas: baseShading, textureCanvas: baseTexture, highlightCanvas: baseHighlight } = await getLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, canvas.width, canvas.height)
-            console.timeEnd('Get Lighting Layers (Cache)')
+            tock('Get Lighting Layers (Cache)')
 
             // --- A. SHADING ---
             console.time('Shading Blend')
@@ -456,7 +456,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
     }
 
     console.log(`Export Time: ${performance.now() - tExportStart}ms`)
-    console.timeEnd('Total Render')
+    console.timeEnd(`Total Render ${renderId}`)
 
     return {
         blob,
@@ -471,22 +471,40 @@ async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, li
     // Create unique key
     let key = `${lightingImg.src}-${maskImg ? maskImg.src : 'nomask'}-${outputWidth}x${outputHeight}`
     if (config.mask && config.mask.points) key += JSON.stringify(config.mask.points)
-
-    // Add versioning for params if they change (currently hardcoded)
     key += '-v1'
 
     if (layerCache.has(key)) {
-        console.log('Using Cached Lighting Layers')
-        return layerCache.get(key)
+        // console.log('Using Cached Lighting Layers')
+        const cached = layerCache.get(key)
+        if (cached instanceof Promise) {
+            // console.log('Waiting for pending Lighting Layers...')
+        }
+        return cached
     }
 
-    console.log('Computing Lighting Layers...')
+    const task = _computeLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, outputWidth, outputHeight)
+    layerCache.set(key, task)
+
+    try {
+        const result = await task
+        // We could replace the Promise with the value to save memory? 
+        // But await handles values too. Keeping value is safer for GC?
+        // layerCache.set(key, result) 
+        return result
+    } catch (e) {
+        layerCache.delete(key)
+        throw e
+    }
+}
+
+async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, outputWidth, outputHeight) {
+    // console.log('Computing Lighting Layers...')
 
     // Padded Source
     const paddingAmount = Math.max(8, Math.ceil(Math.min(lightingWidth, lightingHeight) / 100))
-    console.time('padImageEdges')
+    // console.time('padImageEdges')
     const paddedLightingCanvas = padImageEdges(lightingImg, maskImg, config, paddingAmount, lightingWidth, lightingHeight)
-    console.timeEnd('padImageEdges')
+    // console.timeEnd('padImageEdges')
 
     const tempCanvas = document.createElement('canvas')
     tempCanvas.width = lightingWidth
@@ -494,19 +512,19 @@ async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, li
     const tempCtx = tempCanvas.getContext('2d')
 
     // Blur for structure
-    console.time('Pre-Shading Sync')
+    // console.time('Pre-Shading Sync')
     const preBlur = Math.max(1, Math.min(lightingWidth, lightingHeight) / 500)
     tempCtx.filter = `blur(${Math.min(2, preBlur)}px)`
     tempCtx.drawImage(paddedLightingCanvas, 0, 0)
     tempCtx.filter = 'none'
 
     const lightingData = tempCtx.getImageData(0, 0, lightingWidth, lightingHeight).data
-    console.timeEnd('Pre-Shading Sync')
+    // console.timeEnd('Pre-Shading Sync')
 
     const avgLuminance = calculateAverageLuminance(lightingImg, maskImg, config)
 
     // --- 1. SHADING (Shadows) ---
-    console.time('Shading Loop')
+    // console.time('Shading Loop')
     const shadingCanvasLowRes = document.createElement('canvas')
     shadingCanvasLowRes.width = lightingWidth
     shadingCanvasLowRes.height = lightingHeight
@@ -528,7 +546,7 @@ async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, li
         val = Math.max(255 * (1 - maxShadowOpacity), Math.min(255, val));
         sData[i] = val; sData[i + 1] = val; sData[i + 2] = val; sData[i + 3] = 255;
     }
-    console.timeEnd('Shading Loop')
+    // console.timeEnd('Shading Loop')
     shadingCtxLowRes.putImageData(shadingID, 0, 0)
 
     // Upscale Shading
@@ -556,9 +574,9 @@ async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, li
     const texCtx = texCanvas.getContext('2d', { willReadFrequently: true })
 
     texCtx.drawImage(paddedLightingCanvas, 0, 0, outputWidth, outputHeight)
-    console.time('Texture Setup')
+    // console.time('Texture Setup')
     const sharpData = texCtx.getImageData(0, 0, outputWidth, outputHeight)
-    console.timeEnd('Texture Setup')
+    // console.timeEnd('Texture Setup')
 
     const blurCanvas = document.createElement('canvas')
     blurCanvas.width = outputWidth
@@ -572,8 +590,7 @@ async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, li
     const tData = sharpData.data
     const bData = blurData.data
     const textureContrast = 2.0
-
-    console.time('Texture Loop')
+    // console.time('Texture Loop')
     for (let i = 0; i < tData.length; i += 4) {
         const s = 0.299 * tData[i] + 0.587 * tData[i + 1] + 0.114 * tData[i + 2]
         const b = 0.299 * bData[i] + 0.587 * bData[i + 1] + 0.114 * bData[i + 2]
@@ -581,7 +598,7 @@ async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, li
         hp = Math.max(0, Math.min(255, hp))
         tData[i] = hp; tData[i + 1] = hp; tData[i + 2] = hp; tData[i + 3] = 255;
     }
-    console.timeEnd('Texture Loop')
+    // console.timeEnd('Texture Loop')
     texCtx.putImageData(sharpData, 0, 0)
 
     await maskLayer(texCanvas, maskImg, config)
@@ -645,7 +662,6 @@ async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, li
         highlightCanvas: softHlCanvas
     }
 
-    layerCache.set(key, result)
     return result
 }
 
@@ -673,9 +689,9 @@ async function maskLayer(layerCanvas, maskImg, config) {
             mCtx.fill()
         }
 
-        console.time('applySmartSmoothing')
+        // console.time('applySmartSmoothing')
         await applySmartSmoothing(mCtx, layerCanvas.width, layerCanvas.height, edgeSoftness)
-        console.timeEnd('applySmartSmoothing')
+        // console.timeEnd('applySmartSmoothing')
 
         ctx.drawImage(maskCanvas, 0, 0)
     } else {
