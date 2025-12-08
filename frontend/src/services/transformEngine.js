@@ -4,6 +4,27 @@ Uses Three.js for proper WebGL-based perspective transforms.
 */
 import * as THREE from 'three'
 
+// Shared Renderer Instance
+let sharedRenderer = null;
+function getSharedRenderer(width, height) {
+  if (!sharedRenderer) {
+    sharedRenderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      premultipliedAlpha: true
+    });
+    sharedRenderer.outputColorSpace = THREE.SRGBColorSpace;
+  }
+  // Resize if needed (avoid resizing if dimensions match to save frames?) 
+  // For now just setSize, Three.js handles optimization internally if size matches.
+  if (sharedRenderer.domElement.width !== width || sharedRenderer.domElement.height !== height) {
+    sharedRenderer.setSize(width, height, false);
+  }
+  sharedRenderer.setClearColor(0xffffff, 0);
+  sharedRenderer.clear();
+  return sharedRenderer;
+}
+
 const createHTMLCanvas = (width, height) => {
   const canvas = document.createElement('canvas')
   canvas.width = width
@@ -424,11 +445,10 @@ export const transformEngine = {
 
     const width = canvasWidth;
     const height = canvasHeight;
-    const canvas = createHTMLCanvas(width, height);
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: true });
-    renderer.setSize(width, height, false);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.setClearColor(0xffffff, 0);
+    // const canvas = createHTMLCanvas(width, height); // Removed in favor of shared renderer
+    const renderer = getSharedRenderer(width, height);
+    // renderer outputColorSpace is set in getSharedRenderer
+    // renderer setClearColor is set in getSharedRenderer
 
     const scene = new THREE.Scene();
     const camera = new THREE.OrthographicCamera(0, width, 0, height, -1000, 1000);
@@ -612,12 +632,17 @@ export const transformEngine = {
 
     renderer.render(scene, camera);
 
+    // Copy to Result Canvas
+    const resultCanvas = createHTMLCanvas(width, height);
+    const ctx = resultCanvas.getContext('2d');
+    ctx.drawImage(renderer.domElement, 0, 0);
+
     geometry.dispose();
     material.dispose();
     texture.dispose();
-    renderer.dispose();
+    // renderer.dispose(); // DO NOT DISPOSE SHARED RENDERER
 
-    return canvas;
+    return resultCanvas;
   },
 
   async compose(baseImageUrl, productCanvas) {
@@ -671,11 +696,9 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
 
   const width = canvasWidth;
   const height = canvasHeight;
-  const canvas = createHTMLCanvas(width, height)
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: true });
-  renderer.setSize(width, height, false)
-  renderer.outputColorSpace = THREE.SRGBColorSpace
-  renderer.setClearColor(0xffffff, 0)
+  // const canvas = createHTMLCanvas(width, height) // Removed
+  const renderer = getSharedRenderer(width, height);
+  // renderer options set in getSharedRenderer
 
   const scene = new THREE.Scene()
   const camera = new THREE.OrthographicCamera(0, width, 0, height, -1000, 1000)
@@ -850,10 +873,113 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
 
   renderer.render(scene, camera)
 
+  // Copy to Result Canvas
+  const resultCanvas = createHTMLCanvas(width, height);
+  const ctx = resultCanvas.getContext('2d');
+  ctx.drawImage(renderer.domElement, 0, 0);
+
   geometry.dispose()
   material.dispose()
   texture.dispose()
-  renderer.dispose()
+  // renderer.dispose()
 
-  return canvas
+  return resultCanvas
+}
+
+export async function generateDisplacementMapWebGL(img, width, height, exclusionImg) {
+  const renderer = getSharedRenderer(width, height);
+  const scene = new THREE.Scene();
+  const camera = new THREE.OrthographicCamera(-width / 2, width / 2, height / 2, -height / 2, 0, 10);
+  camera.position.z = 1;
+
+  // Create a plane
+  const geometry = new THREE.PlaneGeometry(width, height);
+
+  // Shader Material for Displacement Calculation
+  const uniforms = {
+    tDiffuse: { value: new THREE.TextureLoader().load(img.src) }, // Note: This might refetch if not careful, better to use CanvasTexture if img is Image
+    tExclusion: { value: exclusionImg ? new THREE.TextureLoader().load(exclusionImg.src) : null },
+    hasExclusion: { value: !!exclusionImg }
+  };
+
+  // Use CanvasTexture to avoid reloading if it's an Image element/Canvas
+  const texture = new THREE.CanvasTexture(img);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  uniforms.tDiffuse.value = texture;
+
+  if (exclusionImg) {
+    const exTexture = new THREE.CanvasTexture(exclusionImg);
+    exTexture.colorSpace = THREE.SRGBColorSpace;
+    uniforms.tExclusion.value = exTexture;
+  }
+
+  const material = new THREE.ShaderMaterial({
+    uniforms: uniforms,
+    vertexShader: `
+            varying vec2 vUv;
+            void main() {
+                vUv = uv;
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+        `,
+    fragmentShader: `
+            uniform sampler2D tDiffuse;
+            uniform sampler2D tExclusion;
+            uniform bool hasExclusion;
+            varying vec2 vUv;
+
+            void main() {
+                vec4 texColor = texture2D(tDiffuse, vUv);
+                
+                // If exclusion mask is present and pixel is opaque, set to 128 gray
+                if (hasExclusion) {
+                    vec4 exColor = texture2D(tExclusion, vUv);
+                    if (exColor.a > 0.1) { // Alpha threshold
+                         // Grayscale 128 = 0.5
+                         gl_FragColor = vec4(0.5, 0.5, 0.5, 1.0);
+                         return;
+                    }
+                }
+                
+                gl_FragColor = texColor;
+            }
+        `,
+    transparent: true
+  });
+
+  const plane = new THREE.Mesh(geometry, material);
+  scene.add(plane);
+
+  renderer.render(scene, camera);
+
+  // Read pixels? Or return canvas? 
+  // The current CPU implementation returns ImageData.
+  // To match that, we need to readPixels.
+  // However, repeatedly calling readPixels is slow (CPU<->GPU sync).
+  // Better to keep it on GPU if the consumption is also on GPU...
+  // But applying transform currently expects CPU displacement map for 'bend' mode as implemented?
+  // Wait, the current `applyBendTransform` logic reads displacement map via `displacementMap.data[idx]`.
+  // So we MUST read pixels back if we don't refactor `applyBendTransform` shader logic (which uses CPU loop for displacement currently).
+
+  // Refactoring `applyBendTransform` to use vertex shader displacement involving 
+  // texture lookups would be the REAL optimization.
+  // But for now, let's see if WebGL render + readPixels is faster than Canvas2D GetImageData + Loop.
+
+  // Actually, `applyBendTransform` in `transformEngine.js` line 515 calculates displacement 
+  // inside a loop on CPU: `const lum = displacementMap.data[idx] ...`
+  // So we need ImageData.
+
+  const resultCanvas = createHTMLCanvas(width, height);
+  const ctx = resultCanvas.getContext('2d');
+  ctx.drawImage(renderer.domElement, 0, 0);
+
+  // Cleanup
+  geometry.dispose();
+  material.dispose();
+  texture.dispose();
+  if (uniforms.tExclusion.value) uniforms.tExclusion.value.dispose();
+
+  return ctx.getImageData(0, 0, width, height);
 }

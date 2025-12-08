@@ -13,6 +13,9 @@ import { transformEngine } from './transformEngine.js'
  * @returns {Promise<{blob: Blob, url: string}>} - The generated image as a Blob and Data URL.
  */
 export async function renderMockup(mockup, productImg, options = {}) {
+    const tStart = performance.now()
+    console.log('--- Start Render Mockup ---')
+    console.time('Total Render')
     let layers = []
     if (mockup.layers && mockup.layers.length > 0) {
         layers = mockup.layers.map(l => ({
@@ -45,6 +48,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             }
         }
     }
+    console.log(`Images Loaded: Base ${performance.now() - tStart}ms`)
     const lightingWidth = lightingImg.naturalWidth || lightingImg.width
     const lightingHeight = lightingImg.naturalHeight || lightingImg.height
 
@@ -85,6 +89,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
         // Load Mask
         let maskImg = null
+        console.time('Mask Loading')
         if (layer.maskUrl) {
             try {
                 maskImg = await loadImage(layer.maskUrl)
@@ -92,9 +97,11 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 console.error("Failed to load mask image", e)
             }
         }
+        console.timeEnd('Mask Loading')
 
         // Load Fold Exclusion
         let foldExclusionImg = null
+        console.time('Fold Exclusion Loading')
         if (config.transform && config.transform.foldExclusionMask) {
             try {
                 foldExclusionImg = await loadImage(config.transform.foldExclusionMask)
@@ -102,6 +109,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 console.error("Failed to load fold exclusion mask", e)
             }
         }
+        console.timeEnd('Fold Exclusion Loading')
 
         // 1.5 Product Color - MOVED below to allow knockout by product graphic
 
@@ -115,6 +123,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
         layerProductCtx.drawImage(cleanProductImgCanvas, 0, 0)
 
         // --- Brightness Optimization (Per Layer) ---
+        console.time(`Layer ${layers.indexOf(layer)} Brightness`)
         try {
             // Use lightingImg for brightness calculations to match the lighting logic
             const brightnessFactor = getBrightnessCorrection(lightingImg, maskImg, config)
@@ -133,6 +142,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
         } catch (e) {
             console.warn("Brightness correction failed", e)
         }
+        console.timeEnd(`Layer ${layers.indexOf(layer)} Brightness`)
 
         // 2. Product Transformation
         let transformedCanvas = null;
@@ -161,39 +171,57 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 const bendConfig = config.transform.bendConfig
                 const denormalizedPoints = bendConfig.points.map(p => ({ x: p.x * imgWidth, y: p.y * imgHeight }))
                 const denormalizedControlPoints = bendConfig.controlPoints.map(cp => cp ? { x: cp.x * imgWidth, y: cp.y * imgHeight } : null)
+                console.time('generateDisplacementMap')
                 const displacementMap = generateDisplacementMap(baseImg, imgWidth, imgHeight, foldExclusionImg)
+                console.timeEnd('generateDisplacementMap')
                 const displacementScale = config.transform.displacementScale || 0
 
+                console.time(`Layer ${layers.indexOf(layer)} WebGL Transform`)
                 transformedCanvas = await transformEngine.applyTransform(layerProductCanvas, {
                     type: 'bend',
                     bendConfig: { points: denormalizedPoints, controlPoints: denormalizedControlPoints },
                     canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position, verticalAlign, horizontalAlign,
                     printArea: config.transform.printArea,
-                    warpVectors: config.transform.warpVectors,
                     placement: config.transform.placement,
                     displacementMap,
                     displacementScale,
                     offsets: config.transform.offsets
                 })
+                console.timeEnd(`Layer ${layers.indexOf(layer)} WebGL Transform`)
             } else {
                 const sourcePoints = config.transform.sourcePoints || [0, 0, 1, 0, 1, 1, 0, 1]
                 const targetPointsFlat = Array.isArray(config.mask.points[0]) ? config.mask.points : config.mask.points.reduce((acc, p) => [...acc, p.x, p.y], [])
                 const denormalizedTargetPoints = targetPointsFlat.map((c, i) => (i % 2 === 0) ? c * imgWidth : c * imgHeight)
 
-                const displacementMap = generateDisplacementMap(baseImg, imgWidth, imgHeight, foldExclusionImg)
-                const displacementScale = config.transform.displacementScale || 0
+                let displacementMap = null
+                let displacementScale = 0
 
+                // 1. Generate Displacement Map (if needed)
+                if (config.transform && config.transform.displacementMap) {
+                    console.time('generateDisplacementMap')
+                    // Use WebGL version
+                    try {
+                        displacementMap = await transformEngine.generateDisplacementMapWebGL(lightingImg, imgWidth, imgHeight, foldExclusionImg)
+                    } catch (e) {
+                        console.error("WebGL Displacement Map failed", e)
+                        displacementMap = generateDisplacementMap(lightingImg, imgWidth, imgHeight, foldExclusionImg)
+                    }
+                    displacementScale = config.transform.displacementScale || 0
+                    console.timeEnd('generateDisplacementMap')
+                }
+
+                console.time(`Layer ${layers.indexOf(layer)} WebGL Transform`)
                 transformedCanvas = await transformEngine.applyTransform(layerProductCanvas, {
                     type: 'perspective',
                     sourcePoints, targetPoints: denormalizedTargetPoints,
                     canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position, verticalAlign, horizontalAlign,
                     printArea: config.transform.printArea,
-                    warpVectors: config.transform.warpVectors,
                     placement: config.transform.placement,
                     displacementMap,
                     displacementScale,
                     offsets: config.transform.offsets
                 })
+                console.timeEnd(`Layer ${layers.indexOf(layer)} WebGL Transform`)
             }
 
         } else if (config.mask && config.mask.points) {
@@ -203,6 +231,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
         if (transformedCanvas) {
             // 1.5 Apply Product Color (With Knockout)
             if (config.transform && config.transform.productColor) {
+                console.time('Product Color')
                 const colorCanvas = document.createElement('canvas')
                 colorCanvas.width = imgWidth
                 colorCanvas.height = imgHeight
@@ -235,11 +264,14 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 ctx.globalCompositeOperation = 'multiply'
                 ctx.drawImage(colorCanvas, 0, 0)
                 ctx.restore()
+                console.timeEnd('Product Color')
             }
 
             // Refine Edges
             const erosion = fit === 'cover' ? 1 : 0
+            console.time('refineEdge Product')
             transformedCanvas = refineEdge(transformedCanvas, erosion, 1)
+            console.timeEnd('refineEdge Product')
 
             const productLayer = document.createElement('canvas')
             productLayer.width = canvas.width
@@ -282,7 +314,9 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
             // Padded Source: Isolate shirt and dilate edges to prevent ringing during blur
             const paddingAmount = Math.max(8, Math.ceil(Math.min(lightingWidth, lightingHeight) / 100))
+            console.time('padImageEdges')
             const paddedLightingCanvas = padImageEdges(lightingImg, maskImg, config, paddingAmount, lightingWidth, lightingHeight)
+            console.timeEnd('padImageEdges')
 
             // Frequency Separation: Blur PADDED source to extract Volume (Low Freq)
             // Removes source noise/blocks from Shading map.
@@ -299,6 +333,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
             // Volume (Shading) - SHADOWS ONLY
             // Calculate on LOW RES (lightingWidth/Height)
+            console.time('Shading Loop')
             const shadingCanvasLowRes = document.createElement('canvas')
             // Draw SHADOWS to HIGH RES
             shadingCanvasLowRes.width = lightingWidth
@@ -333,7 +368,10 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 val = Math.max(255 * (1 - maxShadowOpacity), Math.min(255, val));
                 sData[i] = val; sData[i + 1] = val; sData[i + 2] = val; sData[i + 3] = 255;
             }
+            console.timeEnd('Shading Loop')
+            console.time('Shading Put')
             shadingCtxLowRes.putImageData(shadingID, 0, 0)
+            console.timeEnd('Shading Put')
 
             // Draw SHADOWS to HIGH RES
             const shadingCanvas = document.createElement('canvas')
@@ -368,15 +406,12 @@ export async function renderMockup(mockup, productImg, options = {}) {
             texCanvas.height = canvas.height
             const texCtx = texCanvas.getContext('2d')
 
-            // 1. Draw Sharp Image (Original PADDED)
-            // CRITICAL FIX: Use padded source for SHARP image too!
-            // This ensures we compare "Clean Sharp" vs "Clean Blur".
-            // If we use original lightingImg, we compare "White Fringe" vs "Purple Smear" -> Halo.
+            // Get Sharp Data (Original High Res)
             texCtx.drawImage(paddedLightingCanvas, 0, 0, canvas.width, canvas.height)
+            console.time('Texture Setup')
             const sharpData = texCtx.getImageData(0, 0, canvas.width, canvas.height)
+            console.timeEnd('Texture Setup')
 
-            // 2. Generate Blur (Simulated Avg) using PADDED source
-            // This prevents "white background" from bleeding into the blur average at the edge
             const blurCanvas = document.createElement('canvas')
             blurCanvas.width = canvas.width
             blurCanvas.height = canvas.height
@@ -392,6 +427,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             // Texture Contrast: Boosts the visibility of the weave
             const textureContrast = 2.0
 
+            console.time('Texture Loop')
             for (let i = 0; i < tData.length; i += 4) {
                 const s = 0.299 * tData[i] + 0.587 * tData[i + 1] + 0.114 * tData[i + 2]
                 const b = 0.299 * bData[i] + 0.587 * bData[i + 1] + 0.114 * bData[i + 2]
@@ -402,13 +438,18 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
                 tData[i] = hp; tData[i + 1] = hp; tData[i + 2] = hp; tData[i + 3] = 255;
             }
+            console.timeEnd('Texture Loop')
+            console.time('Texture Put')
             texCtx.putImageData(sharpData, 0, 0)
+            console.timeEnd('Texture Put')
 
             // Apply Mask and Draw
             maskLayer(texCanvas, maskImg, config)
 
             // HYBRID: Padding fixed the source, but 2px erosion is a safe final polish
+            console.time('refineEdge Texture')
             const refinedTex = refineEdge(texCanvas, 2, 0.5)
+            console.timeEnd('refineEdge Texture')
 
             ctx.save()
             // Hard Light on Neutral Gray (128) is transparent.
@@ -423,11 +464,13 @@ export async function renderMockup(mockup, productImg, options = {}) {
             hlCanvasLowRes.width = lightingWidth
             hlCanvasLowRes.height = lightingHeight
             const hlCtxLowRes = hlCanvasLowRes.getContext('2d')
+            console.time('Highlights Setup')
             const hlID = hlCtxLowRes.createImageData(lightingWidth, lightingHeight)
             const hData = hlID.data
             // Reduced highlight strength to prevent washout
             const hlStrength = 0.8;
 
+            console.time('Highlights Loop')
             for (let i = 0; i < lightingData.length; i += 4) {
                 const gray = lightingData[i] * 0.299 + lightingData[i + 1] * 0.587 + lightingData[i + 2] * 0.114
 
@@ -442,7 +485,10 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 val = Math.max(0, Math.min(255, val));
                 hData[i] = val; hData[i + 1] = val; hData[i + 2] = val; hData[i + 3] = 255;
             }
+            console.timeEnd('Highlights Loop')
+            console.time('Highlights Put')
             hlCtxLowRes.putImageData(hlID, 0, 0)
+            console.timeEnd('Highlights Put')
 
             // Draw HIGHLIGHTS to HIGH RES
             const hlCanvas = document.createElement('canvas')
@@ -477,7 +523,9 @@ export async function renderMockup(mockup, productImg, options = {}) {
             maskLayer(softHlCanvas, maskImg, config)
 
             // HYBRID: Padding fixed the source, but 2px erosion is a safe final polish
+            console.time('refineEdge Highlights')
             const refinedHl = refineEdge(softHlCanvas, 2, 0.5)
+            console.timeEnd('refineEdge Highlights')
 
             ctx.save()
             ctx.globalCompositeOperation = 'screen' // SCREEN for Highlights
@@ -517,14 +565,20 @@ export async function renderMockup(mockup, productImg, options = {}) {
         finalCanvas = resizedCanvas
     }
 
-    return new Promise((resolve) => {
+    const tExportStart = performance.now()
+    console.log('--- Start Export ---')
+    const promise = new Promise((resolve) => {
         finalCanvas.toBlob((blob) => {
+            console.log(`Export Time: ${performance.now() - tExportStart}ms`)
+            console.timeEnd('Total Render')
             resolve({
                 blob,
                 url: finalCanvas.toDataURL('image/png')
             })
         }, 'image/png')
     })
+
+    return promise
 }
 
 function maskLayer(layerCanvas, maskImg, config) {
@@ -626,7 +680,7 @@ function generateDisplacementMap(img, width, height, exclusionImg) {
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
-    const ctx = canvas.getContext('2d')
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
     ctx.drawImage(img, 0, 0, width, height)
 
     if (exclusionImg) {
