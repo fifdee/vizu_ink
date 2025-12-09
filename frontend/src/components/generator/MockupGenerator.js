@@ -7,6 +7,7 @@ import { BatchProcessor } from '../../services/BatchProcessor.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
 import { transformEngine } from '../../services/transformEngine.js'
 import { generationHistory } from '../../services/GenerationHistoryService.js'
+import { ensureResolution } from '../../services/ResolutionHelper.js'
 import JSZip from 'jszip'
 
 export const MockupGenerator = () => {
@@ -148,6 +149,25 @@ export const MockupGenerator = () => {
                     <option value="jpeg">JPEG (Default)</option>
                     <option value="png">PNG (Lossless)</option>
                     <option value="webp">WebP (Efficient)</option>
+                </select>
+            </div>
+            
+            <!-- Output Resolution -->
+            <div>
+                <div class="flex items-center space-x-1 mb-1">
+                    <label class="block text-xs font-medium text-gray-600">Output Resolution</label>
+                    <div class="relative group cursor-help">
+                        <svg class="h-3 w-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                        <div class="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 w-48 bg-gray-900 text-white text-[10px] rounded p-2 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
+                            Higher resolution (4K) takes significantly longer to generate. 2K is recommended for most uses.
+                            <div class="absolute top-full left-1/2 transform -translate-x-1/2 border-4 border-transparent border-t-gray-900"></div>
+                        </div>
+                    </div>
+                </div>
+                <select id="output-resolution" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
+                   <option value="2k">2K (Medium) - Default</option>
+                   <option value="1k">1K (Low)</option>
+                   <option value="4k">4K (High)</option>
                 </select>
             </div>
         </div>
@@ -366,7 +386,7 @@ export const MockupGenerator = () => {
   const genOptionsIcon = sidebar.querySelector('#gen-options-icon')
   const resetDefaultsBtn = sidebar.querySelector('#reset-defaults-btn')
   const outputFormatSelect = sidebar.querySelector('#output-format')
-  // const outputQualitySelect = sidebar.querySelector('#output-quality') // Hidden, fixed
+  const outputResolutionSelect = sidebar.querySelector('#output-resolution')
 
 
   // -- PERSISTENCE LOGIC --
@@ -380,6 +400,7 @@ export const MockupGenerator = () => {
       vertical: overrideVertical.value,
       horizontal: overrideHorizontal.value,
       format: outputFormatSelect.value,
+      resolution: outputResolutionSelect.value || '2k'
       // quality: 0.95 // Fixed
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(options))
@@ -401,6 +422,7 @@ export const MockupGenerator = () => {
       if (options.vertical) overrideVertical.value = options.vertical
       if (options.horizontal) overrideHorizontal.value = options.horizontal
       if (options.format) outputFormatSelect.value = options.format
+      if (options.resolution) outputResolutionSelect.value = options.resolution
     } catch (e) {
       console.warn('Failed to load options', e)
     }
@@ -415,7 +437,9 @@ export const MockupGenerator = () => {
     overrideVertical.value = 'default'
     overrideHorizontal.value = 'default'
     outputFormatSelect.value = 'jpeg'
-    outputQualitySelect.value = '0.9'
+    outputResolutionSelect.value = '2k'
+    outputResolutionSelect.value = '2k'
+    // outputQualitySelect.value = '0.9'
 
     // Update visuals
     colorInputContainer.classList.remove('opacity-50')
@@ -473,6 +497,7 @@ export const MockupGenerator = () => {
   })
 
   outputFormatSelect.addEventListener('change', saveOnChange)
+  outputResolutionSelect.addEventListener('change', saveOnChange)
   overridePlacement.addEventListener('change', saveOnChange) // Was existing, replacing below logic
   overrideVertical.addEventListener('change', saveOnChange)
   overrideHorizontal.addEventListener('change', saveOnChange)
@@ -521,6 +546,7 @@ export const MockupGenerator = () => {
     }
     // Add format and quality
     overrides.format = outputFormatSelect.value || 'jpeg'
+    overrides.resolution = outputResolutionSelect.value || '2k'
     overrides.quality = 0.95 // Hardcoded 95%
     return overrides
   }
@@ -535,9 +561,32 @@ export const MockupGenerator = () => {
     })
   }
 
+  function loadImage(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image()
+      img.crossOrigin = "Anonymous"
+      img.onload = () => resolve(img)
+      img.onerror = reject
+      img.src = src
+    })
+  }
+
   async function generateMockup(mockup, file, overrides) {
-    const img = await loadImageFromFile(file)
-    return await renderMockup(mockup, img, { overrides })
+    const resolution = overrides.resolution || '2k'
+
+    // Ensure correct base image availability
+    const baseImgUrl = await ensureResolution(mockup, resolution)
+
+    // Load resources
+    const [baseImg, img] = await Promise.all([
+      loadImage(baseImgUrl),
+      loadImageFromFile(file)
+    ])
+
+    return await renderMockup(mockup, img, {
+      overrides,
+      baseImg
+    })
   }
 
   // --- SIMPLIFIED EDITOR ---

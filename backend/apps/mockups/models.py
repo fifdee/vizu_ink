@@ -30,6 +30,7 @@ class Mockup(models.Model):
     upscaled_base_image_path = models.CharField(max_length=1024, blank=True, null=True)
     thumbnail_path = models.CharField(max_length=1024, blank=True, null=True)
     preview_thumbnail_path = models.CharField(max_length=1024, blank=True, null=True)
+    medium_base_image_path = models.CharField(max_length=1024, blank=True, null=True)
     is_public = models.BooleanField(default=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending')
     upscale_status = models.CharField(max_length=20, choices=UPSCALE_STATUS_CHOICES, default='original')
@@ -88,6 +89,8 @@ from apps.common.utils.r2 import delete_object
 def cleanup_mockup_files(sender, instance, **kwargs):
     if instance.base_image_path:
         delete_object(instance.base_image_path)
+    if instance.medium_base_image_path:
+        delete_object(instance.medium_base_image_path)
     if instance.thumbnail_path:
         delete_object(instance.thumbnail_path)
     if instance.preview_thumbnail_path:
