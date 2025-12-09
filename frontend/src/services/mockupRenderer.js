@@ -22,6 +22,14 @@ export async function renderMockup(mockup, productImg, options = {}) {
     const tick = (label) => console.time(`${label} ${renderId}`)
     const tock = (label) => console.timeEnd(`${label} ${renderId}`)
 
+    // Debug Layers Init
+    window._debugLayers = {
+        shading: null,
+        texture: null,
+        highlights: null,
+        composition: null
+    }
+
     let layers = []
     if (mockup.layers && mockup.layers.length > 0) {
         layers = mockup.layers.map(l => ({
@@ -402,6 +410,11 @@ export async function renderMockup(mockup, productImg, options = {}) {
             ctx.drawImage(refinedHl, 0, 0)
             ctx.restore()
             console.timeEnd('Highlights Blend')
+
+            // --- DEBUG HOOKS ---
+            window._debugLayers.shading = shadingCanvas
+            window._debugLayers.texture = baseTexture
+            window._debugLayers.highlights = refinedHl
         }
 
     }
@@ -435,7 +448,14 @@ export async function renderMockup(mockup, productImg, options = {}) {
         finalCanvas = resizedCanvas
     }
 
+    window._debugLayers.composition = finalCanvas
+    console.log('DEBUG: Layers available in window._debugLayers', window._debugLayers)
+
     const tExportStart = performance.now()
+
+    window._debugLayers.composition = finalCanvas
+    console.log('DEBUG: Layers available in window._debugLayers', window._debugLayers)
+
     console.log('--- Start Export ---')
     console.log(`Output Dimensions: ${finalCanvas.width}x${finalCanvas.height}`)
 
@@ -525,8 +545,10 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
 
     // Blur for structure
     // console.time('Pre-Shading Sync')
-    const preBlur = Math.max(1, Math.min(lightingWidth, lightingHeight) / 500)
-    tempCtx.filter = `blur(${Math.min(2, preBlur)}px)`
+    // Blur for structure - increased significantly to remove JPEG blocks/artifacts from source
+    // For 4K image, width/300 is ~13px. We cap at 12px to avoid losing too much shadow shape.
+    const preBlur = Math.max(2, Math.min(lightingWidth, lightingHeight) / 300)
+    tempCtx.filter = `blur(${Math.min(12, preBlur)}px)`
     tempCtx.drawImage(paddedLightingCanvas, 0, 0)
     tempCtx.filter = 'none'
 
@@ -561,16 +583,19 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
     // console.timeEnd('Shading Loop')
     shadingCtxLowRes.putImageData(shadingID, 0, 0)
 
-    // Upscale Shading
+    // Upscale / Smooth Shading
     const shadingCanvas = document.createElement('canvas')
     shadingCanvas.width = outputWidth
     shadingCanvas.height = outputHeight
     const shadingCtx = shadingCanvas.getContext('2d')
     shadingCtx.imageSmoothingEnabled = true
     shadingCtx.imageSmoothingQuality = 'high'
-    // Stronger blur for shading
+
+    // Always apply at least a slight blur to smooth out pixel/block artifacts from shadows
     const upscaleRatio = outputWidth / lightingWidth
-    const blurRadius = upscaleRatio > 1.1 ? upscaleRatio : 0
+    // If upscaling, blur more. If 1:1, still blur slightly (e.g. 1px) to hide JPEG noise amplification.
+    const blurRadius = Math.max(1.5, upscaleRatio > 1.1 ? upscaleRatio : 0)
+
     if (blurRadius > 0) shadingCtx.filter = `blur(${blurRadius}px)`
     shadingCtx.drawImage(shadingCanvasLowRes, 0, 0, outputWidth, outputHeight)
     shadingCtx.filter = 'none'
@@ -579,13 +604,20 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
     await maskLayer(shadingCanvas, maskImg, config)
 
 
-    // --- 2. TEXTURE (High Pass) ---
+    // --- 2. TEXTURE (Band Pass: SlightlyBlurred - VeryBlurred) ---
+    // We treat the "Sharp" source as slightly blurred to remove high-frequency noise/artifacts (like JPEG blocks)
+    // while keeping the texture grain which is mid-high frequency.
     const texCanvas = document.createElement('canvas')
     texCanvas.width = outputWidth
     texCanvas.height = outputHeight
     const texCtx = texCanvas.getContext('2d', { willReadFrequently: true })
 
+    // Band-pass "High" Cutoff: Blur radius to kill artifacts (e.g. 0.5px - 1.5px)
+    // We cap this at 1.5px to ensure we don't blur the actual fabric grain too much.
+    const artifactBlur = Math.max(0.5, Math.min(1.5, Math.min(outputWidth, outputHeight) / 3000))
+    texCtx.filter = `blur(${artifactBlur}px)`
     texCtx.drawImage(paddedLightingCanvas, 0, 0, outputWidth, outputHeight)
+    texCtx.filter = 'none'
     // console.time('Texture Setup')
     const sharpData = texCtx.getImageData(0, 0, outputWidth, outputHeight)
     // console.timeEnd('Texture Setup')
@@ -594,7 +626,11 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
     blurCanvas.width = outputWidth
     blurCanvas.height = outputHeight
     const blurCtx = blurCanvas.getContext('2d')
-    const texBlur = Math.max(2, Math.min(outputWidth, outputHeight) / 200)
+
+    // Band-pass "Low" Cutoff: Defines the "size" of details we keep.
+    // Previously width/200 (~20px) kept medium block artifacts.
+    // Reducing to width/600 (~7px) targets strictly fine grain, pushing medium details to Shading layer.
+    const texBlur = Math.max(2, Math.min(outputWidth, outputHeight) / 600)
     blurCtx.filter = `blur(${texBlur}px)`
     blurCtx.drawImage(paddedLightingCanvas, 0, 0, outputWidth, outputHeight)
     const blurData = blurCtx.getImageData(0, 0, outputWidth, outputHeight)
@@ -1147,4 +1183,28 @@ function padImageEdges(img, maskImg, config, padding, width, height) {
 
     padCache.set(key, smearCanvas)
     return smearCanvas
+}
+
+// --- DEBUG HELPER ---
+window.downloadDebugLayers = function () {
+    if (!window._debugLayers) {
+        console.warn('No debug layers found. Run a generation first.')
+        return
+    }
+    Object.entries(window._debugLayers).forEach(([name, canvas]) => {
+        if (!canvas) return
+        try {
+            canvas.toBlob(blob => {
+                const url = URL.createObjectURL(blob)
+                const a = document.createElement('a')
+                a.href = url
+                a.download = `debug_layer_${name}.png`
+                document.body.appendChild(a)
+                a.click()
+                document.body.removeChild(a)
+            })
+        } catch (e) {
+            console.error(`Failed to download ${name}`, e)
+        }
+    })
 }
