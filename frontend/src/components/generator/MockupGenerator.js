@@ -553,6 +553,44 @@ export const MockupGenerator = () => {
   }
 
   // --- HELPER FUNCTIONS ---
+  function setProcessingState(card, isProcessing) {
+    if (!card) return
+
+    const badge = card.querySelector('.status-badge')
+    const wrapper = card.querySelector('.relative.bg-gray-100') // The wrapper with 'group' class
+
+    if (isProcessing) {
+      // 1. Disable Hover & Remove Group (to hide buttons)
+      wrapper.classList.remove('group')
+      card.classList.add('pointer-events-none')
+
+      // 2. Add Spinner
+      let spinner = card.querySelector('.processing-spinner')
+      if (!spinner) {
+        spinner = document.createElement('div')
+        spinner.className = 'processing-spinner absolute inset-0 flex items-center justify-center z-50 bg-white bg-opacity-30'
+        spinner.innerHTML = '<div class="animate-spin rounded-full h-8 w-8 border-4 border-gray-200 border-t-primary-600"></div>'
+        wrapper.appendChild(spinner)
+      }
+      spinner.classList.remove('hidden')
+
+      // 3. Update Badge
+      badge.classList.remove('hidden')
+      badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-primary-100 text-primary-800">Processing</span>`
+
+    } else {
+      // 1. Restore Hover
+      wrapper.classList.add('group')
+      card.classList.remove('pointer-events-none')
+
+      // 2. Remove Spinner
+      const spinner = card.querySelector('.processing-spinner')
+      if (spinner) spinner.remove()
+
+      // Badge is handled by caller (Done/Error) or left as is
+    }
+  }
+
   function loadImageFromFile(file) {
     return new Promise((resolve, reject) => {
       const img = new Image()
@@ -1163,9 +1201,7 @@ export const MockupGenerator = () => {
             return
           }
 
-          const badge = card.querySelector('.status-badge')
-          badge.classList.remove('hidden')
-          badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-primary-100 text-primary-800">Processing</span>`
+          setProcessingState(card, true)
 
           try {
             const overrides = getOverrides()
@@ -1179,6 +1215,8 @@ export const MockupGenerator = () => {
             const downloadBtn = card.querySelector('.download-btn')
             downloadBtn.classList.remove('hidden')
 
+            setProcessingState(card, false)
+            const badge = card.querySelector('.status-badge')
             badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>`
 
             const signature = `${file.name}-${file.size}-${file.lastModified}`
@@ -1192,6 +1230,8 @@ export const MockupGenerator = () => {
 
           } catch (err) {
             console.error(err)
+            setProcessingState(card, false)
+            const badge = card.querySelector('.status-badge')
             badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-red-100 text-red-800">Error</span>`
           }
         })
@@ -1278,8 +1318,8 @@ export const MockupGenerator = () => {
         const placeholder = card.querySelector('.placeholder-overlay')
         if (placeholder) placeholder.remove()
 
+        setProcessingState(card, false)
         const badge = card.querySelector('.status-badge')
-        badge.classList.remove('hidden')
         badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>`
 
         const signature = `${item.file.name}-${item.file.size}-${item.file.lastModified}`
@@ -1299,6 +1339,10 @@ export const MockupGenerator = () => {
 
     batchProcessor.onError = (error, index) => {
       console.error(`Error generating item ${index}:`, error)
+      // We might want to find the card and unset processing state here too if we have the ID,
+      // but batchProcessor.onError typically gives us the index/item.
+      // Assuming we can't easily find the card without item info in this specific callback structure unless modified.
+      // But typically onItemComplete handles success, we might need an onItemError if available or handle it in start.
     }
 
     batchProcessor.onComplete = () => {
@@ -1318,13 +1362,17 @@ export const MockupGenerator = () => {
     await batchProcessor.start(async (item) => {
       const card = grid.querySelector(`[data-id="${item.id}"]`)
       if (card) {
-        const badge = card.querySelector('.status-badge')
-        badge.classList.remove('hidden')
-        badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-primary-100 text-primary-800">Processing</span>`
+        setProcessingState(card, true)
       }
 
       const overrides = getOverrides()
-      return await generateMockup(item.mockup, item.file, overrides)
+      try {
+        const res = await generateMockup(item.mockup, item.file, overrides)
+        return res
+      } catch (e) {
+        if (card) setProcessingState(card, false)
+        throw e
+      }
     }, 4)
   }
 
