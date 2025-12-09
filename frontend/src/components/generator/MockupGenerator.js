@@ -80,7 +80,10 @@ export const MockupGenerator = () => {
 
       <!-- 3. Generation Options -->
       <div>
-        <h3 class="text-sm font-medium text-gray-700 mb-3" id="gen-options-header">3. Generation Options</h3>
+        <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-medium text-gray-700" id="gen-options-header">3. Generation Options</h3>
+            <button id="reset-defaults-btn" class="text-[10px] text-gray-400 hover:text-primary-600 underline">Defaults</button>
+        </div>
         
         <!-- Product Color Override (Always Visible) -->
         <div class="mb-4 bg-gray-50 p-3 rounded-md border border-gray-200">
@@ -137,8 +140,21 @@ export const MockupGenerator = () => {
                     </select>
                 </div>
             </div>
+
+            <!-- Output Format -->
+            <div>
+                <label class="block text-xs font-medium text-gray-600 mb-1">Output Format</label>
+                <select id="output-format" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
+                    <option value="jpeg">JPEG (Default)</option>
+                    <option value="png">PNG (Lossless)</option>
+                    <option value="webp">WebP (Efficient)</option>
+                </select>
+            </div>
         </div>
-      </div>
+
+
+    </div>
+  </div>
 
       <!-- 4. Actions -->
       <div class="pt-4 border-t border-gray-100">
@@ -348,6 +364,66 @@ export const MockupGenerator = () => {
   const genOptionsToggle = sidebar.querySelector('#gen-options-toggle')
   const genOptionsContent = sidebar.querySelector('#gen-options-content')
   const genOptionsIcon = sidebar.querySelector('#gen-options-icon')
+  const resetDefaultsBtn = sidebar.querySelector('#reset-defaults-btn')
+  const outputFormatSelect = sidebar.querySelector('#output-format')
+  // const outputQualitySelect = sidebar.querySelector('#output-quality') // Hidden, fixed
+
+
+  // -- PERSISTENCE LOGIC --
+  const STORAGE_KEY = 'mockup_gen_options'
+
+  function saveOptions() {
+    const options = {
+      color: overrideColorPicker.value,
+      colorChecked: overrideColorCheck.checked,
+      placement: overridePlacement.value,
+      vertical: overrideVertical.value,
+      horizontal: overrideHorizontal.value,
+      format: outputFormatSelect.value,
+      // quality: 0.95 // Fixed
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(options))
+  }
+
+  function loadOptions() {
+    const stored = localStorage.getItem(STORAGE_KEY)
+    if (!stored) return
+    try {
+      const options = JSON.parse(stored)
+      if (options.color) {
+        overrideColorPicker.value = options.color
+        overrideColorText.value = options.color
+      }
+      if (options.colorChecked !== undefined) {
+        overrideColorCheck.checked = options.colorChecked
+      }
+      if (options.placement) overridePlacement.value = options.placement
+      if (options.vertical) overrideVertical.value = options.vertical
+      if (options.horizontal) overrideHorizontal.value = options.horizontal
+      if (options.format) outputFormatSelect.value = options.format
+    } catch (e) {
+      console.warn('Failed to load options', e)
+    }
+  }
+
+  function resetOptions() {
+    localStorage.removeItem(STORAGE_KEY)
+    overrideColorCheck.checked = true
+    overrideColorPicker.value = '#c36dbe'
+    overrideColorText.value = '#c36dbe'
+    overridePlacement.value = 'default'
+    overrideVertical.value = 'default'
+    overrideHorizontal.value = 'default'
+    outputFormatSelect.value = 'jpeg'
+    outputQualitySelect.value = '0.9'
+
+    // Update visuals
+    colorInputContainer.classList.remove('opacity-50')
+    resetGenerationState()
+  }
+
+  // Init
+  loadOptions()
 
   // Initialize visual state
   if (!overrideColorCheck.checked) {
@@ -378,6 +454,14 @@ export const MockupGenerator = () => {
   }
 
   // Attach Reset to Options
+  resetDefaultsBtn.addEventListener('click', resetOptions)
+
+  // Save on Change
+  const saveOnChange = () => {
+    saveOptions()
+    resetGenerationState()
+  }
+
   overrideColorCheck.addEventListener('change', (e) => {
     // Update visual state
     if (e.target.checked) {
@@ -385,8 +469,13 @@ export const MockupGenerator = () => {
     } else {
       colorInputContainer.classList.add('opacity-50')
     }
-    resetGenerationState()
+    saveOnChange()
   })
+
+  outputFormatSelect.addEventListener('change', saveOnChange)
+  overridePlacement.addEventListener('change', saveOnChange) // Was existing, replacing below logic
+  overrideVertical.addEventListener('change', saveOnChange)
+  overrideHorizontal.addEventListener('change', saveOnChange)
 
   // Auto-enable on interaction
   function autoEnableColor() {
@@ -404,16 +493,17 @@ export const MockupGenerator = () => {
     overrideColorText.value = e.target.value
   })
 
-  overrideColorPicker.addEventListener('change', resetGenerationState)
+  overrideColorPicker.addEventListener('change', saveOnChange)
 
   overrideColorText.addEventListener('change', (e) => {
     overrideColorPicker.value = e.target.value
-    resetGenerationState()
+    saveOnChange()
   })
 
-  overridePlacement.addEventListener('change', resetGenerationState)
-  overrideVertical.addEventListener('change', resetGenerationState)
-  overrideHorizontal.addEventListener('change', resetGenerationState)
+  // Removes old listeners if they exist (handled by saveOnChange above)
+  // overridePlacement.addEventListener('change', resetGenerationState)
+  // overrideVertical.addEventListener('change', resetGenerationState)
+  // overrideHorizontal.addEventListener('change', resetGenerationState)
 
   function getOverrides() {
     const overrides = {}
@@ -429,6 +519,9 @@ export const MockupGenerator = () => {
     if (overrideHorizontal.value !== 'default') {
       overrides.horizontalAlign = overrideHorizontal.value
     }
+    // Add format and quality
+    overrides.format = outputFormatSelect.value || 'jpeg'
+    overrides.quality = 0.95 // Hardcoded 95%
     return overrides
   }
 
@@ -826,7 +919,8 @@ export const MockupGenerator = () => {
         }
 
         const link = document.createElement('a')
-        link.download = `mockup_${mockup.id}_edited.jpg`
+        const ext = outputFormatSelect.value === 'jpeg' ? 'jpg' : outputFormatSelect.value
+        link.download = `mockup_${mockup.id}_edited.${ext}`
         link.href = result.url
         link.click()
       } catch (e) {
@@ -1057,7 +1151,8 @@ export const MockupGenerator = () => {
           e.stopPropagation()
           const img = card.querySelector(`#preview-${cardId}`)
           const link = document.createElement('a')
-          link.download = `mockup_${mockup.id}_${index + 1}.jpg`
+          const ext = outputFormatSelect.value === 'jpeg' ? 'jpg' : outputFormatSelect.value
+          link.download = `mockup_${mockup.id}_${index + 1}.${ext}`
           link.href = img.src
           link.click()
         })
@@ -1209,7 +1304,8 @@ export const MockupGenerator = () => {
           try {
             const response = await fetch(img.src)
             const blob = await response.blob()
-            const name = `mockup_${id}.jpg`
+            const ext = blob.type.split('/')[1] === 'jpeg' ? 'jpg' : blob.type.split('/')[1]
+            const name = `mockup_${id}.${ext}`
             zip.file(name, blob)
           } catch (e) {
             console.error(`Failed to fetch blob for ${id}`, e)

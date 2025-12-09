@@ -439,20 +439,32 @@ export async function renderMockup(mockup, productImg, options = {}) {
     console.log('--- Start Export ---')
     console.log(`Output Dimensions: ${finalCanvas.width}x${finalCanvas.height}`)
 
+
+    // Output Config
+    let format = 'image/jpeg'
+    let quality = 0.96
+
+    if (options.overrides) {
+        if (options.overrides.format) {
+            format = options.overrides.format.startsWith('image/') ? options.overrides.format : `image/${options.overrides.format}`
+        }
+        if (options.overrides.quality) quality = options.overrides.quality
+    }
+
     let blob
     if (typeof OffscreenCanvas !== 'undefined' && finalCanvas.width > 0 && finalCanvas.height > 0) {
         try {
             const offscreen = new OffscreenCanvas(finalCanvas.width, finalCanvas.height)
             const oCtx = offscreen.getContext('2d')
             oCtx.drawImage(finalCanvas, 0, 0)
-            blob = await offscreen.convertToBlob({ type: 'image/jpeg', quality: 0.9 })
+            blob = await offscreen.convertToBlob({ type: format, quality: quality })
         } catch (e) {
             console.warn('OffscreenCanvas export failed, falling back to standard', e)
         }
     }
 
     if (!blob) {
-        blob = await new Promise((resolve) => finalCanvas.toBlob(resolve, 'image/jpeg', 0.9))
+        blob = await new Promise((resolve) => finalCanvas.toBlob(resolve, format, quality))
     }
 
     console.log(`Export Time: ${performance.now() - tExportStart}ms`)
