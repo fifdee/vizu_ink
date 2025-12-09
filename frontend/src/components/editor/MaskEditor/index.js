@@ -422,12 +422,14 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                 draw()
                 needsPerspectiveUpdate = true
                 requestAnimationFrame(updateTransform)
+                saveEditorState() // Save initial state with image
             }
             img.src = l.maskImageUrl
         } else {
             draw()
             needsPerspectiveUpdate = true
             requestAnimationFrame(updateTransform)
+            saveEditorState() // Save initial state (existing or empty)
         }
     }
 
@@ -435,6 +437,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         if (index === state.activeLayerIndex) return
         syncStateToLayer(state.activeLayerIndex)
         state.activeLayerIndex = index
+        historyManager.clear() // Clear history for the new layer context
         loadLayerToState(index)
 
         // If the new layer has no mask defined, force Clipping Mode
@@ -506,6 +509,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
     }
 
     // Initialize State
+    historyManager.clear()
     loadLayerToState(state.activeLayerIndex)
     renderLayerList()
 
@@ -678,6 +682,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             elements.transformControls.classList.remove('hidden')
         }
         draw()
+        saveEditorState()
     }
 
     function setActiveTransformMode(newMode) {
