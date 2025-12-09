@@ -613,14 +613,13 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
     const texCtx = texCanvas.getContext('2d', { willReadFrequently: true })
 
     // Band-pass "High" Cutoff: Blur radius to kill artifacts (e.g. 0.5px - 1.5px)
-    // We cap this at 1.5px to ensure we don't blur the actual fabric grain too much.
-    const artifactBlur = Math.max(0.5, Math.min(1.5, Math.min(outputWidth, outputHeight) / 3000))
+    // We cap this at 2.5px to aggressively kill 8px block edges in 4K.
+    const artifactBlur = Math.max(0.5, Math.min(2.5, Math.min(outputWidth, outputHeight) / 1500))
     texCtx.filter = `blur(${artifactBlur}px)`
     texCtx.drawImage(paddedLightingCanvas, 0, 0, outputWidth, outputHeight)
     texCtx.filter = 'none'
-    // console.time('Texture Setup')
+
     const sharpData = texCtx.getImageData(0, 0, outputWidth, outputHeight)
-    // console.timeEnd('Texture Setup')
 
     const blurCanvas = document.createElement('canvas')
     blurCanvas.width = outputWidth
@@ -628,12 +627,14 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
     const blurCtx = blurCanvas.getContext('2d')
 
     // Band-pass "Low" Cutoff: Defines the "size" of details we keep.
-    // Previously width/200 (~20px) kept medium block artifacts.
-    // Reducing to width/600 (~7px) targets strictly fine grain, pushing medium details to Shading layer.
+    // Reducing to width/600 (~7px) targets strictly fine grain.
     const texBlur = Math.max(2, Math.min(outputWidth, outputHeight) / 600)
     blurCtx.filter = `blur(${texBlur}px)`
     blurCtx.drawImage(paddedLightingCanvas, 0, 0, outputWidth, outputHeight)
     const blurData = blurCtx.getImageData(0, 0, outputWidth, outputHeight)
+
+    // Get Shading Data (for masking texture in shadows)
+    const shadingData = shadingCtx.getImageData(0, 0, outputWidth, outputHeight).data
 
     const tData = sharpData.data
     const bData = blurData.data
@@ -643,6 +644,19 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
         const s = 0.299 * tData[i] + 0.587 * tData[i + 1] + 0.114 * tData[i + 2]
         const b = 0.299 * bData[i] + 0.587 * bData[i + 1] + 0.114 * bData[i + 2]
         let hp = (s - b) * textureContrast + 128
+
+        // Suppress texture in dark shadows to hide noise/artifacts
+        const brightness = shadingData[i] / 255.0
+
+        // Aggressive Suppression: Start fading early (0.95) to cover mid-tone blocks.
+        if (brightness < 0.95) {
+            // Ramp: 0.5 -> 0.0 (flat), 0.95 -> 1.0 (full)
+            const preserveFactor = Math.max(0, (brightness - 0.5) / 0.45)
+            // Apply easing
+            const smoothFactor = preserveFactor * preserveFactor * (3 - 2 * preserveFactor)
+            hp = 128 + (hp - 128) * smoothFactor
+        }
+
         hp = Math.max(0, Math.min(255, hp))
         tData[i] = hp; tData[i + 1] = hp; tData[i + 2] = hp; tData[i + 3] = 255;
     }
