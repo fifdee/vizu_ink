@@ -174,7 +174,6 @@ export const MockupGenerator = () => {
 
 
     </div>
-  </div>
 
       <!-- 4. Actions -->
       <div class="pt-4 border-t border-gray-100">
@@ -208,6 +207,8 @@ export const MockupGenerator = () => {
             </div>
         </div>
       </div>
+  </div>
+
     </div>
   `
 
@@ -995,7 +996,7 @@ export const MockupGenerator = () => {
     if (reset) {
       state.mockups = []
       state.nextPage = null
-      grid.innerHTML = ''
+      grid.innerHTML = '<div class="col-span-full text-center py-12"><div class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div></div>'
       state.isLoading = true
       loadMoreBtn.classList.add('hidden')
 
@@ -1383,7 +1384,7 @@ export const MockupGenerator = () => {
   })
 
   // Initial Load
-  loadMockups()
+  loadMockups(true)
 
   return container
 }
