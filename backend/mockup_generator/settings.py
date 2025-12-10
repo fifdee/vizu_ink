@@ -234,6 +234,37 @@ R2_ACCOUNT_ID = config('VIZU_R2_ACCOUNT_ID', default='')
 R2_ACCESS_KEY_ID = config('VIZU_R2_ACCESS_KEY_ID', default='')
 R2_SECRET_ACCESS_KEY = config('VIZU_R2_SECRET_ACCESS_KEY', default='')
 R2_BUCKET_NAME = config('VIZU_R2_BUCKET_NAME', default='')
+R2_CUSTOM_DOMAIN = config('VIZU_R2_CUSTOM_DOMAIN', default='assets.vizu.ink')
 R2_ENDPOINT_URL = f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+
+# Storage Configuration (Django 4.2+)
+STORAGES = {
+    "default": {
+        "BACKEND": "storages.backends.s3boto3.S3Boto3Storage",
+        "OPTIONS": {
+            "access_key": R2_ACCESS_KEY_ID,
+            "secret_key": R2_SECRET_ACCESS_KEY,
+            "bucket_name": R2_BUCKET_NAME,
+            "endpoint_url": R2_ENDPOINT_URL,
+            "region_name": "auto",
+            "custom_domain": R2_CUSTOM_DOMAIN,
+            "querystring_auth": False,
+            "file_overwrite": False,
+        },
+    },
+    "staticfiles": {
+        "BACKEND": "storages.backends.s3boto3.S3Boto3Storage",
+        "OPTIONS": {
+            "access_key": R2_ACCESS_KEY_ID,
+            "secret_key": R2_SECRET_ACCESS_KEY,
+            "bucket_name": R2_BUCKET_NAME,
+            "endpoint_url": R2_ENDPOINT_URL,
+            "region_name": "auto",
+            "custom_domain": R2_CUSTOM_DOMAIN,
+            "querystring_auth": False,
+            "location": "static",
+        },
+    },
+}
 
 # https://de57820f8a472a7af38ba81161645ce4.r2.cloudflarestorage.com

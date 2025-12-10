@@ -34,11 +34,25 @@ def generate_presigned_put_url(key, content_type, expiration=3600):
 
 def generate_presigned_get_url(key, expiration=3600):
     """
-    Generate a presigned URL to download a file from R2.
+    Generate a URL to download a file from R2.
+    If R2_CUSTOM_DOMAIN is set, returns a public URL.
+    Otherwise, generates a pre-signed URL.
     """
     if not key:
         return None
         
+    # If custom domain is configured, return public URL
+    if settings.R2_CUSTOM_DOMAIN:
+        # Ensure domain doesn't end with slash and key doesn't start with slash
+        domain = settings.R2_CUSTOM_DOMAIN.rstrip('/')
+        clean_key = key.lstrip('/')
+        # Check if domain starts with http/https, if not assume https
+        if not domain.startswith('http'):
+            domain = f'https://{domain}'
+            
+        return f"{domain}/{clean_key}"
+
+    # Fallback to pre-signed URL if no custom domain
     client = get_r2_client()
     try:
         response = client.generate_presigned_url(

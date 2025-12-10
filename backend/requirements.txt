@@ -10,3 +10,4 @@ python-decouple==3.8
 django-filter>=23.5
 requests
 boto3
+django-storages
