@@ -23,7 +23,6 @@ export const Layout = (content) => {
 
   // Navigation
   let navigation = [
-    { name: 'Dashboard', href: '#dashboard', icon: '<svg class="mr-3 flex-shrink-0 h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>' },
     { name: 'Generator', href: '#generator', icon: '<svg class="mr-3 flex-shrink-0 h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>' },
     { name: 'Recently Generated', href: '#recent-generations', icon: '<svg class="mr-3 flex-shrink-0 h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>' },
     { name: 'Mockup Templates', href: '#mockup-templates', icon: '<svg class="mr-3 flex-shrink-0 h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z" /></svg>' }
@@ -43,7 +42,7 @@ export const Layout = (content) => {
   navigation.forEach(item => {
     const link = document.createElement('a')
     link.href = item.href
-    const isActive = currentHash === item.href || (item.href !== '#dashboard' && currentHash.startsWith(item.href))
+    const isActive = currentHash === item.href || (item.href !== '#generator' && currentHash.startsWith(item.href))
     link.className = `sidebar-link ${isActive ? 'sidebar-link-active' : 'sidebar-link-inactive'}`
     link.innerHTML = `${item.icon}${item.name}`
 
@@ -186,7 +185,7 @@ export const Layout = (content) => {
 
   // Update active state on hash change (Defined here to access mobileSidebar)
   const updateSidebar = () => {
-    const currentHash = window.location.hash || '#dashboard'
+    const currentHash = window.location.hash || '#generator'
 
     // Update both desktop and mobile sidebars
     const allNavLists = [navList, mobileSidebar.querySelector('nav')]
@@ -197,7 +196,7 @@ export const Layout = (content) => {
 
       links.forEach(link => {
         const href = link.getAttribute('href')
-        const isActive = currentHash === href || (href !== '#dashboard' && currentHash.startsWith(href))
+        const isActive = currentHash === href || (href !== '#generator' && currentHash.startsWith(href))
 
         if (isActive) {
           link.classList.remove('sidebar-link-inactive')

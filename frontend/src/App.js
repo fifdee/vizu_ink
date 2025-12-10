@@ -4,7 +4,6 @@ Main App component.
 import { isAuthenticated, isAdmin, checkAuth } from './services/auth.js'
 import { Login, Register } from './components/auth/Login.js'
 import { ResetPassword } from './components/auth/ResetPassword.js'
-import { Dashboard } from './components/user/Dashboard.js'
 import { MyTemplates } from './components/admin/MyTemplates.js'
 import { MockupCreator } from './components/admin/MockupCreator.js'
 import { MockupEditor } from './components/admin/MockupEditor.js'
@@ -46,15 +45,15 @@ export default function App() {
 
   // Router Function
   const router = () => {
-    let fullHash = window.location.hash || '#dashboard'
+    let fullHash = window.location.hash || '#generator'
     // Split hash into route and search params (e.g. #login?confirmed=true)
     const [route, search] = fullHash.split('?')
     const hash = route // Use just the route part for matching logic
 
     // 1. Redirect if root and anonymous
-    if ((!hash || hash === '#dashboard') && !isAuthenticated()) {
-      window.location.hash = '#generator'
-      return
+    if ((!hash || hash === '#generator') && !isAuthenticated()) {
+      // Allow access if specified in handleAuthRedirects, else goes to login
+      if (handleAuthRedirects(hash)) return
     }
 
     // 2. Auth Guard
@@ -65,13 +64,13 @@ export default function App() {
 
     if (hash === '#login') {
       if (isAuthenticated()) {
-        window.location.hash = '#dashboard'
+        window.location.hash = '#generator'
         return
       }
       appContainer.appendChild(Login())
     } else if (hash === '#register') {
       if (isAuthenticated()) {
-        window.location.hash = '#dashboard'
+        window.location.hash = '#generator'
         return
       }
       appContainer.appendChild(Register())
@@ -110,7 +109,8 @@ export default function App() {
       } else if (hash.startsWith('#mockup-templates')) {
         pageContent = MyTemplates()
       } else {
-        pageContent = Dashboard()
+        window.location.hash = '#generator'
+        return
       }
 
       // Append content to Layout

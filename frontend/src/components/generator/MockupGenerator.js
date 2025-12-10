@@ -784,8 +784,8 @@ export const MockupGenerator = () => {
     const modal = document.createElement('div')
     modal.className = 'fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-90'
     modal.innerHTML = `
-  < div class="bg-white w-full h-full md:w-[90%] md:h-[90%] md:rounded-lg overflow-hidden flex flex-col relative" >
-            < !--Header -->
+  <div class="bg-white w-full h-full md:w-[90%] md:h-[90%] md:rounded-lg overflow-hidden flex flex-col relative">
+            <!--Header -->
             <div class="px-4 py-3 border-b border-gray-200 flex justify-between items-center bg-white z-10">
                 <h3 class="font-medium text-gray-900">Configure Mockup</h3>
                 <button id="close-editor-btn" class="p-2 hover:bg-gray-100 rounded-full">
