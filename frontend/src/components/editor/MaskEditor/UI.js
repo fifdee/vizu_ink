@@ -467,11 +467,24 @@ export function createEditorUI(callbacks) {
     canvas,
     loadingOverlay,
     toast,
-    showToast: (message, type = 'info') => {
+    showToast: (message, type = 'info', duration = 3000, options = {}) => {
       toast.textContent = message
-      toast.className = `absolute top-4 left-1/2 transform -translate-x-1/2 px-4 py-2 rounded-lg shadow-lg text-sm font-medium transition-opacity duration-300 z-50 ${type === 'error' ? 'bg-red-600 text-white' : 'bg-gray-800 text-white'}`
+      const baseClass = `px-4 py-2 rounded-lg shadow-lg text-sm font-medium transition-opacity duration-300 z-50 pointer-events-none`
+      const typeClass = type === 'error' ? 'bg-red-600 text-white' : 'bg-gray-800 text-white'
+
+      if (options.x !== undefined && options.y !== undefined) {
+        toast.className = `fixed ${baseClass} ${typeClass}`
+        toast.style.left = `${options.x}px`
+        toast.style.top = `${options.y - 20}px` // 20px offset
+        toast.style.transform = 'translate(-50%, -100%)'
+      } else {
+        toast.className = `absolute top-4 left-1/2 transform -translate-x-1/2 ${baseClass} ${typeClass}`
+        toast.style.left = ''
+        toast.style.top = ''
+      }
+
       toast.classList.remove('opacity-0')
-      setTimeout(() => toast.classList.add('opacity-0'), 3000)
+      setTimeout(() => toast.classList.add('opacity-0'), duration)
     },
     elements: {
       clippingTab,

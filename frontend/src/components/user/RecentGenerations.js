@@ -1,5 +1,6 @@
 import { generationHistory } from '../../services/GenerationHistoryService.js'
 import JSZip from 'jszip'
+import { showToast } from '../../utils/toast.js'
 
 export const RecentGenerations = () => {
     const container = document.createElement('div')
@@ -196,16 +197,16 @@ export const RecentGenerations = () => {
     const downloadPageBtn = header.querySelector('#download-page-btn')
     const downloadAllBtn = header.querySelector('#download-all-btn')
 
-    downloadPageBtn.onclick = async () => {
+    downloadPageBtn.onclick = async (e) => {
         const items = await generationHistory.getPaginated(currentPage, pageSize)
         if (items.length === 0) {
-            alert('No items to download.')
+            showToast('No items to download.', 'info', 3000, { x: e.clientX, y: e.clientY })
             return
         }
         await downloadZip(items, `mockups_page_${currentPage}.zip`)
     }
 
-    downloadAllBtn.onclick = async () => {
+    downloadAllBtn.onclick = async (e) => {
         if (!confirm('Download all items? This might take a while.')) return
 
         // Fetch all items (we might need a getAll method or iterate)
@@ -216,7 +217,7 @@ export const RecentGenerations = () => {
         const items = await generationHistory.getAll(total)
 
         if (items.length === 0) {
-            alert('No items to download.')
+            showToast('No items to download.', 'info', 3000, { x: e.clientX, y: e.clientY })
             return
         }
         await downloadZip(items, `all_mockups_${new Date().toISOString().slice(0, 10)}.zip`)
@@ -259,7 +260,7 @@ export const RecentGenerations = () => {
 
         } catch (error) {
             console.error('ZIP Error:', error)
-            alert('Failed to create ZIP file.')
+            showToast('Failed to create ZIP file.', 'error')
         } finally {
             document.body.removeChild(overlay)
         }

@@ -3,6 +3,7 @@
  */
 import { getMockupDetail, updateMockup, getUploadUrl } from '../../services/mockupApi.js'
 import { MaskEditor } from '../editor/MaskEditor/index.js'
+import { showToast } from '../../utils/toast.js'
 import { transformEngine } from '../../services/transformEngine.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
 import { aiService } from '../../services/aiService.js'
@@ -421,9 +422,9 @@ function renderEditor(card, mockup) {
     }
   })
 
-  configureMaskBtn.onclick = () => {
+  configureMaskBtn.onclick = (e) => {
     if (window.innerWidth < 768) {
-      alert('Please use a tablet (with pencil) or computer to configure the mask. This feature is optimized for larger screens.')
+      showToast('Please use a tablet (with pencil) or computer to configure the mask. This feature is optimized for larger screens.', 'warning', 5000, { x: e.clientX, y: e.clientY })
       return
     }
     openMaskEditor()

@@ -578,7 +578,7 @@ export const MockupGenerator = () => {
 
       // 3. Update Badge
       badge.classList.remove('hidden')
-      badge.innerHTML = `< span class="px-2 py-1 text-xs font-medium rounded-full bg-primary-100 text-primary-800" > Processing</span > `
+      badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-primary-100 text-primary-800">Processing</span>`
 
     } else {
       // 1. Restore Hover
@@ -1177,7 +1177,7 @@ export const MockupGenerator = () => {
 
         const link = document.createElement('a')
         const ext = (overrides.format === 'jpeg') ? 'jpg' : (overrides.format || 'png')
-        link.download = `mockup_${mockup.id} _edited.${ext} `
+        link.download = `mockup_${mockup.id}_edited.${ext}`
         link.href = result.url
         link.click()
       } catch (e) {
@@ -1381,7 +1381,7 @@ export const MockupGenerator = () => {
 
             const overrides = getOverrides()
             const result = await generateMockup(mockup, file, overrides)
-            const img = card.querySelector(`#preview - ${cardId} `)
+            const img = card.querySelector(`#preview-${cardId}`)
             img.src = result.url
 
             const placeholder = card.querySelector('.placeholder-overlay')
@@ -1414,10 +1414,10 @@ export const MockupGenerator = () => {
         const downloadBtn = card.querySelector('.download-btn')
         downloadBtn.addEventListener('click', (e) => {
           e.stopPropagation()
-          const img = card.querySelector(`#preview - ${cardId} `)
+          const img = card.querySelector(`#preview-${cardId}`)
           const link = document.createElement('a')
           const ext = outputFormatSelect.value === 'jpeg' ? 'jpg' : outputFormatSelect.value
-          link.download = `mockup_${mockup.id}_${index + 1}.${ext} `
+          link.download = `mockup_${mockup.id}_${index + 1}.${ext}`
           link.href = img.src
           link.click()
         })
@@ -1556,7 +1556,7 @@ export const MockupGenerator = () => {
     }, 4)
   }
 
-  downloadZipBtn.addEventListener('click', async () => {
+  downloadZipBtn.addEventListener('click', async (e) => {
     const generatedIds = Array.from(state.generatedMockups)
     if (generatedIds.length === 0) return
 
@@ -1605,7 +1605,7 @@ export const MockupGenerator = () => {
 
     } catch (error) {
       console.error('ZIP Error:', error)
-      alert('Failed to create ZIP file.')
+      showToast('Failed to create ZIP file.', 'error', 3000, { x: e.clientX, y: e.clientY })
     } finally {
       document.body.removeChild(overlay)
     }

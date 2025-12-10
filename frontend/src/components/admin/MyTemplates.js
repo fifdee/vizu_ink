@@ -3,6 +3,7 @@
  */
 import { getAllMockups, deleteMockup, createTemplate } from '../../services/mockupApi.js'
 import api from '../../services/api.js'
+import { showToast } from '../../utils/toast.js'
 
 import { isAdmin } from '../../services/auth.js'
 
@@ -28,7 +29,7 @@ export const MyTemplates = () => {
     </svg>
     <span>Create Template</span>
   `
-  createBtn.onclick = () => createNewMockup(createBtn)
+  createBtn.onclick = (e) => createNewMockup(createBtn, e)
 
   header.appendChild(titleGroup)
   header.appendChild(createBtn)
@@ -112,7 +113,7 @@ async function loadMockups(grid, url = null, reset = true, onNextPage = null) {
 
       const emptyCreateBtn = emptyState.querySelector('#empty-create-btn')
       if (emptyCreateBtn) {
-        emptyCreateBtn.onclick = () => createNewMockup(emptyCreateBtn)
+        emptyCreateBtn.onclick = (e) => createNewMockup(emptyCreateBtn, e)
       }
       if (onNextPage) onNextPage(null)
       return
@@ -139,7 +140,7 @@ async function loadMockups(grid, url = null, reset = true, onNextPage = null) {
   }
 }
 
-async function createNewMockup(btnElement) {
+async function createNewMockup(btnElement, e) {
   const originalContent = btnElement.innerHTML
   try {
     btnElement.disabled = true
@@ -154,7 +155,7 @@ async function createNewMockup(btnElement) {
     window.location.hash = `#mockup-templates/edit/${response.id}`
   } catch (error) {
     console.error('Failed to create template:', error)
-    alert('Failed to create template. Please try again.')
+    showToast('Failed to create template. Please try again.', 'error', 3000, e ? { x: e.clientX, y: e.clientY } : {})
     btnElement.disabled = false
     btnElement.innerHTML = originalContent
   }
@@ -338,13 +339,13 @@ function createMockupCard(mockup) {
   } else {
     editBtn.onclick = () => window.location.hash = `#mockup-templates/edit/${mockup.id}`
 
-    deleteBtn.onclick = async () => {
+    deleteBtn.onclick = async (e) => {
       if (confirm('Are you sure you want to delete this template? This action cannot be undone.')) {
         try {
           await deleteMockup(mockup.id)
           card.remove()
         } catch (error) {
-          alert('Deletion error: ' + error.message)
+          showToast('Deletion error: ' + error.message, 'error', 3000, { x: e.clientX, y: e.clientY })
         }
       }
     }

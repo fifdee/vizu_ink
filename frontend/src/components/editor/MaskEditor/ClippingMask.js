@@ -12,8 +12,8 @@ export function drawOnMask(x, y, maskCtx, settings) {
 
 export async function handleMagicWand(x, y, img, maskCtx, maskCanvas, settings, ui, callbacks) {
     const { threshold, drawMode } = settings
-    const { loadingOverlay, magicBtn, canvas } = ui
-    const { saveState, draw } = callbacks
+    const { loadingOverlay, magicBtn, canvas, showToast } = ui
+    const { saveState, draw, screenCoords } = callbacks
 
     const isCached = segmentationService.isCached(img)
 
@@ -41,7 +41,11 @@ export async function handleMagicWand(x, y, img, maskCtx, maskCanvas, settings, 
 
     } catch (error) {
         console.error('Magic Wand error:', error)
-        alert('Failed to generate mask. Please try again.')
+        if (showToast) {
+            showToast('Failed to generate mask. Please try again.', 'error', 3000, screenCoords || {})
+        } else {
+            alert('Failed to generate mask. Please try again.')
+        }
     } finally {
         canvas.style.cursor = 'crosshair'
         magicBtn.innerHTML = originalText

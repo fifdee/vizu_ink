@@ -150,6 +150,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
     }
 
     // --- UI Setup ---
+    let ui // Forward declaration for closure access
     const callbacks = {
         onSave: async () => {
             // Sync current state
@@ -259,7 +260,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
 
             } catch (e) {
                 console.error(e)
-                alert('Failed to save layer configuration')
+                if (ui) ui.showToast('Failed to save layer configuration', 'error')
             } finally {
                 loadingOverlay.classList.add('hidden')
             }
@@ -285,7 +286,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         }
     }
 
-    const ui = createEditorUI(callbacks)
+    ui = createEditorUI(callbacks)
     const { container, sidebar, canvas, loadingOverlay, toast, elements } = ui
     const ctx = canvas.getContext('2d')
 
@@ -564,12 +565,12 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         switchLayer(newIndex)
     }
 
-    function removeLayer() {
+    function removeLayer(e) {
         if (state.layers.length <= 1) return
         if (state.activeLayerIndex === 0 && state.layers.length === 1) return // Can't delete last one (Layer 1)
 
         if (state.activeLayerIndex === 0) {
-            alert("Cannot delete Layer 1")
+            ui.showToast("Cannot delete Layer 1", 'error', 3000, e ? { x: e.clientX, y: e.clientY } : {})
             return
         }
 
@@ -1050,9 +1051,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
 
     // Tabs
     elements.clippingTab.onclick = () => switchMode('clipping')
-    elements.transformTab.onclick = () => {
+    elements.transformTab.onclick = (e) => {
         if (isMaskEmpty()) {
-            alert('Please define a clipping mask first.')
+            ui.showToast('Please define a clipping mask first.', 'warning', 3000, { x: e.clientX, y: e.clientY })
             return
         }
         switchMode('transform')
@@ -1060,7 +1061,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
 
     // Layer Management
     if (elements.addLayerBtn) elements.addLayerBtn.onclick = addLayer
-    if (elements.removeLayerBtn) elements.removeLayerBtn.onclick = removeLayer
+    if (elements.removeLayerBtn) elements.removeLayerBtn.onclick = (e) => removeLayer(e)
 
     // Initial Render
     renderLayerList()
@@ -1320,7 +1321,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                 if (textEl) textEl.textContent = 'Analyzing Image...'
                 if (subEl) subEl.textContent = 'This only happens once per image'
 
-                handleMagicWand(x, y, state.img, maskCtx, maskCanvas, { threshold: state.threshold, drawMode: state.drawMode }, { loadingOverlay, magicBtn: elements.magicBtn, canvas }, { saveState: saveEditorState, draw })
+                handleMagicWand(x, y, state.img, maskCtx, maskCanvas, { threshold: state.threshold, drawMode: state.drawMode }, { loadingOverlay, magicBtn: elements.magicBtn, canvas, showToast: ui.showToast }, { saveState: saveEditorState, draw, screenCoords: { x: e.clientX, y: e.clientY } })
 
                 // Reset text after (handled by handleMagicWand hiding overlay, but good to reset for next time if needed, though onSave will use default or set its own if we add logic there)
             } else if (state.drawingTool === 'fill') {
