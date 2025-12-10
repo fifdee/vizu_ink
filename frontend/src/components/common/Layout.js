@@ -73,7 +73,7 @@ export const Layout = (content) => {
       <div class="flex items-center w-full">
         <div class="ml-3 w-full">
           <p class="text-sm font-medium text-slate-700 group-hover:text-slate-900">
-            ${user.username}
+            ${user.email}
           </p>
           <button id="logout-btn" class="text-xs font-medium text-slate-500 group-hover:text-slate-700 hover:underline mt-1">
             Sign out

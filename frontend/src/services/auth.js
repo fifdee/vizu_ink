@@ -3,9 +3,11 @@ Authentication service with JWT.
 */
 import api from './api'
 
-export const login = async (username, password) => {
-  const response = await api.post('/auth/token/', { username, password })
+export const login = async (email, password) => {
+  // Try login (dj-rest-auth uses /login/)
+  const response = await api.post('/auth/login/', { email, password })
 
+  // dj-rest-auth with JWT returns keys directly
   const { access, refresh, user } = response.data
   localStorage.setItem('access_token', access)
   localStorage.setItem('refresh_token', refresh)
@@ -15,14 +17,23 @@ export const login = async (username, password) => {
 }
 
 export const register = async (userData) => {
-  const response = await api.post('/auth/register/', userData)
+  // dj-rest-auth registration endpoint
+  const response = await api.post('/auth/registration/', userData)
 
-  const { access, refresh, user } = response.data
-  localStorage.setItem('access_token', access)
-  localStorage.setItem('refresh_token', refresh)
-  localStorage.setItem('user', JSON.stringify(user))
+  // Usually returns access/refresh if email verification is not mandatory,
+  // OR just a success message if mandatory.
+  // Since we set ACCOUNT_EMAIL_VERIFICATION = 'mandatory', it might not return tokens immediately.
+  // But let's handle standard response or "Check email" flow.
+  // If 'access' token is present, login. If not, return user data or message.
 
-  return user
+  if (response.data.access) {
+    const { access, refresh, user } = response.data
+    localStorage.setItem('access_token', access)
+    localStorage.setItem('refresh_token', refresh)
+    localStorage.setItem('user', JSON.stringify(user))
+  }
+
+  return response.data
 }
 
 export const logout = () => {
@@ -38,7 +49,19 @@ export const getCurrentUser = async () => {
 }
 
 export const isAuthenticated = () => {
-  return !!localStorage.getItem('access_token')
+  return !!localStorage.getItem('access_token') || !!localStorage.getItem('user_session_active')
+}
+
+export const checkAuth = async () => {
+  try {
+    const user = await getCurrentUser()
+    localStorage.setItem('user_session_active', 'true')
+    return user
+  } catch (e) {
+    localStorage.removeItem('user_session_active')
+    localStorage.removeItem('user')
+    throw e
+  }
 }
 
 export const getUserRole = () => {
@@ -68,4 +91,21 @@ export const getUser = () => {
     }
   }
   return null
+}
+
+export const passwordReset = async (email) => {
+  return await api.post('/auth/password/reset/', { email })
+}
+
+export const passwordResetConfirm = async (uid, token, newPassword1, newPassword2) => {
+  return await api.post('/auth/password/reset/confirm/', {
+    uid,
+    token,
+    new_password1: newPassword1,
+    new_password2: newPassword2
+  })
+}
+
+export const resendVerification = async (email) => {
+  return await api.post('/auth/registration/resend-email/', { email })
 }

@@ -1,7 +1,7 @@
 /*
 Login component.
 */
-import { login, register } from '../../services/auth.js'
+import { login, register, passwordReset, resendVerification } from '../../services/auth.js'
 
 export const Login = () => {
   const container = document.createElement('div')
@@ -20,10 +20,10 @@ export const Login = () => {
   const form = document.createElement('form')
   form.className = 'mt-8 space-y-6'
 
-  const usernameGroup = document.createElement('div')
-  usernameGroup.innerHTML = `
-    <label class="block text-sm font-medium text-slate-700 mb-1">Username</label>
-    <input type="text" id="username" required class="input-field" placeholder="Enter your username" />
+  const emailGroup = document.createElement('div')
+  emailGroup.innerHTML = `
+    <label class="block text-sm font-medium text-slate-700 mb-1">Email</label>
+    <input type="email" id="email" required class="input-field" placeholder="you@example.com" />
   `
 
   const passwordGroup = document.createElement('div')
@@ -46,25 +46,127 @@ export const Login = () => {
   const messageDiv = document.createElement('div')
   messageDiv.className = 'text-center text-sm min-h-[20px]'
 
-  form.appendChild(usernameGroup)
+  const forgotPasswordLink = document.createElement('a')
+  forgotPasswordLink.href = '#'
+  forgotPasswordLink.className = 'text-xs text-primary-600 hover:text-primary-500 block text-right mt-1'
+  forgotPasswordLink.textContent = 'Forgot password?'
+
+  let isCooldown = false
+
+  forgotPasswordLink.onclick = async (e) => {
+    e.preventDefault()
+
+    if (isCooldown) return
+
+    const email = form.querySelector('#email').value
+    if (!email) {
+      messageDiv.className = 'text-center text-sm text-amber-600 mt-2'
+      messageDiv.textContent = 'Please enter your email address first'
+      return
+    }
+
+    // Start Cooldown
+    isCooldown = true
+    forgotPasswordLink.className = 'text-xs text-slate-400 block text-right mt-1 cursor-not-allowed'
+    let secondsLeft = 60
+    forgotPasswordLink.textContent = `Resend available in ${secondsLeft}s`
+
+    const interval = setInterval(() => {
+      secondsLeft--
+      if (secondsLeft <= 0) {
+        clearInterval(interval)
+        isCooldown = false
+        forgotPasswordLink.className = 'text-xs text-primary-600 hover:text-primary-500 block text-right mt-1'
+        forgotPasswordLink.textContent = 'Forgot password?'
+      } else {
+        forgotPasswordLink.textContent = `Resend available in ${secondsLeft}s`
+      }
+    }, 1000)
+
+    try {
+      await passwordReset(email)
+      messageDiv.className = 'text-center text-sm text-green-600 mt-2'
+      messageDiv.textContent = 'Password reset link sent to your email'
+    } catch (e) {
+      console.error('Password reset error:', e)
+      const data = e.response?.data
+      messageDiv.className = 'text-center text-sm text-red-600 mt-2'
+      if (data && data.detail) {
+        messageDiv.textContent = data.detail
+      } else if (data) {
+        messageDiv.textContent = JSON.stringify(data)
+      } else {
+        messageDiv.textContent = 'Failed to send reset email (Network or Server Error)'
+      }
+    }
+  }
+
+  form.appendChild(emailGroup)
   form.appendChild(passwordGroup)
+  passwordGroup.appendChild(forgotPasswordLink)
   form.appendChild(submitBtn)
   form.appendChild(messageDiv)
 
+  // Check for verification redirect
+  if (window.location.hash.includes('confirmed=true')) {
+    messageDiv.className = 'text-center text-sm text-green-600 mt-2 font-medium'
+    messageDiv.textContent = 'Account verified! You can now log in.'
+  }
+
   form.onsubmit = async (e) => {
     e.preventDefault()
-    const username = form.querySelector('#username').value
+    const email = form.querySelector('#email').value
     const password = form.querySelector('#password').value
 
     submitBtn.disabled = true
     submitBtn.innerHTML = '<span class="animate-spin inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full mr-2"></span> Signing in...'
 
     try {
-      await login(username, password)
+      await login(email, password)
       window.location.reload()
     } catch (error) {
+      console.error(error)
+      const data = error.response?.data
+
+      let errorMsg = 'Invalid credentials. Please try again.'
+
+      if (data) {
+        // Check for specific verification error (often in non_field_errors)
+        const allErrors = Object.values(data).flat().join(' ')
+        if (allErrors.toLowerCase().includes('verified') || allErrors.toLowerCase().includes('confirm')) {
+          errorMsg = 'Please verify your email address. Check your inbox.'
+
+          // Add Resend Button
+          const resendBtn = document.createElement('button')
+          resendBtn.type = 'button'
+          resendBtn.className = 'text-xs text-primary-600 hover:text-primary-800 underline block w-full text-center mt-2'
+          resendBtn.textContent = 'Resend Verification Email'
+          resendBtn.onclick = async () => {
+            resendBtn.disabled = true
+            resendBtn.textContent = 'Sending...'
+            try {
+              await resendVerification(email)
+              messageDiv.textContent = 'Verification email sent! Please check your inbox (and spam).'
+              messageDiv.className = 'text-center text-sm text-green-600 mt-2'
+              resendBtn.remove()
+            } catch (e) {
+              console.error(e)
+              resendBtn.textContent = 'Failed to send'
+              resendBtn.disabled = false
+            }
+          }
+          messageDiv.parentElement.appendChild(resendBtn)
+
+        } else if (data.non_field_errors) {
+          errorMsg = data.non_field_errors.join(' ')
+        } else {
+          // Generic field errors
+          errorMsg = Object.entries(data).map(([k, v]) => `${v}`).join(' ')
+        }
+      }
+
+      messageDiv.textContent = errorMsg
       messageDiv.className = 'text-center text-sm text-red-600 mt-2'
-      messageDiv.textContent = 'Invalid credentials. Please try again.'
       submitBtn.disabled = false
       submitBtn.textContent = 'Sign in'
     }
@@ -111,12 +213,6 @@ export const Register = () => {
   const form = document.createElement('form')
   form.className = 'mt-8 space-y-6'
 
-  const usernameGroup = document.createElement('div')
-  usernameGroup.innerHTML = `
-    <label class="block text-sm font-medium text-slate-700 mb-1">Username</label>
-    <input type="text" id="username" required class="input-field" placeholder="Choose a username" />
-  `
-
   const emailGroup = document.createElement('div')
   emailGroup.innerHTML = `
     <label class="block text-sm font-medium text-slate-700 mb-1">Email</label>
@@ -143,7 +239,6 @@ export const Register = () => {
   const messageDiv = document.createElement('div')
   messageDiv.className = 'text-center text-sm min-h-[20px]'
 
-  form.appendChild(usernameGroup)
   form.appendChild(emailGroup)
   form.appendChild(passwordGroup)
   form.appendChild(passwordConfirmGroup)
@@ -153,10 +248,9 @@ export const Register = () => {
   form.onsubmit = async (e) => {
     e.preventDefault()
     const userData = {
-      username: form.querySelector('#username').value,
       email: form.querySelector('#email').value,
-      password: form.querySelector('#password').value,
-      password_confirm: form.querySelector('#password_confirm').value,
+      password1: form.querySelector('#password').value,
+      password2: form.querySelector('#password_confirm').value, // password2 for dj-rest-auth default
     }
 
     submitBtn.disabled = true
@@ -164,10 +258,32 @@ export const Register = () => {
 
     try {
       await register(userData)
-      window.location.reload()
+      // SUCCESS: Show message and hide form items or switch view
+      header.innerHTML = `
+          <h2 class="text-3xl font-bold text-green-600 tracking-tight">Registration Successful!</h2>
+          <p class="mt-4 text-slate-600">Please check your email (${userData.email}) to activate your account.</p>
+          <div class="mt-6">
+              <a href="#login" class="btn-primary py-2 px-4 rounded shadow">Proceed to Login</a>
+          </div>
+      `
+      form.remove() // Remove the form
+
     } catch (error) {
+      console.error(error)
       messageDiv.className = 'text-center text-sm text-red-600 mt-2'
-      messageDiv.textContent = 'Error during registration. Please try again.'
+      if (error.response && error.response.data) {
+        const data = error.response.data
+        let errorMsg = ''
+
+        if (data.non_field_errors) {
+          errorMsg = data.non_field_errors.join(' ')
+        } else {
+          errorMsg = Object.entries(data).map(([key, val]) => `${val}`).join(' ')
+        }
+        messageDiv.textContent = errorMsg
+      } else {
+        messageDiv.textContent = 'Error during registration. Please try again.'
+      }
       submitBtn.disabled = false
       submitBtn.textContent = 'Create Account'
     }
@@ -194,7 +310,7 @@ export const Register = () => {
   `
 
   registerCard.appendChild(header)
-  registerCard.appendChild(form)
+  registerCard.appendChild(form) // Note: will be removed on success
   registerCard.appendChild(loginLink)
   registerCard.appendChild(generatorLink)
 

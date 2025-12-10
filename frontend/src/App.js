@@ -1,8 +1,9 @@
 /*
 Main App component.
 */
-import { isAuthenticated, isAdmin } from './services/auth.js'
+import { isAuthenticated, isAdmin, checkAuth } from './services/auth.js'
 import { Login, Register } from './components/auth/Login.js'
+import { ResetPassword } from './components/auth/ResetPassword.js'
 import { Dashboard } from './components/user/Dashboard.js'
 import { MyTemplates } from './components/admin/MyTemplates.js'
 import { MockupCreator } from './components/admin/MockupCreator.js'
@@ -12,6 +13,11 @@ import { RecentGenerations } from './components/user/RecentGenerations.js'
 import { Layout } from './components/common/Layout.js'
 
 export default function App() {
+  // Check session on load (for auto-login via cookie)
+  checkAuth().catch(() => { }).finally(() => {
+    // Trigger router after check
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
   // Root container for app
   const appContainer = document.createElement('div')
   appContainer.className = 'h-screen w-full'
@@ -24,7 +30,13 @@ export default function App() {
 
   // Helper to handle Auth Redirects
   const handleAuthRedirects = (hash) => {
-    if (!isAuthenticated() && hash !== '#generator' && hash !== '#login' && hash !== '#register') {
+    // Allow access to public routes
+    if (!isAuthenticated() &&
+      hash !== '#generator' &&
+      hash !== '#login' &&
+      hash !== '#register' &&
+      !hash.startsWith('#password-reset')) {
+
       // Default unauth behavior: go to login
       window.location.hash = '#login'
       return true
@@ -34,7 +46,10 @@ export default function App() {
 
   // Router Function
   const router = () => {
-    let hash = window.location.hash || '#dashboard'
+    let fullHash = window.location.hash || '#dashboard'
+    // Split hash into route and search params (e.g. #login?confirmed=true)
+    const [route, search] = fullHash.split('?')
+    const hash = route // Use just the route part for matching logic
 
     // 1. Redirect if root and anonymous
     if ((!hash || hash === '#dashboard') && !isAuthenticated()) {
@@ -60,6 +75,17 @@ export default function App() {
         return
       }
       appContainer.appendChild(Register())
+    } else if (hash.startsWith('#password-reset/')) {
+      // Format: #password-reset/uid/token
+      const parts = hash.split('/')
+      if (parts.length >= 3) {
+        const uid = parts[1]
+        const token = parts[2]
+        appContainer.appendChild(ResetPassword(uid, token))
+      } else {
+        window.location.hash = '#login'
+        return
+      }
     } else {
       // APP ROUTES (Render inside Layout)
       let pageContent = null

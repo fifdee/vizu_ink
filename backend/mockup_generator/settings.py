@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'django.contrib.sites',
 
     # Third party apps
     'rest_framework',
@@ -41,6 +42,15 @@ INSTALLED_APPS = [
     'apps.authentication',
     'apps.mockups',
     'apps.generated',
+    
+    # Auth
+    'allauth',
+    'allauth.account',
+    'allauth.socialaccount',
+    'rest_framework.authtoken',
+    'dj_rest_auth',
+    'dj_rest_auth.registration',
+    'django_ses',
 ]
 
 MIDDLEWARE = [
@@ -51,6 +61,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'allauth.account.middleware.AccountMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'apps.common.middleware.UTF8Middleware',
     'apps.common.middleware.CORPMiddleware',
@@ -106,6 +117,11 @@ AUTH_PASSWORD_VALIDATORS = [
     },
 ]
 
+AUTHENTICATION_BACKENDS = [
+    'django.contrib.auth.backends.ModelBackend',
+    'allauth.account.auth_backends.AuthenticationBackend',
+]
+
 
 # Internationalization
 # https://docs.djangoproject.com/en/5.0/topics/i18n/
@@ -156,6 +172,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
     ),
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
@@ -235,7 +252,58 @@ R2_ACCESS_KEY_ID = config('VIZU_R2_ACCESS_KEY_ID', default='')
 R2_SECRET_ACCESS_KEY = config('VIZU_R2_SECRET_ACCESS_KEY', default='')
 R2_BUCKET_NAME = config('VIZU_R2_BUCKET_NAME', default='')
 R2_CUSTOM_DOMAIN = config('VIZU_R2_CUSTOM_DOMAIN', default='assets.vizu.ink')
+R2_BUCKET_NAME = config('VIZU_R2_BUCKET_NAME', default='')
+R2_CUSTOM_DOMAIN = config('VIZU_R2_CUSTOM_DOMAIN', default='assets.vizu.ink')
 R2_ENDPOINT_URL = f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+
+# Email Configuration (AWS SES)
+EMAIL_BACKEND = 'django_ses.SESBackend'
+AWS_SES_ACCESS_KEY_ID = AWS_ACCESS_KEY_ID
+AWS_SES_SECRET_ACCESS_KEY = AWS_SECRET_ACCESS_KEY
+AWS_SES_REGION_NAME = AWS_REGION_NAME
+DEFAULT_FROM_EMAIL = 'noreply@vizu.ink'
+
+# AllAuth / dj-rest-auth Configuration
+SITE_ID = 1
+
+# --- KONFIGURACJA DLA ALLAUTH 0.59.0 ---
+
+# 1. Sposób logowania: Email
+ACCOUNT_AUTHENTICATION_METHOD = 'email'
+ACCOUNT_EMAIL_REQUIRED = True
+ACCOUNT_USERNAME_REQUIRED = False
+ACCOUNT_UNIQUE_EMAIL = True
+
+# 2. Weryfikacja emaila
+ACCOUNT_EMAIL_VERIFICATION = 'mandatory'  # 'mandatory', 'optional' lub 'none'
+ACCOUNT_CONFIRM_EMAIL_ON_GET = True       # Kliknięcie w link od razu weryfikuje (bez dodatkowego klikania "Potwierdź" na froncie)
+ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True # Log user in after confirmation
+
+# 3. Przekierowania (Frontend URL)
+LOGIN_URL = 'http://localhost:5173/#login'
+ACCOUNT_EMAIL_CONFIRMATION_AUTHENTICATED_REDIRECT_URL = 'http://localhost:5173/'
+ACCOUNT_EMAIL_CONFIRMATION_ANONYMOUS_REDIRECT_URL = 'http://localhost:5173/#login?confirmed=true'
+PASSWORD_RESET_CONFIRM_URL = 'password-reset/confirm/{uid}/{token}' # Frontend route
+
+# 4. Integracja z dj-rest-auth
+REST_AUTH = {
+    'USE_JWT': True,
+    'JWT_AUTH_COOKIE': 'jwt-auth',
+    'JWT_AUTH_REFRESH_COOKIE': 'jwt-refresh-auth',
+    # Serializer zwracający dane użytkownika po zalogowaniu
+    'USER_DETAILS_SERIALIZER': 'apps.authentication.serializers.UserSerializer',
+    # Opcjonalnie: Rejestracja (jeśli chcesz standardową, nic nie musisz tu dodawać)
+}
+
+# Ważne dla JWT:
+from datetime import timedelta
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=60),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+    'ROTATE_REFRESH_TOKENS': True,
+    'BLACKLIST_AFTER_ROTATION': True,
+    'AUTH_HEADER_TYPES': ('Bearer',),
+}
 
 # Storage Configuration (Django 4.2+)
 STORAGES = {

@@ -11,3 +11,6 @@ django-filter>=23.5
 requests
 boto3
 django-storages
+django-allauth==0.59.0
+dj-rest-auth
+django-ses>=4.0.0
