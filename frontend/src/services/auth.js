@@ -40,6 +40,11 @@ export const logout = () => {
   localStorage.removeItem('access_token')
   localStorage.removeItem('refresh_token')
   localStorage.removeItem('user')
+  localStorage.removeItem('user_session_active')
+
+  // Also hit backend logout if using session/cookies?
+  // dj-rest-auth /logout/ handles this usually.
+  api.post('/auth/logout/').catch(() => { })
 }
 
 export const getCurrentUser = async () => {
@@ -53,6 +58,17 @@ export const isAuthenticated = () => {
 }
 
 export const checkAuth = async () => {
+  // Only probe server if we have a token (JWT) or a session flag (Cookie flow)
+  // OR if we are handling a redirect from AllAuth (signaled by confirmed=true or similar params)
+  // This prevents 401 probes for purely anonymous users
+  const hasToken = !!localStorage.getItem('access_token')
+  const hasSessionFlag = !!localStorage.getItem('user_session_active')
+  const isRedirect = window.location.hash.includes('confirmed=') || window.location.search.includes('confirmed=')
+
+  if (!hasToken && !hasSessionFlag && !isRedirect) {
+    return null // Assume anonymous without probing
+  }
+
   try {
     const user = await getCurrentUser()
     localStorage.setItem('user_session_active', 'true')
