@@ -10,6 +10,7 @@ import { MockupEditor } from './components/admin/MockupEditor.js'
 import { MockupGenerator } from './components/generator/MockupGenerator.js'
 import { RecentGenerations } from './components/user/RecentGenerations.js'
 import { Layout } from './components/common/Layout.js'
+import { CookieBanner } from './components/common/CookieBanner.js'
 
 export default function App() {
   // Check session on load (for auto-login via cookie)
@@ -123,6 +124,10 @@ export default function App() {
       // Append Layout to Root
       appContainer.appendChild(layout)
     }
+
+    // Cookie Banner
+    const banner = CookieBanner()
+    if (banner) appContainer.appendChild(banner)
   }
 
   // Listen for hash changes

@@ -1,4 +1,5 @@
 import { isAuthenticated, logout, getUser, isAdmin } from '../../services/auth.js'
+import { openCookieSettings } from './CookieBanner.js'
 
 export const Layout = (content) => {
   const container = document.createElement('div')
@@ -74,9 +75,14 @@ export const Layout = (content) => {
           <p class="text-sm font-medium text-slate-700 group-hover:text-slate-900">
             ${user.email}
           </p>
-          <button id="logout-btn" class="text-xs font-medium text-slate-500 group-hover:text-slate-700 hover:underline mt-1">
-            Sign out
-          </button>
+          <div class="flex flex-col items-start mt-1 space-y-1">
+             <button id="logout-btn" class="text-xs font-medium text-slate-500 group-hover:text-slate-700 hover:underline">
+               Sign out
+             </button>
+             <button id="cookie-prefs-btn" class="text-xs font-medium text-slate-400 group-hover:text-slate-600 hover:underline">
+               Cookie Preferences
+             </button>
+           </div>
         </div>
       </div>
     `
@@ -85,15 +91,25 @@ export const Layout = (content) => {
       window.location.hash = '#generator'
       window.location.reload()
     })
+    userDiv.querySelector('#cookie-prefs-btn').addEventListener('click', () => {
+      openCookieSettings()
+    })
   } else {
     userDiv.innerHTML = `
       <div class="w-full">
           <p class="text-sm font-medium text-slate-700 mb-2">Guest User</p>
-          <a href="#login" class="w-full flex justify-center items-center px-4 py-2 border border-transparent shadow-sm text-xs font-medium rounded-md text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500">
+          <a href="#login" class="w-full flex justify-center items-center px-4 py-2 border border-transparent shadow-sm text-xs font-medium rounded-md text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 mb-3">
             Sign In
           </a>
+          <button id="cookie-prefs-btn-guest" class="w-full text-left text-xs text-center text-slate-400 hover:text-slate-600 hover:underline">
+             Cookie Preferences
+          </button>
       </div>
     `
+    setTimeout(() => {
+      const btn = sidebar.querySelector('#cookie-prefs-btn-guest')
+      if (btn) btn.addEventListener('click', openCookieSettings)
+    }, 0)
   }
   sidebar.appendChild(userDiv)
 
@@ -133,6 +149,12 @@ export const Layout = (content) => {
       window.location.hash = '#generator'
       window.location.reload()
     })
+  }
+
+  // Re-attach cookie prefs listener for mobile
+  const mobileCookieBtn = mobileSidebar.querySelector('#cookie-prefs-btn') || mobileSidebar.querySelector('#cookie-prefs-btn-guest')
+  if (mobileCookieBtn) {
+    mobileCookieBtn.addEventListener('click', openCookieSettings)
   }
 
   container.appendChild(mobileOverlay)
