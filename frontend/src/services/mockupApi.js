@@ -126,6 +126,12 @@ export const getAllMockups = async (params = {}) => {
     const response = await api.get(params.url)
     return response.data
   }
+
   const response = await api.get(getBaseUrl(), { params })
+  return response.data
+}
+
+export const approveMockup = async (id) => {
+  const response = await api.patch(`/admin/mockups/${id}/`, { status: 'approved' })
   return response.data
 }

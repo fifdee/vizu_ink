@@ -1,7 +1,7 @@
 /*
  * Mockup List component for admin users.
  */
-import { getAllMockups, deleteMockup, createTemplate } from '../../services/mockupApi.js'
+import { getAllMockups, deleteMockup, createTemplate, approveMockup } from '../../services/mockupApi.js'
 import api from '../../services/api.js'
 import { showToast } from '../../utils/toast.js'
 import { showConfirm } from '../../utils/confirm.js'
@@ -352,6 +352,39 @@ function createMockupCard(mockup) {
     }
     actions.appendChild(editBtn)
     actions.appendChild(deleteBtn)
+  }
+
+  // Admin Approve Button (Always available if pending/draft/etc for admins)
+  if (isAdmin() && mockup.status !== 'approved') {
+    const approveBtn = document.createElement('button')
+    approveBtn.className = 'w-full mt-2 bg-green-100 text-green-700 hover:bg-green-200 rounded text-xs py-1.5 flex items-center justify-center transition-colors'
+    approveBtn.innerHTML = `
+      <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
+      Approve Template
+    `
+    approveBtn.onclick = async (e) => {
+      try {
+        await approveMockup(mockup.id)
+        mockup.status = 'approved'
+
+        // Update Status Badge
+        const statusBadge = card.querySelector('.absolute.top-2.left-2')
+        if (statusBadge) {
+          statusBadge.className = 'absolute top-2 left-2 px-2 py-1 text-xs font-medium rounded-full shadow-sm z-20 bg-green-100 text-green-800'
+          statusBadge.textContent = 'Approved'
+        }
+
+        // Remove Button
+        approveBtn.remove()
+        // Optional: Reload or disable edit/delete buttons if you want to enforce "approved=locked" immediately without refresh
+        // But since admin can do anything, it might not be strictly necessary to lock it for THEM instantly visually.
+        showToast('Template approved!', 'success', 3000, { x: e.clientX, y: e.clientY })
+      } catch (err) {
+        console.error('Approval failed', err)
+        showToast('Failed to approve template', 'error', 3000, { x: e.clientX, y: e.clientY })
+      }
+    }
+    content.appendChild(approveBtn) // Add below the row of buttons
   }
 
   content.appendChild(header)
