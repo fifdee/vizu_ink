@@ -76,6 +76,8 @@ export const checkAuth = async () => {
   } catch (e) {
     localStorage.removeItem('user_session_active')
     localStorage.removeItem('user')
+    localStorage.removeItem('access_token')
+    localStorage.removeItem('refresh_token')
     throw e
   }
 }
