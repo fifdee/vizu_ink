@@ -1,3 +1,4 @@
+
 /*
  * Mockup Generator - Bulk Generation Version
  */
@@ -8,6 +9,7 @@ import { renderMockup } from '../../services/mockupRenderer.js'
 import { transformEngine } from '../../services/transformEngine.js'
 import { generationHistory } from '../../services/GenerationHistoryService.js'
 import { ensureResolution } from '../../services/ResolutionHelper.js'
+import { showToast } from '../../utils/toast.js'
 import JSZip from 'jszip'
 
 export const MockupGenerator = () => {
@@ -36,181 +38,181 @@ export const MockupGenerator = () => {
   const sidebar = document.createElement('div')
   sidebar.className = 'w-full lg:w-80 bg-white border-b lg:border-b-0 lg:border-r border-gray-200 flex flex-col h-auto lg:h-full z-10 shadow-sm flex-shrink-0 overflow-visible lg:overflow-hidden'
   sidebar.innerHTML = `
-    <div class="p-6 border-b border-gray-100">
+  <div class="p-6 border-b border-gray-100">
       <h2 class="text-lg font-bold text-gray-900 mb-1">Generator</h2>
       <p class="text-xs text-gray-500">Bulk create mockups</p>
     </div>
 
-    <div class="flex-1 lg:overflow-y-auto p-6 space-y-6">
-      <!-- 1. Upload Product -->
-      <div>
-        <label class="block text-sm font-medium text-gray-700 mb-2">1. Upload Graphic</label>
-        <div class="relative group">
-            <input type="file" id="product-upload" accept="image/*" multiple
-                class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
-            <div class="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-primary-500 transition-colors" id="drop-zone">
-                <div id="upload-placeholder">
-                    <svg class="mx-auto h-8 w-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                    </svg>
-                    <p class="mt-1 text-xs text-gray-500">Click or drag image</p>
-                </div>
-                <img id="product-preview" class="hidden max-h-32 mx-auto rounded shadow-sm object-contain" />
-            </div>
-        </div>
-      </div>
-
-      <!-- 2. Filter Mockups -->
-      <!-- 2. Filter Mockups -->
-      <div id="filter-section">
-        <label class="block text-sm font-medium text-gray-700 mb-2">2. Filter Templates</label>
-        
-        <div class="flex space-x-2 mb-2">
-            <button id="filter-all-btn" class="flex-1 py-1.5 text-xs font-medium rounded-md bg-primary-600 text-white shadow-sm transition-colors">All Templates</button>
-            <button id="filter-fav-btn" class="flex-1 py-1.5 text-xs font-medium rounded-md bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 transition-colors">Favorites</button>
-        </div>
-
-        <div class="relative">
-            <input type="text" id="tag-search" placeholder="Search tags (e.g. mug, shirt)..." 
-                class="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500" />
-            <svg class="absolute left-3 top-2.5 h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+  <div class="flex-1 lg:overflow-y-auto p-6 space-y-6">
+    <!-- 1. Upload Product -->
+    <div>
+      <label class="block text-sm font-medium text-gray-700 mb-2">1. Upload Graphic</label>
+      <div class="relative group">
+        <input type="file" id="product-upload" accept="image/*" multiple
+          class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
+        <div class="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-primary-500 transition-colors" id="drop-zone">
+          <div id="upload-placeholder">
+            <svg class="mx-auto h-8 w-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
+            <p class="mt-1 text-xs text-gray-500">Click or drag image</p>
+          </div>
+          <img id="product-preview" class="hidden max-h-32 mx-auto rounded shadow-sm object-contain" />
         </div>
       </div>
+    </div>
 
-      <!-- 3. Generation Options -->
-      <div>
-        <div class="flex items-center justify-between mb-3">
-            <h3 class="text-sm font-medium text-gray-700" id="gen-options-header">3. Generation Options</h3>
-            <button id="reset-defaults-btn" class="text-[10px] text-gray-400 hover:text-primary-600 underline">Defaults</button>
+    <!-- 2. Filter Mockups -->
+    <!-- 2. Filter Mockups -->
+    <div id="filter-section">
+      <label class="block text-sm font-medium text-gray-700 mb-2">2. Filter Templates</label>
+
+      <div class="flex space-x-2 mb-2">
+        <button id="filter-all-btn" class="flex-1 py-1.5 text-xs font-medium rounded-md bg-primary-600 text-white shadow-sm transition-colors">All Templates</button>
+        <button id="filter-fav-btn" class="flex-1 py-1.5 text-xs font-medium rounded-md bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 transition-colors">Favorites</button>
+      </div>
+
+      <div class="relative">
+        <input type="text" id="tag-search" placeholder="Search tags (e.g. mug, shirt)..."
+          class="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500" />
+        <svg class="absolute left-3 top-2.5 h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        </svg>
+      </div>
+    </div>
+
+    <!-- 3. Generation Options -->
+    <div>
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-sm font-medium text-gray-700" id="gen-options-header">3. Generation Options</h3>
+        <button id="reset-defaults-btn" class="text-[10px] text-gray-400 hover:text-primary-600 underline">Defaults</button>
+      </div>
+
+      <!-- Product Color Override (Always Visible) -->
+      <div class="mb-4 bg-gray-50 p-3 rounded-md border border-gray-200">
+        <div class="flex items-center justify-between mb-1">
+          <label class="text-xs font-medium text-gray-600">Product Color</label>
+          <div class="flex items-center hidden">
+            <input type="checkbox" id="override-color-check" checked class="h-3 w-3 text-primary-600 rounded border-gray-300 focus:ring-primary-500 accent-primary-600">
+              <label for="override-color-check" class="ml-1 text-xs text-gray-500">Override</label>
+          </div>
         </div>
-        
-        <!-- Product Color Override (Always Visible) -->
-        <div class="mb-4 bg-gray-50 p-3 rounded-md border border-gray-200">
-            <div class="flex items-center justify-between mb-1">
-                <label class="text-xs font-medium text-gray-600">Product Color</label>
-                <div class="flex items-center hidden">
-                    <input type="checkbox" id="override-color-check" checked class="h-3 w-3 text-primary-600 rounded border-gray-300 focus:ring-primary-500 accent-primary-600">
-                    <label for="override-color-check" class="ml-1 text-xs text-gray-500">Override</label>
-                </div>
-            </div>
-            <div class="flex items-center space-x-2" id="color-input-container" class="transition-opacity">
-                <input type="color" id="override-color-picker" value="#c36dbe" class="h-8 w-8 p-0 border border-gray-300 rounded cursor-pointer">
-                <input type="text" id="override-color-text" value="#c36dbe" class="flex-1 text-xs border border-gray-300 rounded px-2 py-1.5">
+        <div class="flex items-center space-x-2" id="color-input-container" class="transition-opacity">
+          <input type="color" id="override-color-picker" value="#c36dbe" class="h-8 w-8 p-0 border border-gray-300 rounded cursor-pointer">
+            <input type="text" id="override-color-text" value="#c36dbe" class="flex-1 text-xs border border-gray-300 rounded px-2 py-1.5">
             </div>
         </div>
 
         <button id="gen-options-toggle" class="w-full flex items-center justify-between text-xs text-gray-500 mb-2 focus:outline-none group hover:text-gray-700">
-            <span>More Options</span>
-            <svg id="gen-options-icon" class="h-4 w-4 text-gray-400 transform transition-transform group-hover:text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-            </svg>
+          <span>More Options</span>
+          <svg id="gen-options-icon" class="h-4 w-4 text-gray-400 transform transition-transform group-hover:text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+          </svg>
         </button>
 
         <div id="gen-options-content" class="hidden space-y-4 bg-gray-50 p-3 rounded-md border border-gray-200">
-            <!-- Placement Override -->
-            <div>
-                <label class="block text-xs font-medium text-gray-600 mb-1">Image Placement</label>
-                <select id="override-placement" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
-                    <option value="default">Default (Template Defined)</option>
-                    <option value="fit">Fit</option>
-                    <option value="cover">Cover</option>
-                </select>
-                <p class="text-[10px] text-gray-400 mt-1 italic">"Default" uses settings defined in each template.</p>
-            </div>
+          <!-- Placement Override -->
+          <div>
+            <label class="block text-xs font-medium text-gray-600 mb-1">Image Placement</label>
+            <select id="override-placement" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
+              <option value="default">Default (Template Defined)</option>
+              <option value="fit">Fit</option>
+              <option value="cover">Cover</option>
+            </select>
+            <p class="text-[10px] text-gray-400 mt-1 italic">"Default" uses settings defined in each template.</p>
+          </div>
 
-            <!-- Alignment Overrides -->
-            <div class="grid grid-cols-2 gap-2">
-                <div>
-                    <label class="block text-xs font-medium text-gray-600 mb-1">Vertical</label>
-                    <select id="override-vertical" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
-                        <option value="default">Default</option>
-                        <option value="top">Top</option>
-                        <option value="center">Center</option>
-                        <option value="bottom">Bottom</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-xs font-medium text-gray-600 mb-1">Horizontal</label>
-                    <select id="override-horizontal" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
-                        <option value="default">Default</option>
-                        <option value="left">Left</option>
-                        <option value="center">Center</option>
-                        <option value="right">Right</option>
-                    </select>
-                </div>
+          <!-- Alignment Overrides -->
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs font-medium text-gray-600 mb-1">Vertical</label>
+              <select id="override-vertical" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
+                <option value="default">Default</option>
+                <option value="top">Top</option>
+                <option value="center">Center</option>
+                <option value="bottom">Bottom</option>
+              </select>
             </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-600 mb-1">Horizontal</label>
+              <select id="override-horizontal" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
+                <option value="default">Default</option>
+                <option value="left">Left</option>
+                <option value="center">Center</option>
+                <option value="right">Right</option>
+              </select>
+            </div>
+          </div>
 
-            <!-- Output Format -->
-            <div>
-                <label class="block text-xs font-medium text-gray-600 mb-1">Output Format</label>
-                <select id="output-format" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
-                    <option value="jpeg">JPEG (Default)</option>
-                    <option value="png">PNG (Lossless)</option>
-                    <option value="webp">WebP (Efficient)</option>
-                </select>
-            </div>
-            
-            <!-- Output Resolution -->
-            <div>
-                <div class="flex items-center space-x-1 mb-1">
-                    <label class="block text-xs font-medium text-gray-600">Output Resolution</label>
-                    <div class="relative group cursor-help">
-                        <svg class="h-3 w-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                        <div class="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 w-48 bg-gray-900 text-white text-[10px] rounded p-2 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
-                            Higher resolution (4K) takes significantly longer to generate. 2K is recommended for most uses.
-                            <div class="absolute top-full left-1/2 transform -translate-x-1/2 border-4 border-transparent border-t-gray-900"></div>
-                        </div>
-                    </div>
+          <!-- Output Format -->
+          <div>
+            <label class="block text-xs font-medium text-gray-600 mb-1">Output Format</label>
+            <select id="output-format" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
+              <option value="jpeg">JPEG (Default)</option>
+              <option value="png">PNG (Lossless)</option>
+              <option value="webp">WebP (Efficient)</option>
+            </select>
+          </div>
+
+          <!-- Output Resolution -->
+          <div>
+            <div class="flex items-center space-x-1 mb-1">
+              <label class="block text-xs font-medium text-gray-600">Output Resolution</label>
+              <div class="relative group cursor-help">
+                <svg class="h-3 w-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                <div class="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 w-48 bg-gray-900 text-white text-[10px] rounded p-2 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
+                  Higher resolution (4K) takes significantly longer to generate. 2K is recommended for most uses.
+                  <div class="absolute top-full left-1/2 transform -translate-x-1/2 border-4 border-transparent border-t-gray-900"></div>
                 </div>
-                <select id="output-resolution" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
-                   <option value="2k">2K (Medium) - Default</option>
-                   <option value="1k">1K (Low)</option>
-                   <option value="4k">4K (High)</option>
-                </select>
+              </div>
             </div>
+            <select id="output-resolution" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
+              <option value="2k">2K (Medium) - Default</option>
+              <option value="1k">1K (Low)</option>
+              <option value="4k">4K (High)</option>
+            </select>
+          </div>
         </div>
 
 
-    </div>
+      </div>
 
       <!-- 4. Actions -->
       <div class="pt-4 border-t border-gray-100">
         <div class="flex space-x-2">
-            <button id="generate-all-btn" disabled
-                class="flex-1 btn-primary flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed bg-primary-600 text-white py-2 px-4 rounded hover:bg-primary-700 transition-colors">
-                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
-                </svg>
-                <span>Generate All</span>
-            </button>
-            <button id="stop-btn" class="hidden px-4 py-2 bg-red-100 text-red-700 rounded hover:bg-red-200 transition-colors font-medium flex items-center justify-center" title="Stop Generation">
-                <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
-            </button>
-        </div>
-        
-        <button id="download-zip-btn" class="w-full mt-2 btn-secondary flex items-center justify-center space-x-2 hidden bg-white border border-gray-300 text-gray-700 py-2 px-4 rounded hover:bg-gray-50 transition-colors">
+          <button id="generate-all-btn" disabled
+            class="flex-1 btn-primary flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed bg-primary-600 text-white py-2 px-4 rounded hover:bg-primary-700 transition-colors">
             <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
             </svg>
-            <span>Download ZIP</span>
+            <span>Generate All</span>
+          </button>
+          <button id="stop-btn" class="hidden px-4 py-2 bg-red-100 text-red-700 rounded hover:bg-red-200 transition-colors font-medium flex items-center justify-center" title="Stop Generation">
+            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+          </button>
+        </div>
+
+        <button id="download-zip-btn" class="w-full mt-2 btn-secondary flex items-center justify-center space-x-2 hidden bg-white border border-gray-300 text-gray-700 py-2 px-4 rounded hover:bg-gray-50 transition-colors">
+          <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span>Download ZIP</span>
         </button>
 
         <div id="progress-container" class="hidden mt-4">
-            <div class="flex justify-between text-xs text-gray-600 mb-1">
-                <span id="progress-text">Generating...</span>
-                <span id="progress-percent">0%</span>
-            </div>
-            <div class="w-full bg-gray-200 rounded-full h-2">
-                <div id="progress-bar" class="bg-primary-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
-            </div>
+          <div class="flex justify-between text-xs text-gray-600 mb-1">
+            <span id="progress-text">Generating...</span>
+            <span id="progress-percent">0%</span>
+          </div>
+          <div class="w-full bg-gray-200 rounded-full h-2">
+            <div id="progress-bar" class="bg-primary-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+          </div>
         </div>
       </div>
-  </div>
-
     </div>
-  `
+
+  </div>
+`
 
   // --- MAIN CONTENT (Grid) ---
   const main = document.createElement('div')
@@ -219,9 +221,9 @@ export const MockupGenerator = () => {
   const header = document.createElement('div')
   header.className = 'bg-white border-b border-gray-200 px-8 py-4 flex justify-between items-center flex-shrink-0'
   header.innerHTML = `
-    <h1 class="text-xl font-semibold text-gray-800">Templates</h1>
+  <h1 class="text-xl font-semibold text-gray-800">Templates</h1>
     <div class="text-sm text-gray-500" id="results-count">Showing 0 templates</div>
-  `
+`
 
   const gridContainer = document.createElement('div')
   gridContainer.className = 'flex-1 p-8 overflow-visible lg:overflow-y-auto'
@@ -235,7 +237,7 @@ export const MockupGenerator = () => {
   const anonymousPrompt = document.createElement('div')
   anonymousPrompt.className = 'bg-gradient-to-r from-primary-50 to-indigo-50 border border-primary-100 rounded-xl p-8 text-center mb-8 hidden shadow-sm'
   anonymousPrompt.innerHTML = `
-    <div class="max-w-xl mx-auto">
+  <div class="max-w-xl mx-auto">
         <h3 class="text-xl font-bold text-gray-900 mb-2">Create unlimited mockups for free!</h3>
         <p class="text-gray-600 mb-6">You are viewing the latest 6 templates. Sign up for a free account to access hundreds of premium templates and save your creations.</p>
         <a href="#register" class="inline-flex items-center justify-center px-6 py-3 border border-transparent text-base font-medium rounded-md text-white bg-primary-600 hover:bg-primary-700 transition-colors shadow-sm bg-gradient-to-r from-primary-600 to-indigo-600 hover:from-primary-700 hover:to-indigo-700">
@@ -324,9 +326,9 @@ export const MockupGenerator = () => {
       previewImg.classList.add('hidden')
       placeholder.classList.remove('hidden')
       placeholder.innerHTML = `
-            <div class="text-primary-600 font-bold text-xl">${validFiles.length}</div>
-            <p class="text-xs text-gray-500">Graphics Selected</p>
-        `
+  < div class="text-primary-600 font-bold text-xl" > ${validFiles.length}</div >
+    <p class="text-xs text-gray-500">Graphics Selected</p>
+`
     }
     dropZone.classList.add('border-primary-500', 'bg-primary-50')
 
@@ -576,7 +578,7 @@ export const MockupGenerator = () => {
 
       // 3. Update Badge
       badge.classList.remove('hidden')
-      badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-primary-100 text-primary-800">Processing</span>`
+      badge.innerHTML = `< span class="px-2 py-1 text-xs font-medium rounded-full bg-primary-100 text-primary-800" > Processing</span > `
 
     } else {
       // 1. Restore Hover
@@ -782,8 +784,8 @@ export const MockupGenerator = () => {
     const modal = document.createElement('div')
     modal.className = 'fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-90'
     modal.innerHTML = `
-        <div class="bg-white w-full h-full md:w-[90%] md:h-[90%] md:rounded-lg overflow-hidden flex flex-col relative">
-            <!-- Header -->
+  < div class="bg-white w-full h-full md:w-[90%] md:h-[90%] md:rounded-lg overflow-hidden flex flex-col relative" >
+            < !--Header -->
             <div class="px-4 py-3 border-b border-gray-200 flex justify-between items-center bg-white z-10">
                 <h3 class="font-medium text-gray-900">Configure Mockup</h3>
                 <button id="close-editor-btn" class="p-2 hover:bg-gray-100 rounded-full">
@@ -791,86 +793,86 @@ export const MockupGenerator = () => {
                 </button>
             </div>
             
-            <!-- Content -->
-            <div class="flex-1 flex flex-col md:flex-row overflow-hidden">
-                <!-- Canvas Area -->
-                <div class="flex-1 bg-gray-100 relative overflow-hidden flex items-center justify-center" id="editor-canvas-container">
-                    <div id="editor-spinner" class="hidden absolute inset-0 z-50 flex items-center justify-center bg-white bg-opacity-50">
-                        <div class="animate-spin rounded-full h-10 w-10 border-4 border-gray-300 border-t-primary-600"></div>
-                    </div>
-                    <img id="editor-preview" crossorigin="anonymous" class="max-w-full max-h-full object-contain pointer-events-none select-none z-10 shadow-lg" />
-                    
-                    <!-- Interaction Layer -->
-                    <div id="interaction-layer" class="absolute inset-0 cursor-move touch-none z-20">
-                        <!-- Vector Arrow (Visual Indicator) -->
-                        <svg id="drag-vector" class="absolute inset-0 pointer-events-none hidden" style="overflow: visible;">
-                            <defs>
-                                <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto">
-                                    <polygon points="0 0, 10 3.5, 0 7" fill="#ef4444" />
-                                </marker>
-                            </defs>
-                            <line x1="0" y1="0" x2="0" y2="0" stroke="#ef4444" stroke-width="2" marker-end="url(#arrowhead)" />
-                        </svg>
-                    </div>
-                </div>
+            <!--Content -->
+  <div class="flex-1 flex flex-col md:flex-row overflow-hidden">
+    <!-- Canvas Area -->
+    <div class="flex-1 bg-gray-100 relative overflow-hidden flex items-center justify-center" id="editor-canvas-container">
+      <div id="editor-spinner" class="hidden absolute inset-0 z-50 flex items-center justify-center bg-white bg-opacity-50">
+        <div class="animate-spin rounded-full h-10 w-10 border-4 border-gray-300 border-t-primary-600"></div>
+      </div>
+      <img id="editor-preview" crossorigin="anonymous" class="max-w-full max-h-full object-contain pointer-events-none select-none z-10 shadow-lg" />
 
-                <!-- Controls -->
-                <div class="w-full md:w-80 bg-white border-t md:border-t-0 md:border-r border-gray-200 p-6 flex flex-col space-y-6 z-30 overflow-y-auto">
-                    
-                    <!-- Layer Switcher -->
-                    <div id="layer-switcher-container" class="${layerConfigs.length > 1 ? '' : 'hidden'}">
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Layer</label>
-                        <div class="flex items-center justify-between bg-gray-50 p-2 rounded-lg border border-gray-200">
-                             <button id="prev-layer-btn" class="p-1 text-gray-500 hover:text-gray-900 disabled:opacity-30">
-                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
-                             </button>
-                             <span id="layer-label" class="text-sm font-medium text-gray-900">Layer 1</span>
-                             <button id="next-layer-btn" class="p-1 text-gray-500 hover:text-gray-900 disabled:opacity-30">
-                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
-                             </button>
-                        </div>
-                    </div>
+      <!-- Interaction Layer -->
+      <div id="interaction-layer" class="absolute inset-0 cursor-move touch-none z-20">
+        <!-- Vector Arrow (Visual Indicator) -->
+        <svg id="drag-vector" class="absolute inset-0 pointer-events-none hidden" style="overflow: visible;">
+          <defs>
+            <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto">
+              <polygon points="0 0, 10 3.5, 0 7" fill="#ef4444" />
+            </marker>
+          </defs>
+          <line x1="0" y1="0" x2="0" y2="0" stroke="#ef4444" stroke-width="2" marker-end="url(#arrowhead)" />
+        </svg>
+      </div>
+    </div>
 
-                    <!-- Placement -->
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Placement</label>
-                        <div class="flex bg-gray-100 p-1 rounded-lg">
-                            <button class="flex-1 py-2 text-sm font-medium rounded-md transition-colors" id="mode-fit">Fit</button>
-                            <button class="flex-1 py-2 text-sm font-medium rounded-md transition-colors" id="mode-cover">Cover</button>
-                        </div>
-                    </div>
+    <!-- Controls -->
+    <div class="w-full md:w-80 bg-white border-t md:border-t-0 md:border-r border-gray-200 p-6 flex flex-col space-y-6 z-30 overflow-y-auto">
 
-                    <!-- Color -->
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Product Color</label>
-                        <div class="flex items-center space-x-3">
-                            <input type="color" id="editor-color" class="h-10 w-10 p-0 border border-gray-300 rounded cursor-pointer">
-                            <button id="reset-color" class="text-xs text-gray-500 underline">Reset</button>
-                        </div>
-                    </div>
-
-                    <!-- Reset Position -->
-                    <div>
-                         <button id="reset-pos-btn" class="w-full py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50">
-                            Reset Position
-                         </button>
-                    </div>
-
-                    <div class="flex-1"></div>
-
-                    <!-- Actions -->
-                    <div class="flex space-x-3 pt-4 border-t border-gray-100">
-                        <button id="download-editor-btn" class="flex-1 py-2 border border-gray-300 text-gray-700 rounded-md font-medium hover:bg-gray-50">
-                            Download
-                        </button>
-                        <button id="save-editor-btn" class="flex-1 py-2 bg-primary-600 text-white rounded-md font-medium hover:bg-primary-700">
-                            Update Card
-                        </button>
-                    </div>
-                </div>
-            </div>
+      <!-- Layer Switcher -->
+      <div id="layer-switcher-container" class="${layerConfigs.length > 1 ? '' : 'hidden'}">
+        <label class="block text-sm font-medium text-gray-700 mb-2">Layer</label>
+        <div class="flex items-center justify-between bg-gray-50 p-2 rounded-lg border border-gray-200">
+          <button id="prev-layer-btn" class="p-1 text-gray-500 hover:text-gray-900 disabled:opacity-30">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" /></svg>
+          </button>
+          <span id="layer-label" class="text-sm font-medium text-gray-900">Layer 1</span>
+          <button id="next-layer-btn" class="p-1 text-gray-500 hover:text-gray-900 disabled:opacity-30">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" /></svg>
+          </button>
         </div>
-    `
+      </div>
+
+      <!-- Placement -->
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-2">Placement</label>
+        <div class="flex bg-gray-100 p-1 rounded-lg">
+          <button class="flex-1 py-2 text-sm font-medium rounded-md transition-colors" id="mode-fit">Fit</button>
+          <button class="flex-1 py-2 text-sm font-medium rounded-md transition-colors" id="mode-cover">Cover</button>
+        </div>
+      </div>
+
+      <!-- Color -->
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-2">Product Color</label>
+        <div class="flex items-center space-x-3">
+          <input type="color" id="editor-color" class="h-10 w-10 p-0 border border-gray-300 rounded cursor-pointer">
+            <button id="reset-color" class="text-xs text-gray-500 underline">Reset</button>
+        </div>
+      </div>
+
+      <!-- Reset Position -->
+      <div>
+        <button id="reset-pos-btn" class="w-full py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50">
+          Reset Position
+        </button>
+      </div>
+
+      <div class="flex-1"></div>
+
+      <!-- Actions -->
+      <div class="flex space-x-3 pt-4 border-t border-gray-100">
+        <button id="download-editor-btn" class="flex-1 py-2 border border-gray-300 text-gray-700 rounded-md font-medium hover:bg-gray-50">
+          Download
+        </button>
+        <button id="save-editor-btn" class="flex-1 py-2 bg-primary-600 text-white rounded-md font-medium hover:bg-primary-700">
+          Update Card
+        </button>
+      </div>
+    </div>
+  </div>
+        </div >
+  `
     document.body.appendChild(modal)
 
     // Elements
@@ -947,7 +949,7 @@ export const MockupGenerator = () => {
     // --- UI UPDATERS ---
     const updateUI = () => {
       // Layer Switcher
-      layerLabel.textContent = `Layer ${activeLayerIndex + 1}`
+      layerLabel.textContent = `Layer ${activeLayerIndex + 1} `
       prevLayerBtn.disabled = activeLayerIndex === 0
       nextLayerBtn.disabled = activeLayerIndex === layerConfigs.length - 1
 
@@ -1133,7 +1135,7 @@ export const MockupGenerator = () => {
           }))
         }
 
-        const cardImg = document.querySelector(`[data-id="${cardId}"] img`)
+        const cardImg = document.querySelector(`[data - id= "${cardId}"]img`)
         if (cardImg) cardImg.src = result.url
 
         cleanup()
@@ -1175,7 +1177,7 @@ export const MockupGenerator = () => {
 
         const link = document.createElement('a')
         const ext = (overrides.format === 'jpeg') ? 'jpg' : (overrides.format || 'png')
-        link.download = `mockup_${mockup.id}_edited.${ext}`
+        link.download = `mockup_${mockup.id} _edited.${ext} `
         link.href = result.url
         link.click()
       } catch (e) {
@@ -1290,7 +1292,7 @@ export const MockupGenerator = () => {
         card.dataset.id = cardId
 
         card.innerHTML = `
-            <div class="relative bg-gray-100 overflow-hidden group w-full pt-[100%]">
+  <div class="relative bg-gray-100 overflow-hidden group w-full pt-[100%]">
                 <div class="absolute inset-0 flex items-center justify-center z-0">
                     <div class="animate-spin rounded-full h-8 w-8 border-4 border-gray-200 border-t-primary-600"></div>
                 </div>
@@ -1331,9 +1333,9 @@ export const MockupGenerator = () => {
                 </div>
                 
                 ${state.productFiles.length > 1 ? `<div class="absolute top-2 left-2 z-30"><span class="px-2 py-1 text-xs font-medium rounded-full bg-gray-100 text-gray-600">Img ${index + 1}</span></div>` : ''}
-            </div>
+            </div >
 
-        `
+  `
 
         const favoriteBtn = card.querySelector('.favorite-btn')
         if (favoriteBtn) {
@@ -1364,7 +1366,7 @@ export const MockupGenerator = () => {
         generateSingleBtn.addEventListener('click', async (e) => {
           e.stopPropagation()
           if (!file) {
-            alert('Please upload a graphic first (Step 1)')
+            showToast('Please upload a graphic first (Step 1)', 'warning', 3000, { x: e.clientX, y: e.clientY })
             return
           }
 
@@ -1379,7 +1381,7 @@ export const MockupGenerator = () => {
 
             const overrides = getOverrides()
             const result = await generateMockup(mockup, file, overrides)
-            const img = card.querySelector(`#preview-${cardId}`)
+            const img = card.querySelector(`#preview - ${cardId} `)
             img.src = result.url
 
             const placeholder = card.querySelector('.placeholder-overlay')
@@ -1412,10 +1414,10 @@ export const MockupGenerator = () => {
         const downloadBtn = card.querySelector('.download-btn')
         downloadBtn.addEventListener('click', (e) => {
           e.stopPropagation()
-          const img = card.querySelector(`#preview-${cardId}`)
+          const img = card.querySelector(`#preview - ${cardId} `)
           const link = document.createElement('a')
           const ext = outputFormatSelect.value === 'jpeg' ? 'jpg' : outputFormatSelect.value
-          link.download = `mockup_${mockup.id}_${index + 1}.${ext}`
+          link.download = `mockup_${mockup.id}_${index + 1}.${ext} `
           link.href = img.src
           link.click()
         })
@@ -1446,7 +1448,7 @@ export const MockupGenerator = () => {
     progressText.textContent = 'Stopped'
   })
 
-  async function startBatchGeneration() {
+  async function startBatchGeneration(e) {
     if (state.productFiles.length === 0 || state.mockups.length === 0) return
 
     generateBtn.disabled = true
@@ -1464,7 +1466,7 @@ export const MockupGenerator = () => {
     })
 
     if (queue.length === 0) {
-      alert('All visible templates have already been generated for these images.')
+      showToast('All visible templates have already been generated for these images.', 'warning', 3000, { x: e.clientX, y: e.clientY })
       generateBtn.disabled = false
       stopBtn.classList.add('hidden')
       progressContainer.classList.add('hidden')
@@ -1474,8 +1476,8 @@ export const MockupGenerator = () => {
     batchProcessor.addToQueue(queue)
 
     batchProcessor.onProgress = (progress) => {
-      progressBar.style.width = `${progress.percent}%`
-      progressPercent.textContent = `${progress.percent}%`
+      progressBar.style.width = `${progress.percent}% `
+      progressPercent.textContent = `${progress.percent}% `
       progressText.textContent = `Generating ${progress.current}/${progress.total}`
     }
 
