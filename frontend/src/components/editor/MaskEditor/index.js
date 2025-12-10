@@ -5,6 +5,7 @@ Allows interactive manipulation of mask corners and generates JSON configuration
 Refactored into smaller modules.
 */
 import { transformEngine } from '../../../services/transformEngine.js'
+import { showConfirm } from '../../../utils/confirm.js'
 import { segmentationService } from '../../../services/segmentationService.js'
 import { createEditorUI } from './UI.js'
 import { HistoryManager, captureState, restoreState } from './History.js'
@@ -565,7 +566,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         switchLayer(newIndex)
     }
 
-    function removeLayer(e) {
+    async function removeLayer(e) {
         if (state.layers.length <= 1) return
         if (state.activeLayerIndex === 0 && state.layers.length === 1) return // Can't delete last one (Layer 1)
 
@@ -574,7 +575,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             return
         }
 
-        if (!confirm(`Delete ${state.layers[state.activeLayerIndex].name}?`)) return
+        const layerName = state.layers[state.activeLayerIndex].name
+        const confirmed = await showConfirm(`Delete ${layerName}?`, 'Delete Layer', 'Delete')
+        if (!confirmed) return
 
         const indexToRemove = state.activeLayerIndex
         state.layers.splice(indexToRemove, 1)
@@ -1108,8 +1111,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         needsPerspectiveUpdate = true
         requestAnimationFrame(updateTransform)
     }
-    elements.clearBtn.onclick = () => {
-        if (confirm('Are you sure you want to clear the mask?')) {
+    elements.clearBtn.onclick = async () => {
+        if (await showConfirm('Are you sure you want to clear the mask?', 'Clear Mask', 'Clear')) {
             maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height)
             saveEditorState()
             draw()

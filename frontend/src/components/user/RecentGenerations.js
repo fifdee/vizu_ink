@@ -1,6 +1,7 @@
 import { generationHistory } from '../../services/GenerationHistoryService.js'
 import JSZip from 'jszip'
 import { showToast } from '../../utils/toast.js'
+import { showConfirm } from '../../utils/confirm.js'
 
 export const RecentGenerations = () => {
     const container = document.createElement('div')
@@ -169,7 +170,7 @@ export const RecentGenerations = () => {
         }
 
         card.querySelector('.delete-btn').onclick = async () => {
-            if (confirm('Delete this file?')) {
+            if (await showConfirm('Delete this file?', 'Delete Generation', 'Delete')) {
                 await generationHistory.delete(item.id) // IndexedDB key is 'id' (auto-increment) but we saved it? No, keyPath is 'id'.
                 // Wait, we didn't save 'id' in the object, IndexedDB generates it.
                 // But we need it to delete.
@@ -187,7 +188,7 @@ export const RecentGenerations = () => {
     // Clear History
     const clearBtn = header.querySelector('#clear-history-btn')
     clearBtn.onclick = async () => {
-        if (confirm('Are you sure you want to clear all history? This cannot be undone.')) {
+        if (await showConfirm('Are you sure you want to clear all history? This cannot be undone.', 'Clear History', 'Clear All')) {
             await generationHistory.clear()
             loadHistory()
         }

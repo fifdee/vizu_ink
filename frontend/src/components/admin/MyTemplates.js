@@ -4,6 +4,7 @@
 import { getAllMockups, deleteMockup, createTemplate } from '../../services/mockupApi.js'
 import api from '../../services/api.js'
 import { showToast } from '../../utils/toast.js'
+import { showConfirm } from '../../utils/confirm.js'
 
 import { isAdmin } from '../../services/auth.js'
 
@@ -340,7 +341,7 @@ function createMockupCard(mockup) {
     editBtn.onclick = () => window.location.hash = `#mockup-templates/edit/${mockup.id}`
 
     deleteBtn.onclick = async (e) => {
-      if (confirm('Are you sure you want to delete this template? This action cannot be undone.')) {
+      if (await showConfirm('Are you sure you want to delete this template? This action cannot be undone.', 'Delete Template', 'Delete')) {
         try {
           await deleteMockup(mockup.id)
           card.remove()
