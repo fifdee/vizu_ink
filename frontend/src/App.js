@@ -9,6 +9,8 @@ import { MockupCreator } from './components/admin/MockupCreator.js'
 import { MockupEditor } from './components/admin/MockupEditor.js'
 import { MockupGenerator } from './components/generator/MockupGenerator.js'
 import { RecentGenerations } from './components/user/RecentGenerations.js'
+import { PrivacyPolicy } from './components/legal/PrivacyPolicy.js'
+import { TermsOfUse } from './components/legal/TermsOfUse.js'
 import { Layout } from './components/common/Layout.js'
 import { CookieBanner } from './components/common/CookieBanner.js'
 
@@ -35,6 +37,9 @@ export default function App() {
       hash !== '#generator' &&
       hash !== '#login' &&
       hash !== '#register' &&
+      hash !== '#register' &&
+      hash !== '#privacy-policy' &&
+      hash !== '#terms-of-use' &&
       !hash.startsWith('#password-reset')) {
 
       // Default unauth behavior: go to login
@@ -109,6 +114,10 @@ export default function App() {
         }
       } else if (hash.startsWith('#mockup-templates')) {
         pageContent = MyTemplates()
+      } else if (hash === '#privacy-policy') {
+        pageContent = PrivacyPolicy()
+      } else if (hash === '#terms-of-use') {
+        pageContent = TermsOfUse()
       } else {
         window.location.hash = '#generator'
         return

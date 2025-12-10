@@ -79,9 +79,14 @@ export const Layout = (content) => {
              <button id="logout-btn" class="text-xs font-medium text-slate-500 group-hover:text-slate-700 hover:underline">
                Sign out
              </button>
-             <button id="cookie-prefs-btn" class="text-xs font-medium text-slate-400 group-hover:text-slate-600 hover:underline">
+             <button id="cookie-prefs-btn" class="text-xs font-medium text-slate-400 group-hover:text-slate-600 hover:underline text-left">
                Cookie Preferences
              </button>
+           </div>
+           
+           <div class="mt-4 pt-4 border-t border-slate-100 flex flex-col space-y-1">
+              <a href="#privacy-policy" class="text-[10px] text-slate-400 hover:text-slate-600 hover:underline">Privacy Policy</a>
+              <a href="#terms-of-use" class="text-[10px] text-slate-400 hover:text-slate-600 hover:underline">Terms of Use</a>
            </div>
         </div>
       </div>
@@ -104,6 +109,11 @@ export const Layout = (content) => {
           <button id="cookie-prefs-btn-guest" class="w-full text-left text-xs text-center text-slate-400 hover:text-slate-600 hover:underline">
              Cookie Preferences
           </button>
+          
+          <div class="mt-4 pt-4 border-t border-slate-100 flex justify-center space-x-4">
+              <a href="#privacy-policy" class="text-[10px] text-slate-400 hover:text-slate-600 hover:underline">Privacy Policy</a>
+              <a href="#terms-of-use" class="text-[10px] text-slate-400 hover:text-slate-600 hover:underline">Terms of Use</a>
+           </div>
       </div>
     `
     setTimeout(() => {
