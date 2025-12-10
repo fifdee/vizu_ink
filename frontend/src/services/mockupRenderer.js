@@ -448,6 +448,46 @@ export async function renderMockup(mockup, productImg, options = {}) {
         finalCanvas = resizedCanvas
     }
 
+    // 4. Resolution Override (Downscale if needed)
+    if (!options.force512 && options.overrides && options.overrides.resolution) {
+        let maxSize = 4096 // Default Max
+        const res = options.overrides.resolution.toLowerCase()
+
+        if (res.includes('4k')) maxSize = 4096
+        else if (res.includes('2k')) maxSize = 2048
+        else if (res.includes('1k')) maxSize = 1024
+        else if (res.includes('medium')) maxSize = 2048
+        else if (res.includes('high')) maxSize = 4096
+        else {
+            // Try parsing number
+            const parsed = parseInt(res)
+            if (!isNaN(parsed)) maxSize = parsed
+        }
+
+        // Only resize if current is larger than max
+        if (finalCanvas.width > maxSize || finalCanvas.height > maxSize) {
+            const resizedCanvas = document.createElement('canvas')
+            let width = finalCanvas.width
+            let height = finalCanvas.height
+
+            if (width > height) {
+                height *= maxSize / width
+                width = maxSize
+            } else {
+                width *= maxSize / height
+                height = maxSize
+            }
+
+            resizedCanvas.width = width
+            resizedCanvas.height = height
+            const rCtx = resizedCanvas.getContext('2d')
+            rCtx.imageSmoothingEnabled = true
+            rCtx.imageSmoothingQuality = 'high'
+            rCtx.drawImage(finalCanvas, 0, 0, width, height)
+            finalCanvas = resizedCanvas
+        }
+    }
+
     window._debugLayers.composition = finalCanvas
     console.log('DEBUG: Layers available in window._debugLayers', window._debugLayers)
 

@@ -632,75 +632,151 @@ export const MockupGenerator = () => {
   async function openSimplifiedEditor(mockup, file, cardId) {
     console.log('Open Editor for', mockup.id, file.name)
 
-    // Parse Config
-    // Parse Config
-    let rawConfig = {}
-    if (mockup.layers && mockup.layers.length > 0 && mockup.layers[0].config_json) {
-      rawConfig = mockup.layers[0].config_json
-    } else if (mockup.config_json) {
-      rawConfig = mockup.config_json
+    // 0. Get Global Configuration (from Sidebar)
+    const globalOverrides = getOverrides()
+
+    // 1. Initialize State for ALL Layers
+    let layerConfigs = []
+
+    if (mockup.layers && mockup.layers.length > 0) {
+      layerConfigs = mockup.layers.map(l => {
+        let cfg = {}
+        if (typeof l.config_json === 'string') {
+          try { cfg = JSON.parse(l.config_json) } catch (e) { }
+        } else {
+          cfg = l.config_json || {}
+        }
+
+        // Determine Configs (Priority: Global Override -> Config -> Default)
+        let placement = cfg.transform?.placement || 'fit'
+        if (globalOverrides.placement) placement = globalOverrides.placement
+
+        let color = cfg.transform?.productColor || '#ffffff'
+        if (globalOverrides.productColor) color = globalOverrides.productColor
+
+        let vertical = cfg.transform?.verticalAlign || 'center'
+        if (globalOverrides.verticalAlign) vertical = globalOverrides.verticalAlign
+
+        let horizontal = cfg.transform?.horizontalAlign || 'center'
+        if (globalOverrides.horizontalAlign) horizontal = globalOverrides.horizontalAlign
+
+        return {
+          placement,
+          color,
+          vertical,
+          horizontal,
+          offsets: cfg.transform?.offsets || { x: 0, y: 0 },
+          scaleFactors: { x: 1, y: 1 }
+        }
+      })
+    } else {
+      // Fallback for single layer
+      let cfg = {}
+      const raw = mockup.config_json
+      if (typeof raw === 'string') {
+        try { cfg = JSON.parse(raw) } catch (e) { }
+      } else {
+        cfg = raw || {}
+      }
+
+      let placement = cfg.transform?.placement || 'fit'
+      if (globalOverrides.placement) placement = globalOverrides.placement
+
+      let color = cfg.transform?.productColor || '#ffffff'
+      if (globalOverrides.productColor) color = globalOverrides.productColor
+
+      let vertical = cfg.transform?.verticalAlign || 'center'
+      if (globalOverrides.verticalAlign) vertical = globalOverrides.verticalAlign
+
+      let horizontal = cfg.transform?.horizontalAlign || 'center'
+      if (globalOverrides.horizontalAlign) horizontal = globalOverrides.horizontalAlign
+
+      layerConfigs.push({
+        placement,
+        color,
+        vertical,
+        horizontal,
+        offsets: cfg.transform?.offsets || { x: 0, y: 0 },
+        scaleFactors: { x: 1, y: 1 }
+      })
     }
 
-    if (typeof rawConfig === 'string') {
-      try { rawConfig = JSON.parse(rawConfig) } catch (e) { rawConfig = {} }
-    }
-
-    // 1. Setup State
-    // Determine initial placement from overrides or config
-    let initialPlacement = 'fit'
-    if (overridePlacement.value !== 'default') {
-      initialPlacement = overridePlacement.value
-    } else if (rawConfig.transform?.placement) {
-      initialPlacement = rawConfig.transform.placement
-    }
-
-    // Determine initial color from overrides or config
-    let initialColor = '#ffffff'
-    if (overrideColorCheck.checked) {
-      initialColor = overrideColorPicker.value
-    } else if (rawConfig.transform?.productColor) {
-      initialColor = rawConfig.transform.productColor
-    }
-
-    let editorState = {
-      offsets: { x: 0, y: 0 },
-      placement: initialPlacement,
-      color: initialColor,
-      scaleFactors: { x: 1, y: 1 }
-    }
-
-    // Check if we have a saved state for this card
+    // Load any saved overrides
     if (state.cardStates && state.cardStates[cardId]) {
       const saved = state.cardStates[cardId]
-      editorState = { ...editorState, ...saved }
+      if (saved.layers) {
+        // Multi-layer save
+        saved.layers.forEach((sl, i) => {
+          if (layerConfigs[i]) {
+            layerConfigs[i] = { ...layerConfigs[i], ...sl }
+          }
+        })
+      } else {
+        // Legacy single-layer save
+        if (layerConfigs[0]) {
+          layerConfigs[0] = { ...layerConfigs[0], ...saved }
+        }
+      }
     }
 
-    // Load Image to get dimensions
+    // Active Layer State
+    let activeLayerIndex = 0
+    let editorState = layerConfigs[0] // Reference to current config object
+
+    // Load Image
     const img = await loadImageFromFile(file)
     const imageAspect = img.width / img.height
 
-    // Helper to get Quad Aspect
-    const getQuadAspect = (config) => {
+    // Helper: Calculate Scale Factors for Dragging
+    const updateScaleFactors = (layerIndex, containerW, containerH) => {
+      const config = layerConfigs[layerIndex]
+      // Get Mask Aspect Ratio for this layer
       let points = []
-      if (config.transform?.type === 'bend' && config.transform.bendConfig) {
-        points = config.transform.bendConfig.points
-      } else if (config.mask?.points) {
-        const raw = config.mask.points
+      // We need the raw original config for points
+      const origLayer = mockup.layers ? mockup.layers[layerIndex] : mockup
+      let origConfig = {}
+      if (origLayer) {
+        origConfig = typeof origLayer.config_json === 'string' ? JSON.parse(origLayer.config_json) : (origLayer.config_json || {})
+      }
+
+      if (origConfig.transform?.type === 'bend' && origConfig.transform.bendConfig) {
+        points = origConfig.transform.bendConfig.points
+      } else if (origConfig.mask?.points) {
+        const raw = origConfig.mask.points
         if (Array.isArray(raw[0])) { points = raw.map(p => ({ x: p[0], y: p[1] })) }
         else if (typeof raw[0] === 'number') { for (let i = 0; i < raw.length; i += 2) points.push({ x: raw[i], y: raw[i + 1] }) }
         else { points = raw }
       }
-      if (points.length < 4) return 1
-      const dist = (a, b) => Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2))
-      return ((dist(points[0], points[1]) + dist(points[3], points[2])) / 2) / ((dist(points[0], points[3]) + dist(points[1], points[2])) / 2)
-    }
-    const quadAspect = getQuadAspect(rawConfig)
 
-    // Resolve 'auto' placement
-    if (editorState.placement === 'auto') {
-      const hasTransparency = transformEngine.detectTransparency(img)
-      editorState.placement = hasTransparency ? 'fit' : 'cover'
+      let quadAspect = 1
+      if (points.length >= 4) {
+        const dist = (a, b) => Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2))
+        quadAspect = ((dist(points[0], points[1]) + dist(points[3], points[2])) / 2) / ((dist(points[0], points[3]) + dist(points[1], points[2])) / 2)
+      }
+
+      if (config.placement === 'fit') {
+        config.scaleFactors = { x: 1 / containerW, y: 1 / containerH }
+      } else {
+        // Cover mode
+        let uv_w = 1, uv_h = 1
+        if (imageAspect > quadAspect) {
+          uv_w = quadAspect / imageAspect
+        } else {
+          uv_h = imageAspect / quadAspect
+        }
+        config.scaleFactors = { x: uv_w / containerW, y: uv_h / containerH }
+      }
     }
+
+
+    // Resolve 'auto' placements
+    for (const cfg of layerConfigs) {
+      if (cfg.placement === 'auto') {
+        const hasTransparency = transformEngine.detectTransparency(img)
+        cfg.placement = hasTransparency ? 'fit' : 'cover'
+      }
+    }
+
 
     // Create Modal
     const modal = document.createElement('div')
@@ -741,12 +817,26 @@ export const MockupGenerator = () => {
                 <!-- Controls -->
                 <div class="w-full md:w-80 bg-white border-t md:border-t-0 md:border-r border-gray-200 p-6 flex flex-col space-y-6 z-30 overflow-y-auto">
                     
+                    <!-- Layer Switcher -->
+                    <div id="layer-switcher-container" class="${layerConfigs.length > 1 ? '' : 'hidden'}">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Layer</label>
+                        <div class="flex items-center justify-between bg-gray-50 p-2 rounded-lg border border-gray-200">
+                             <button id="prev-layer-btn" class="p-1 text-gray-500 hover:text-gray-900 disabled:opacity-30">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                             </button>
+                             <span id="layer-label" class="text-sm font-medium text-gray-900">Layer 1</span>
+                             <button id="next-layer-btn" class="p-1 text-gray-500 hover:text-gray-900 disabled:opacity-30">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                             </button>
+                        </div>
+                    </div>
+
                     <!-- Placement -->
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">Placement</label>
                         <div class="flex bg-gray-100 p-1 rounded-lg">
-                            <button class="flex-1 py-2 text-sm font-medium rounded-md transition-colors ${editorState.placement === 'fit' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-900'}" id="mode-fit">Fit</button>
-                            <button class="flex-1 py-2 text-sm font-medium rounded-md transition-colors ${editorState.placement === 'cover' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-900'}" id="mode-cover">Cover</button>
+                            <button class="flex-1 py-2 text-sm font-medium rounded-md transition-colors" id="mode-fit">Fit</button>
+                            <button class="flex-1 py-2 text-sm font-medium rounded-md transition-colors" id="mode-cover">Cover</button>
                         </div>
                     </div>
 
@@ -754,7 +844,7 @@ export const MockupGenerator = () => {
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">Product Color</label>
                         <div class="flex items-center space-x-3">
-                            <input type="color" id="editor-color" class="h-10 w-10 p-0 border border-gray-300 rounded cursor-pointer" value="${editorState.color}">
+                            <input type="color" id="editor-color" class="h-10 w-10 p-0 border border-gray-300 rounded cursor-pointer">
                             <button id="reset-color" class="text-xs text-gray-500 underline">Reset</button>
                         </div>
                     </div>
@@ -790,18 +880,60 @@ export const MockupGenerator = () => {
     const dragLine = dragVector.querySelector('line')
     const interactionLayer = modal.querySelector('#interaction-layer')
     const container = modal.querySelector('#editor-canvas-container')
+    const layerLabel = modal.querySelector('#layer-label')
+    const prevLayerBtn = modal.querySelector('#prev-layer-btn')
+    const nextLayerBtn = modal.querySelector('#next-layer-btn')
+    const modeFitBtn = modal.querySelector('#mode-fit')
+    const modeCoverBtn = modal.querySelector('#mode-cover')
+    const colorInput = modal.querySelector('#editor-color')
 
     // --- RENDER FUNCTION ---
     const updatePreview = async () => {
       spinner.classList.remove('hidden')
       try {
-        const result = await renderMockup(mockup, img, {
-          overrides: {
-            placement: editorState.placement,
-            productColor: editorState.color,
-            offsets: editorState.offsets
-          },
-          force512: true // Faster preview
+        // Construct a temporary mockup object with current layer configs baked in
+        const tempLayers = (mockup.layers || [mockup]).map((l, i) => {
+          // Get base config
+          let baseCfg = {}
+          if (typeof l.config_json === 'string') {
+            try { baseCfg = JSON.parse(l.config_json) } catch (e) { }
+          } else {
+            baseCfg = l.config_json || {}
+          }
+          if (!baseCfg.transform) baseCfg.transform = {}
+
+          // Apply our edited state
+          const editState = layerConfigs[i]
+          baseCfg.transform.placement = editState.placement
+          baseCfg.transform.productColor = editState.color
+          baseCfg.transform.offsets = editState.offsets
+          baseCfg.transform.verticalAlign = editState.vertical
+          baseCfg.transform.horizontalAlign = editState.horizontal
+
+          return {
+            ...l,
+            config_json: baseCfg
+          }
+        })
+
+        const tempMockup = {
+          ...mockup,
+          layers: tempLayers
+          // If original had no layers array, renderMockup handles single layer from flattened props,
+          // but we standardized on passing 'layers'. mockupRenderer checks mockup.layers.
+        }
+
+        // Global settings for resolution
+        const globalOverrides = getOverrides()
+        let renderOverrides = {
+          format: globalOverrides.format,
+          resolution: globalOverrides.resolution,
+          quality: globalOverrides.quality
+        }
+
+        const result = await renderMockup(tempMockup, img, {
+          force512: false,
+          overrides: renderOverrides
         })
         preview.src = result.url
       } catch (e) {
@@ -811,47 +943,82 @@ export const MockupGenerator = () => {
       }
     }
 
-    // Initial Render
-    await updatePreview()
+
+    // --- UI UPDATERS ---
+    const updateUI = () => {
+      // Layer Switcher
+      layerLabel.textContent = `Layer ${activeLayerIndex + 1}`
+      prevLayerBtn.disabled = activeLayerIndex === 0
+      nextLayerBtn.disabled = activeLayerIndex === layerConfigs.length - 1
+
+      // Controls
+      const state = layerConfigs[activeLayerIndex]
+
+      if (state.placement === 'fit') {
+        modeFitBtn.className = 'flex-1 py-2 text-sm font-medium rounded-md transition-colors bg-white shadow-sm text-gray-900'
+        modeCoverBtn.className = 'flex-1 py-2 text-sm font-medium rounded-md transition-colors text-gray-500 hover:text-gray-900'
+      } else {
+        modeFitBtn.className = 'flex-1 py-2 text-sm font-medium rounded-md transition-colors text-gray-500 hover:text-gray-900'
+        modeCoverBtn.className = 'flex-1 py-2 text-sm font-medium rounded-md transition-colors bg-white shadow-sm text-gray-900'
+      }
+
+      colorInput.value = state.color
+
+      // Update Drag Factors for this layer
+      updateScaleFactors(activeLayerIndex, container.offsetWidth, container.offsetHeight)
+    }
+
+    // --- CONTROLS Handlers ---
+
+    // Switch Layer
+    const setLayer = (idx) => {
+      if (idx < 0 || idx >= layerConfigs.length) return
+      activeLayerIndex = idx
+      // Update local editorState reference (though we use layerConfigs[idx] mostly)
+      editorState = layerConfigs[activeLayerIndex]
+      updateUI()
+    }
+
+    prevLayerBtn.onclick = () => setLayer(activeLayerIndex - 1)
+    nextLayerBtn.onclick = () => setLayer(activeLayerIndex + 1)
+
+    // Placement
+    modeFitBtn.onclick = () => {
+      layerConfigs[activeLayerIndex].offsets = { x: 0, y: 0 }
+      layerConfigs[activeLayerIndex].placement = 'fit'
+      updateUI()
+      updatePreview()
+    }
+    modeCoverBtn.onclick = () => {
+      layerConfigs[activeLayerIndex].offsets = { x: 0, y: 0 }
+      layerConfigs[activeLayerIndex].placement = 'cover'
+      updateUI()
+      updatePreview()
+    }
+
+    // Color
+    colorInput.onchange = (e) => {
+      layerConfigs[activeLayerIndex].color = e.target.value
+      updatePreview()
+    }
+    modal.querySelector('#reset-color').onclick = () => {
+      const def = '#ffffff'
+      layerConfigs[activeLayerIndex].color = def
+      updateUI()
+      updatePreview()
+    }
+
+    // Reset Pos
+    modal.querySelector('#reset-pos-btn').onclick = () => {
+      layerConfigs[activeLayerIndex].offsets = { x: 0, y: 0 }
+      updatePreview()
+    }
+
 
     // --- DRAG LOGIC ---
     let isDragging = false
     let startX, startY
     let startOffsets = { x: 0, y: 0 }
-
-    const updateScaleFactors = () => {
-      const w = container.offsetWidth
-      const h = container.offsetHeight
-
-      // Calculate the actual displayed image dimensions
-      const containerAspect = w / h
-      let displayedW, displayedH
-
-      if (imageAspect > containerAspect) {
-        // Image is wider than container (constrained by width)
-        displayedW = w
-        displayedH = w / imageAspect
-      } else {
-        // Image is taller than container (constrained by height)
-        displayedH = h
-        displayedW = h * imageAspect
-      }
-
-      if (editorState.placement === 'fit') {
-        editorState.scaleFactors = { x: 1 / w, y: 1 / h }
-      } else {
-        // Cover mode: Estimate UV window size
-        let uv_w = 1, uv_h = 1
-        if (imageAspect > quadAspect) {
-          uv_w = quadAspect / imageAspect
-        } else {
-          uv_h = imageAspect / quadAspect
-        }
-        editorState.scaleFactors = { x: uv_w / w, y: uv_h / h }
-      }
-
-      return { displayedW, displayedH }
-    }
 
     const updateDragVector = (currentX, currentY) => {
       const rect = container.getBoundingClientRect()
@@ -870,9 +1037,11 @@ export const MockupGenerator = () => {
       isDragging = true
       startX = e.clientX || e.touches[0].clientX
       startY = e.clientY || e.touches[0].clientY
-      startOffsets = { ...editorState.offsets }
+      startOffsets = { ...layerConfigs[activeLayerIndex].offsets }
 
-      updateScaleFactors()
+      // Ensure factors are up to date
+      updateScaleFactors(activeLayerIndex, container.offsetWidth, container.offsetHeight)
+
       updateDragVector(startX, startY)
       dragVector.classList.remove('hidden')
     }
@@ -887,12 +1056,14 @@ export const MockupGenerator = () => {
       const deltaX = clientX - startX
       const deltaY = clientY - startY
 
-      if (editorState.placement === 'fit') {
-        editorState.offsets.x = startOffsets.x + deltaX / container.offsetWidth
-        editorState.offsets.y = startOffsets.y + deltaY / container.offsetHeight
+      const config = layerConfigs[activeLayerIndex]
+
+      if (config.placement === 'fit') {
+        config.offsets.x = startOffsets.x + deltaX / container.offsetWidth
+        config.offsets.y = startOffsets.y + deltaY / container.offsetHeight
       } else {
-        editorState.offsets.x = startOffsets.x + deltaX * editorState.scaleFactors.x
-        editorState.offsets.y = startOffsets.y + deltaY * editorState.scaleFactors.y
+        config.offsets.x = startOffsets.x + deltaX * config.scaleFactors.x
+        config.offsets.y = startOffsets.y + deltaY * config.scaleFactors.y
       }
 
       updateDragVector(clientX, clientY)
@@ -912,69 +1083,54 @@ export const MockupGenerator = () => {
     window.addEventListener('mouseup', onPointerUp)
     window.addEventListener('touchend', onPointerUp)
 
-    // --- CONTROLS ---
-    const modeFitBtn = modal.querySelector('#mode-fit')
-    const modeCoverBtn = modal.querySelector('#mode-cover')
 
-    const setPlacement = (mode) => {
-      editorState.placement = mode
-      if (mode === 'fit') {
-        modeFitBtn.className = 'flex-1 py-2 text-sm font-medium rounded-md transition-colors bg-white shadow-sm text-gray-900'
-        modeCoverBtn.className = 'flex-1 py-2 text-sm font-medium rounded-md transition-colors text-gray-500 hover:text-gray-900'
-      } else {
-        modeFitBtn.className = 'flex-1 py-2 text-sm font-medium rounded-md transition-colors text-gray-500 hover:text-gray-900'
-        modeCoverBtn.className = 'flex-1 py-2 text-sm font-medium rounded-md transition-colors bg-white shadow-sm text-gray-900'
-      }
-      updatePreview()
-    }
+    // --- INITIALIZATION ---
+    updateUI()
+    await updatePreview()
 
-    modeFitBtn.onclick = () => {
-      editorState.offsets = { x: 0, y: 0 }
-      setPlacement('fit')
-    }
-    modeCoverBtn.onclick = () => {
-      editorState.offsets = { x: 0, y: 0 }
-      setPlacement('cover')
-    }
-
-    setPlacement(editorState.placement)
-
-    const colorInput = modal.querySelector('#editor-color')
-    const resetColorBtn = modal.querySelector('#reset-color')
-
-    colorInput.onchange = (e) => {
-      editorState.color = e.target.value
-      updatePreview()
-    }
-
-    resetColorBtn.onclick = () => {
-      editorState.color = '#ffffff'
-      colorInput.value = '#ffffff'
-      updatePreview()
-    }
-
-    modal.querySelector('#reset-pos-btn').onclick = () => {
-      editorState.offsets = { x: 0, y: 0 }
-      updatePreview()
-    }
 
     // --- SAVE & CLOSE ---
     modal.querySelector('#save-editor-btn').onclick = async () => {
       spinner.classList.remove('hidden')
       try {
-        const result = await renderMockup(mockup, img, {
-          overrides: {
-            placement: editorState.placement,
-            productColor: editorState.color,
-            offsets: editorState.offsets
-          }
+        // Render Final
+        const tempLayers = (mockup.layers || [mockup]).map((l, i) => {
+          let baseCfg = {}
+          if (typeof l.config_json === 'string') { try { baseCfg = JSON.parse(l.config_json) } catch (e) { } } else { baseCfg = l.config_json || {} }
+          if (!baseCfg.transform) baseCfg.transform = {}
+
+          const editState = layerConfigs[i]
+          baseCfg.transform.placement = editState.placement
+          baseCfg.transform.productColor = editState.color
+          baseCfg.transform.offsets = editState.offsets
+
+          return { ...l, config_json: baseCfg }
+        })
+        const tempMockup = { ...mockup, layers: tempLayers }
+
+        // Output format & Resolution (reuse from download-btn logic or getOverrides)
+        // Since we want the card image to reflect the chosen resolution for direct download
+        const globalOverrides = getOverrides()
+        let renderOverrides = {
+          format: globalOverrides.format,
+          resolution: globalOverrides.resolution,
+          quality: globalOverrides.quality
+        }
+
+        const result = await renderMockup(tempMockup, img, {
+          force512: false,
+          overrides: renderOverrides
         })
 
+        // Save State
         if (!state.cardStates) state.cardStates = {}
+        // Store the layers array directly
         state.cardStates[cardId] = {
-          placement: editorState.placement,
-          color: editorState.color,
-          offsets: { ...editorState.offsets }
+          layers: layerConfigs.map(c => ({
+            placement: c.placement,
+            color: c.color,
+            offsets: { ...c.offsets }
+          }))
         }
 
         const cardImg = document.querySelector(`[data-id="${cardId}"] img`)
@@ -989,25 +1145,36 @@ export const MockupGenerator = () => {
     }
 
     modal.querySelector('#download-editor-btn').onclick = async () => {
+      // Re-use save logic sort of
       spinner.classList.remove('hidden')
       try {
-        const result = await renderMockup(mockup, img, {
-          overrides: {
-            placement: editorState.placement,
-            productColor: editorState.color,
-            offsets: editorState.offsets
-          }
+        const tempLayers = (mockup.layers || [mockup]).map((l, i) => {
+          let baseCfg = {}
+          if (typeof l.config_json === 'string') { try { baseCfg = JSON.parse(l.config_json) } catch (e) { } } else { baseCfg = l.config_json || {} }
+          if (!baseCfg.transform) baseCfg.transform = {}
+
+          const editState = layerConfigs[i]
+          baseCfg.transform.placement = editState.placement
+          baseCfg.transform.productColor = editState.color
+          baseCfg.transform.offsets = editState.offsets
+
+          return { ...l, config_json: baseCfg }
+        })
+        const tempMockup = {
+          ...mockup, layers: tempLayers
+        }
+        // Output format & Resolution
+        let overrides = {}
+        if (outputFormatSelect) overrides.format = outputFormatSelect.value
+        if (outputResolutionSelect) overrides.resolution = outputResolutionSelect.value
+
+        const result = await renderMockup(tempMockup, img, {
+          force512: false,
+          overrides: overrides
         })
 
-        if (!state.cardStates) state.cardStates = {}
-        state.cardStates[cardId] = {
-          placement: editorState.placement,
-          color: editorState.color,
-          offsets: { ...editorState.offsets }
-        }
-
         const link = document.createElement('a')
-        const ext = outputFormatSelect.value === 'jpeg' ? 'jpg' : outputFormatSelect.value
+        const ext = (overrides.format === 'jpeg') ? 'jpg' : (overrides.format || 'png')
         link.download = `mockup_${mockup.id}_edited.${ext}`
         link.href = result.url
         link.click()
@@ -1203,7 +1370,13 @@ export const MockupGenerator = () => {
 
           setProcessingState(card, true)
 
+
           try {
+            // Clear any previous manual edits when regenerating
+            if (state.cardStates && state.cardStates[cardId]) {
+              delete state.cardStates[cardId]
+            }
+
             const overrides = getOverrides()
             const result = await generateMockup(mockup, file, overrides)
             const img = card.querySelector(`#preview-${cardId}`)
@@ -1363,6 +1536,11 @@ export const MockupGenerator = () => {
       const card = grid.querySelector(`[data-id="${item.id}"]`)
       if (card) {
         setProcessingState(card, true)
+      }
+
+      // Clear previous manual edits
+      if (state.cardStates && state.cardStates[item.id]) {
+        delete state.cardStates[item.id]
       }
 
       const overrides = getOverrides()
