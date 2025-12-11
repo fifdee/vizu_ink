@@ -427,7 +427,7 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
 
         // Calculate Average Luminance (Restricted to Mask Bounding Box)
         // This matches mockupRenderer.js logic to avoid background influencing the shading
-        const avgLum = calculateAverageLuminance(baseImg, maskCanvas)
+        const avgLum = calculateAverageLuminance(baseImg, maskCanvas, {})
 
         for (let i = 0; i < baseData.length; i += 4) {
             const gray = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
