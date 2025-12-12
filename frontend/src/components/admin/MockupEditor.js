@@ -312,9 +312,10 @@ function renderEditor(card, mockup) {
   document.body.appendChild(aiGenModal)
 
   // Inject Turnstile Script if not present
+  // Inject Turnstile Script if not present
   if (!document.querySelector('script[src*="turnstile"]')) {
     const script = document.createElement('script')
-    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js"
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" // Use explicit render mode
     script.async = true
     script.defer = true
     document.head.appendChild(script)
@@ -466,18 +467,65 @@ function renderEditor(card, mockup) {
   let turnstileWidgetId = null
   let turnstileToken = null
 
-  generateAiBtn.onclick = () => {
-    aiGenModal.classList.remove('hidden')
-    // Render Turnstile
-    if (window.turnstile) {
-      if (turnstileWidgetId) window.turnstile.remove(turnstileWidgetId)
+  const renderTurnstile = () => {
+    const container = document.querySelector('#turnstile-container')
+    if (!container) return
+
+    // Clear previous if exists
+    if (turnstileWidgetId && window.turnstile) {
+      try { window.turnstile.remove(turnstileWidgetId) } catch (e) { }
+      turnstileWidgetId = null
+    }
+
+    // Check if script is loaded
+    if (!window.turnstile) {
+      container.innerHTML = '<div class="text-xs text-gray-500 animate-pulse py-2">Loading security check...</div>'
+      setTimeout(renderTurnstile, 200) // Poll again
+      return
+    }
+
+    container.innerHTML = '' // Clear loading text
+
+    // Save focus to restore it after render if needed
+    const lastActiveElement = document.activeElement
+
+    try {
       turnstileWidgetId = window.turnstile.render('#turnstile-container', {
-        sitekey: '0x4AAAAAACDxrdQst8bynrFy', // Replace with actual site key or env var if possible. Using dummy/test key for now or placeholder.
+        sitekey: '0x4AAAAAACDxrdQst8bynrFy',
         callback: function (token) {
           turnstileToken = token
+          aiGenError.classList.add('hidden')
+        },
+        'expired-callback': function () {
+          turnstileToken = null
+        },
+        'error-callback': function () {
+          turnstileToken = null
         },
       })
+
+      // Restore focus if we were typing
+      if (lastActiveElement && (lastActiveElement.id === 'ai-prompt' || lastActiveElement.tagName === 'TEXTAREA' || lastActiveElement.tagName === 'INPUT')) {
+        setTimeout(() => {
+          lastActiveElement.focus()
+        }, 100)
+      }
+
+    } catch (e) {
+      console.error('Turnstile render error:', e)
+      container.innerHTML = '<div class="text-xs text-red-500">Security check failed to load. Please refresh.</div>'
     }
+  }
+
+  generateAiBtn.onclick = () => {
+    aiGenModal.classList.remove('hidden')
+
+    // Auto focus the prompt
+    setTimeout(() => {
+      aiPromptInput.focus()
+    }, 50)
+
+    renderTurnstile()
   }
 
   closeAiGenBtn.onclick = () => {
@@ -638,15 +686,7 @@ function renderEditor(card, mockup) {
     turnstileToken = null
 
     // Re-render Turnstile to ensure it works
-    if (window.turnstile) {
-      if (turnstileWidgetId) window.turnstile.remove(turnstileWidgetId)
-      turnstileWidgetId = window.turnstile.render('#turnstile-container', {
-        sitekey: '0x4AAAAAACDxrdQst8bynrFy',
-        callback: function (token) {
-          turnstileToken = token
-        },
-      })
-    }
+    renderTurnstile()
   }
 
   aiAcceptBtn.onclick = async () => {

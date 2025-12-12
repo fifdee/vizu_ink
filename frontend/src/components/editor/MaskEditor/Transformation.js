@@ -116,7 +116,7 @@ export function fitTransformToMask(maskCanvas, maskCtx, currentQuad, currentCPs,
     // --- Selection Logic: Check Fit ---
     // Check if Manhattan Quad "cuts" the mask (Significant Under-segmentation).
     // If Manhattan Quad works, it's preferred (Perspective).
-    // If it fails (Many mask pixels outside), fallback to OBB (Enclosing).
+    // If it fails (Many mask pixels outside), fallback to OBB (Enclosing) OR AABB (Simple).
 
     // Optimization: Inflate the Manhattan Quad slightly for the check.
     // This handles anti-aliasing or slight edge noise that would otherwise count as "missed".
@@ -173,9 +173,40 @@ export function fitTransformToMask(maskCanvas, maskCtx, currentQuad, currentCPs,
 
     // Threshold: Increased to 3.0% to be more tolerant of slight curvature/perspective distortion.
     // T-shirts usually miss > 10% when fitted with a tight quad.
-    const useOBB = missRate > 0.03
+    const useEnclosing = missRate > 0.03
 
-    let newQuad = useOBB ? sortedOBB : mQuad
+    let newQuad = mQuad
+
+    if (useEnclosing) {
+        // We need an enclosing box. Choice between OBB (Tightest) and AABB (Simplest).
+        // User prefers Simple (AABB) for upright objects (mugs, bottles) even if OBB is slightly tighter.
+
+        const aabbW = maxX - minX
+        const aabbH = maxY - minY
+        const aabbArea = aabbW * aabbH
+
+        const obbW = maxU - minU
+        const obbH = maxV - minV
+        const obbArea = obbW * obbH // Approximation, valid since U,V are orthogonal
+
+        // Ratio: How much larger is the AABB?
+        // If AABB is within 15% of OBB area, we assume the object is effectively upright 
+        // and the "rotation" is just noise or asymmetry (like a handle).
+        const ratio = aabbArea / (obbArea || 1)
+
+        if (ratio < 1.15) {
+            // Prefer AABB
+            newQuad = [
+                { x: minX, y: minY }, // TL
+                { x: maxX, y: minY }, // TR
+                { x: maxX, y: maxY }, // BR
+                { x: minX, y: maxY }  // BL
+            ]
+        } else {
+            // Object is significantly diagonal/rotated, use OBB
+            newQuad = sortedOBB
+        }
+    }
     let newCPs = [null, null, null, null] // Reset CPs
 
     // If empty or reset requested (Or just generally applying the fit)
