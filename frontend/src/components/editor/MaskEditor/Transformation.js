@@ -8,74 +8,182 @@ export function fitTransformToMask(maskCanvas, maskCtx, currentQuad, currentCPs,
     const w = maskCanvas.width
     const h = maskCanvas.height
     const imgData = maskCtx.getImageData(0, 0, w, h).data
-    let minX = w, minY = h, maxX = 0, maxY = 0
-    let found = false
+    // Algorithm: Hybrid "Smart Fit"
+    // 1. Calculate Moments (for OBB) AND Manhattan Extremes (for Quad Fit) in one pass
 
-    for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            const alpha = imgData[(y * w + x) * 4 + 3]
-            if (alpha > 0) { // Non-transparent
+    // Moments State
+    let sumX = 0, sumY = 0, sumXX = 0, sumYY = 0, sumXY = 0
+    let pixelCount = 0
+
+    // Manhattan State
+    let tl = { val: Number.MAX_VALUE, x: 0, y: 0 }
+    let tr = { val: -Number.MAX_VALUE, x: 0, y: 0 }
+    let br = { val: -Number.MAX_VALUE, x: 0, y: 0 }
+    let bl = { val: Number.MAX_VALUE, x: 0, y: 0 }
+
+    // Bounding Box State (for fast rejection)
+    let minX = w, minY = h, maxX = 0, maxY = 0
+
+    const step = 2 // Detailed sample for accuracy
+
+    for (let y = 0; y < h; y += step) {
+        for (let x = 0; x < w; x += step) {
+            if (imgData[(y * w + x) * 4 + 3] > 20) {
+                // Common
+                pixelCount++
                 if (x < minX) minX = x
                 if (x > maxX) maxX = x
                 if (y < minY) minY = y
                 if (y > maxY) maxY = y
-                found = true
+
+                // OBB Moments
+                sumX += x; sumY += y
+                sumXX += x * x; sumYY += y * y
+                sumXY += x * y
+
+                // Manhattan Extremes
+                const sum = x + y
+                const diff = x - y
+                if (sum < tl.val) tl = { val: sum, x, y }
+                if (diff > tr.val) tr = { val: diff, x, y }
+                if (sum > br.val) br = { val: sum, x, y }
+                if (diff < bl.val) bl = { val: diff, x, y }
             }
         }
     }
 
-    if (!found) return { quad: currentQuad, cps: currentCPs }
+    if (pixelCount < 10) return { quad: currentQuad, cps: currentCPs }
 
-    // Ensure we don't collapse if single pixel
-    if (maxX <= minX) maxX = minX + 10
-    if (maxY <= minY) maxY = minY + 10
+    // --- Candidate 1: Manhattan Quad (Best for Screens/Perspective) ---
+    // Make copies of points to clean structure
+    const mQuad = [
+        { x: tl.x, y: tl.y },
+        { x: tr.x, y: tr.y },
+        { x: br.x, y: br.y },
+        { x: bl.x, y: bl.y }
+    ]
 
-    const maskBB = { minX, maxX, minY, maxY }
+    // --- Candidate 2: PCA OBB (Best for Blobs/T-Shirts) ---
+    const meanX = sumX / pixelCount
+    const meanY = sumY / pixelCount
+    const varXX = (sumXX / pixelCount) - (meanX * meanX)
+    const varYY = (sumYY / pixelCount) - (meanY * meanY)
+    const varXY = (sumXY / pixelCount) - (meanX * meanY)
 
-    let newQuad = [...currentQuad]
-    let newCPs = [...currentCPs]
+    const theta = 0.5 * Math.atan2(2 * varXY, varXX - varYY)
+    const c = Math.cos(theta)
+    const s = Math.sin(theta)
 
-    // If empty or reset requested
-    if (currentQuad.length === 0 || forceReset) {
-        newQuad = [
-            { x: minX, y: minY },
-            { x: maxX, y: minY },
-            { x: maxX, y: maxY },
-            { x: minX, y: maxY }
-        ]
-        newCPs = [null, null, null, null]
-    } else {
-        // Smart Expand: Ensure current shape covers maskBB
-        const shapeBB = getShapeBoundingBox(currentQuad, currentCPs)
+    let minU = Number.MAX_VALUE, maxU = -Number.MAX_VALUE
+    let minV = Number.MAX_VALUE, maxV = -Number.MAX_VALUE
 
-        const diffLeft = maskBB.minX - shapeBB.minX
-        const diffRight = maskBB.maxX - shapeBB.maxX
-        const diffTop = maskBB.minY - shapeBB.minY
-        const diffBottom = maskBB.maxY - shapeBB.maxY
-
-        // Apply expansion if needed (only expand, never shrink)
-        if (diffLeft < 0) {
-            newQuad[0].x += diffLeft
-            newQuad[3].x += diffLeft
-            if (newCPs[3]) newCPs[3].x += diffLeft
-        }
-        if (diffRight > 0) {
-            newQuad[1].x += diffRight
-            newQuad[2].x += diffRight
-            if (newCPs[1]) newCPs[1].x += diffRight
-        }
-        if (diffTop < 0) {
-            newQuad[0].y += diffTop
-            newQuad[1].y += diffTop
-            if (newCPs[0]) newCPs[0].y += diffTop
-        }
-        if (diffBottom > 0) {
-            newQuad[2].y += diffBottom
-            newQuad[3].y += diffBottom
-            if (newCPs[2]) newCPs[2].y += diffBottom
+    // Need a second pass/scan for OBB extents? 
+    // We can't do it in first pass because we didn't know theta. 
+    // We scan boundary/pixels again? Or just projected BB corners? NO, need tight fit.
+    // Scan step can be larger for envelopes.
+    const scanStep = 4
+    for (let y = minY; y <= maxY; y += scanStep) {
+        for (let x = minX; x <= maxX; x += scanStep) {
+            if (imgData[(y * w + x) * 4 + 3] > 20) {
+                const u = x * c + y * s
+                const v = -x * s + y * c
+                if (u < minU) minU = u
+                if (u > maxU) maxU = u
+                if (v < minV) minV = v
+                if (v > maxV) maxV = v
+            }
         }
     }
 
+    // Add margin to OBB? User said "greater than".
+    const margin = 2
+    minU -= margin; maxU += margin; minV -= margin; maxV += margin;
+
+    const cornersUV = [
+        { u: minU, v: minV }, { u: maxU, v: minV },
+        { u: maxU, v: maxV }, { u: minU, v: maxV }
+    ]
+    const obbQuad = cornersUV.map(p => ({
+        x: p.u * c - p.v * s,
+        y: p.u * s + p.v * c
+    }))
+    // Sort OBB (TL, TR, BR, BL)
+    obbQuad.sort((a, b) => a.y - b.y)
+    const obbTop = obbQuad.slice(0, 2).sort((a, b) => a.x - b.x)
+    const obbBot = obbQuad.slice(2, 4).sort((a, b) => a.x - b.x)
+    const sortedOBB = [obbTop[0], obbTop[1], obbBot[1], obbBot[0]]
+
+    // --- Selection Logic: Check Fit ---
+    // Check if Manhattan Quad "cuts" the mask (Significant Under-segmentation).
+    // If Manhattan Quad works, it's preferred (Perspective).
+    // If it fails (Many mask pixels outside), fallback to OBB (Enclosing).
+
+    // Optimization: Inflate the Manhattan Quad slightly for the check.
+    // This handles anti-aliasing or slight edge noise that would otherwise count as "missed".
+    // We want to penalize *gross* mismatches (concave shapes), not 1px border errors.
+
+    // 1. Calc Centroid
+    const cx = (tl.x + tr.x + br.x + bl.x) / 4
+    const cy = (tl.y + tr.y + br.y + bl.y) / 4
+
+    // 2. Inflate
+    const inflate = 5 // pixels
+    const testQuad = mQuad.map(p => {
+        const dx = p.x - cx
+        const dy = p.y - cy
+        const len = Math.sqrt(dx * dx + dy * dy)
+        if (len === 0) return p
+        return {
+            x: p.x + (dx / len) * inflate,
+            y: p.y + (dy / len) * inflate
+        }
+    })
+
+    let missedPixels = 0
+    let checkCount = 0
+
+    // Helper: Point in Polygon (Ray casting)
+    function isInside(p, polygon) {
+        let inside = false
+        for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+            const xi = polygon[i].x, yi = polygon[i].y
+            const xj = polygon[j].x, yj = polygon[j].y
+            const intersect = ((yi > p.y) !== (yj > p.y)) &&
+                (p.x < (xj - xi) * (p.y - yi) / (yj - yi) + xi)
+            if (intersect) inside = !inside
+        }
+        return inside
+    }
+
+    // Sample mask to check coverage
+    const checkStep = 8
+    for (let y = minY; y <= maxY; y += checkStep) {
+        for (let x = minX; x <= maxX; x += checkStep) {
+            if (imgData[(y * w + x) * 4 + 3] > 20) {
+                checkCount++
+                // Check against INFLATED quad
+                if (!isInside({ x, y }, testQuad)) {
+                    missedPixels++
+                }
+            }
+        }
+    }
+
+    const missRate = checkCount > 0 ? missedPixels / checkCount : 0
+
+    // Threshold: Increased to 3.0% to be more tolerant of slight curvature/perspective distortion.
+    // T-shirts usually miss > 10% when fitted with a tight quad.
+    const useOBB = missRate > 0.03
+
+    let newQuad = useOBB ? sortedOBB : mQuad
+    let newCPs = [null, null, null, null] // Reset CPs
+
+    // If empty or reset requested (Or just generally applying the fit)
+    if (currentQuad.length === 0 || forceReset) {
+        // Logic is same: we are SETTING the quad.
+    } else {
+        // Logic is same: we are REPLACING the quad with the fitted one.
+    }
 
     return { quad: newQuad, cps: newCPs }
 }
