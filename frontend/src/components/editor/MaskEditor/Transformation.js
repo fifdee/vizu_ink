@@ -219,6 +219,153 @@ export function fitTransformToMask(maskCanvas, maskCtx, currentQuad, currentCPs,
     return { quad: newQuad, cps: newCPs }
 }
 
+export function fitPrintAreaToMask(maskCtx, width, height, quad, safetyMargin = 0.15) {
+    const imgData = maskCtx.getImageData(0, 0, width, height).data
+
+    // Helper: Check if a UV point is inside the mask
+    const isUVInside = (u, v) => {
+        const p = getPointAtUV(u, v, quad)
+        const px = Math.floor(p.x)
+        const py = Math.floor(p.y)
+        if (px < 0 || px >= width || py < 0 || py >= height) return false
+        return imgData[(py * width + px) * 4 + 3] > 20
+    }
+
+    // 1. Find Seed (Center 0.5)
+    let seedU = 0.5, seedV = 0.5
+    if (!isUVInside(seedU, seedV)) {
+        const candidates = [
+            { u: 0.5, v: 0.4 }, { u: 0.5, v: 0.6 },
+            { u: 0.4, v: 0.5 }, { u: 0.6, v: 0.5 },
+            { u: 0.5, v: 0.3 }, { u: 0.5, v: 0.7 }
+        ]
+        const valid = candidates.find(c => isUVInside(c.u, c.v))
+        if (valid) {
+            seedU = valid.u; seedV = valid.v
+        } else {
+            return { x: 0.25, y: 0.25, w: 0.5, h: 0.5 }
+        }
+    }
+
+    // Shared Helper: Check if a strip is valid WITH TOLERANCE
+    const isStripValid = (u1, v1, u2, v2, side, val) => {
+        const uStart = side === 'left' || side === 'right' ? val : u1
+        const uEnd = side === 'left' || side === 'right' ? val : u2
+        const vStart = side === 'top' || side === 'bottom' ? val : v1
+        const vEnd = side === 'top' || side === 'bottom' ? val : v2
+
+        const checks = 20
+        let failures = 0
+        for (let i = 0; i <= checks; i++) {
+            const t = i / checks
+            const u = uStart + (uEnd - uStart) * t
+            const v = vStart + (vEnd - vStart) * t
+            if (!isUVInside(u, v)) failures++
+        }
+        return (failures / (checks + 1)) <= 0.1 // 10% tolerance
+    }
+
+    // CORE LOGIC: Run expansion with priority
+    const runExpansion = (priority) => {
+        let u1 = seedU, v1 = seedV, u2 = seedU, v2 = seedV
+        const step = 0.005
+        const maxIter = 200
+        
+        const expandSide = (side) => {
+             if (side === 'left') {
+                 if (u1 - step > 0 && isStripValid(u1, v1, u2, v2, 'left', u1 - step)) { u1 -= step; return true; }
+             } else if (side === 'right') {
+                 if (u2 + step < 1 && isStripValid(u1, v1, u2, v2, 'right', u2 + step)) { u2 += step; return true; }
+             } else if (side === 'top') {
+                 if (v1 - step > 0 && isStripValid(u1, v1, u2, v2, 'top', v1 - step)) { v1 -= step; return true; }
+             } else if (side === 'bottom') {
+                 if (v2 + step < 1 && isStripValid(u1, v1, u2, v2, 'bottom', v2 + step)) { v2 += step; return true; }
+             }
+             return false
+        }
+
+        let blockedL = false, blockedR = false, blockedT = false, blockedB = false
+        
+        // Loop 1: Priority
+        for (let i = 0; i < maxIter; i++) {
+            let expanded = false
+            if (priority === 'vertical' || priority === 'balanced') {
+                if (!blockedT && expandSide('top')) expanded = true; else blockedT = true;
+                if (!blockedB && expandSide('bottom')) expanded = true; else blockedB = true;
+            }
+            if (priority === 'horizontal' || priority === 'balanced') {
+                if (!blockedL && expandSide('left')) expanded = true; else blockedL = true;
+                if (!blockedR && expandSide('right')) expanded = true; else blockedR = true;
+            }
+            if (!expanded && priority !== 'balanced') break 
+            if (!expanded && priority === 'balanced') break 
+        }
+        
+        // Loop 2: Remainder
+        if (priority !== 'balanced') {
+            if (priority === 'vertical') { blockedL = false; blockedR = false; }
+            if (priority === 'horizontal') { blockedT = false; blockedB = false; }
+
+            for (let i = 0; i < maxIter; i++) {
+                let expanded = false
+                if (priority === 'vertical') {
+                     if (!blockedL && expandSide('left')) expanded = true; else blockedL = true;
+                     if (!blockedR && expandSide('right')) expanded = true; else blockedR = true;
+                } else if (priority === 'horizontal') {
+                    if (!blockedT && expandSide('top')) expanded = true; else blockedT = true;
+                    if (!blockedB && expandSide('bottom')) expanded = true; else blockedB = true;
+                }
+                if (!expanded) break
+            }
+        }
+        
+        return { u1, v1, u2, v2, area: (u2 - u1) * (v2 - v1) }
+    }
+
+    // Run Strategies
+    const rV = runExpansion('vertical')   // Prefer Tall (Torso)
+    const rH = runExpansion('horizontal') // Prefer Wide (Sleeves)
+    const rB = runExpansion('balanced')   // Standard
+
+    // SELECT WINNER
+    // Simple Area maximization fails for T-shirts because the "Sleeve Strip" (Horizontal) 
+    // can technically be larger in pixel area than the "Torso Box" (Vertical).
+    // However, users semantically prefer the Torso Box.
+    // HEURISTIC: Prefer Vertical/Balanced result unless Horizontal is SIGNIFICANTLY larger.
+    
+    // 1. Start with Vertical result as baseline
+    let best = rV
+    
+    // 2. Check Balanced (Usually similar to V or H, but if it found a weird median)
+    if (rB.area > best.area * 1.1) best = rB; // Only switch if 10% better
+
+    // 3. Check Horizontal
+    // The Sleeve Strip is usually only ~10-15% bigger than Torso but keeps bad aspect ratio.
+    // We require Horizontal to be > 25% bigger to win, implying the object IS a wide rectangle.
+    if (rH.area > best.area * 1.25) best = rH;
+
+    let winner = best
+
+    // 4. Apply safety margin to Winner
+    const w = winner.u2 - winner.u1
+    const h = winner.v2 - winner.v1
+
+    // Margins: Symmetric 15%
+    const safetyMarginX = 0.15
+    const safetyMarginY = 0.15
+
+    const pw = w * (safetyMarginX / 2)
+    const ph = h * (safetyMarginY / 2)
+
+    return {
+        x: Math.max(0, winner.u1 + pw),
+        y: Math.max(0, winner.v1 + ph),
+        w: Math.max(0.01, w - pw * 2),
+        h: Math.max(0.01, h - ph * 2)
+    }
+}
+
+
 export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
     const {
         maskQuadrilateral, maskControlPoints, warpVectors, printArea,
@@ -702,7 +849,7 @@ function refineEdge(canvas, erosion = 2, blur = 1) {
         maskCtx.drawImage(canvas, 0, -i)
     }
 
-    // 3. Blur Mask (Smooth)
+    // 3. Blur Alpha (Softness)
     const blurCanvas = document.createElement('canvas')
     blurCanvas.width = width
     blurCanvas.height = height
@@ -710,13 +857,13 @@ function refineEdge(canvas, erosion = 2, blur = 1) {
     blurCtx.filter = `blur(${blur}px)`
     blurCtx.drawImage(maskCanvas, 0, 0)
 
-    // 4. Apply Mask to Original
+    // 4. Composite Original RGB with New Alpha
     const resultCanvas = document.createElement('canvas')
     resultCanvas.width = width
     resultCanvas.height = height
     const resultCtx = resultCanvas.getContext('2d')
-    resultCtx.drawImage(canvas, 0, 0)
 
+    resultCtx.drawImage(canvas, 0, 0)
     resultCtx.globalCompositeOperation = 'destination-in'
     resultCtx.drawImage(blurCanvas, 0, 0)
 

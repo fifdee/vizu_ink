@@ -335,7 +335,7 @@ export function createEditorUI(callbacks) {
   const resetPrintAreaBtn = document.createElement('button')
   resetPrintAreaBtn.id = 'reset-print-area'
   resetPrintAreaBtn.className = 'w-full py-1.5 text-xs text-gray-600 bg-gray-100 hover:bg-gray-200 rounded border border-gray-200'
-  resetPrintAreaBtn.textContent = 'Reset to Full Area'
+  resetPrintAreaBtn.textContent = 'Fit to Mask'
   printAreaTools.appendChild(resetPrintAreaBtn)
   printAreaSection.appendChild(printAreaTools)
   transformControls.appendChild(printAreaSection)

@@ -10,7 +10,7 @@ import { segmentationService } from '../../../services/segmentationService.js'
 import { createEditorUI } from './UI.js'
 import { HistoryManager, captureState, restoreState } from './History.js'
 import { drawOnMask, handleMagicWand, drawPoly, drawShape, handleFloodFill } from './ClippingMask.js'
-import { fitTransformToMask, generatePreview } from './Transformation.js'
+import { fitTransformToMask, generatePreview, fitPrintAreaToMask } from './Transformation.js'
 import { getPointAtUV, getShapeBoundingBox, checkMaskCoverage, drawSmoothPath, getUVAtPoint, calculateBoundaryPoints } from './Shared.js'
 import { upscaleMockup, getMockupDetail } from '../../../services/mockupApi.js'
 
@@ -1177,7 +1177,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
     }
 
     elements.resetPrintAreaBtn.onclick = () => {
-        state.printArea = { x: 0, y: 0, w: 1, h: 1 }
+        const res = fitPrintAreaToMask(maskCtx, maskCanvas.width, maskCanvas.height, state.maskQuadrilateral)
+        state.printArea = res
         draw()
         needsPerspectiveUpdate = true
         requestAnimationFrame(updateTransform)
