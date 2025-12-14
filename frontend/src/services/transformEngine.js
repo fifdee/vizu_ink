@@ -525,7 +525,8 @@ export const transformEngine = {
       return { x, y };
     };
 
-    const segments = 100;
+    // Dynamic Mesh Resolution: Target ~15px per segment for smooth curves, max 256 for performance.
+    const segments = Math.min(256, Math.max(30, Math.floor(width / 15)));
     const geometry = new THREE.BufferGeometry();
     const positions = [];
     const uvs = [];
@@ -691,40 +692,37 @@ export const transformEngine = {
 
 
             if (maskSafetyFactor > 0.01) {
-              // Calculate luminance (0-255)
-              const lum = displacementMap.data[idx] * 0.299 + displacementMap.data[idx + 1] * 0.587 + displacementMap.data[idx + 2] * 0.114;
+              // Resolution-Aware Scaling: Baseline is 1000px width.
+              const resolutionScale = width / 1000;
 
-              // Calculate gradient (Alpha-Aware via Mask)
-              let lumX = lum;
-              let lumY = lum;
-
-              // Helper for safe luminance sample
+              // Helper for safe luminance sample (Integer Snapping)
               const getSafeLum = (sx, sy) => {
-                const sIdx = (sy * displacementMap.width + sx) * 4;
-                // If mask exists and is invalid, return current pixel's lum to get 0 gradient
-                if (displacementMapMask && displacementMapMask.data[sIdx + 3] < 20) return lum;
+                const ix = Math.floor(sx);
+                const iy = Math.floor(sy);
+                if (ix < 0 || ix >= displacementMap.width || iy < 0 || iy >= displacementMap.height) return 128;
+                const sIdx = (iy * displacementMap.width + ix) * 4;
+                if (displacementMapMask && displacementMapMask.data[sIdx + 3] < 20) return 128; // Masked = Neutral
                 return displacementMap.data[sIdx] * 0.299 + displacementMap.data[sIdx + 1] * 0.587 + displacementMap.data[sIdx + 2] * 0.114;
               };
 
-              if (mapX + 1 < displacementMap.width) {
-                lumX = getSafeLum(mapX + 1, mapY);
-              }
-              if (mapY + 1 < displacementMap.height) {
-                lumY = getSafeLum(mapX, mapY + 1);
-              }
+              // Scale gradient sampling offset
+              // Updated to 7.0 for stronger smoothing
+              const offset = 7.0 * resolutionScale;
 
-              // Displacement based on gradient with edge attenuation
-              const dX = (lumX - lum) / 255;
-              const dY = (lumY - lum) / 255;
+              const lumL = getSafeLum(mapX - offset, mapY);
+              const lumR = getSafeLum(mapX + offset, mapY);
+              const lumU = getSafeLum(mapX, mapY - offset);
+              const lumD = getSafeLum(mapX, mapY + offset);
+
+              // Normalize gradient
+              const dX = (lumR - lumL) / (255 * 2 * offset);
+              const dY = (lumD - lumU) / (255 * 2 * offset);
 
               // Clamp displacement to prevent extreme values that cause folds
-              // Resolution-Aware Scaling: Baseline is 1000px width.
-              const resolutionScale = width / 1000;
-              const maxDisplacement = 10 * resolutionScale; // Maximum pixel displacement scaled
+              const maxDisplacement = 10 * resolutionScale;
 
-              // Combine Factors: Global Scale * Edge Attenuation * Mask Safety * Resolution Scale
-              // We scale the strength itself so the effect is proportional to specific resolution
-              const strength = displacementScale * 5.0 * edgeFactor * maskSafetyFactor * resolutionScale;
+              // Combine Factors with Quadratic Scaling
+              const strength = displacementScale * 5.0 * edgeFactor * maskSafetyFactor * resolutionScale * resolutionScale;
 
               const dispX = Math.max(-maxDisplacement, Math.min(maxDisplacement, dX * strength));
               const dispY = Math.max(-maxDisplacement, Math.min(maxDisplacement, dY * strength));
@@ -918,7 +916,9 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
   texture.wrapT = THREE.ClampToEdgeWrapping;
 
   const geometry = new THREE.BufferGeometry();
-  const segments = 100;
+  // Dynamic Mesh Resolution: Target ~15px per segment for smooth curves, max 256 for performance.
+  const segments = Math.min(256, Math.max(30, Math.floor(width / 15)));
+  console.log('DEBUG_MESH_RES', { width, segments });
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -989,13 +989,15 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
           const idx = (iY * displacementMap.width + iX) * 4;
 
           // Calculate Mask Safety Factor (Dead Zone + Smooth Fade)
-          // Calculate Mask Safety Factor (Dead Zone + Smooth Fade)
+          // Resolution-Aware Scaling: Baseline is 1000px width.
+          const resolutionScale = width / 1000;
+
           let maskSafetyFactor = 1.0;
           if (displacementMapMask) {
             try {
-              const deadZoneRadius = 4; // Pixels from edge with 0 displacement
-              const fadeRadius = 12;    // Pixels over which to ramp up strength
-              const maxCheckDist = deadZoneRadius + fadeRadius;
+              const deadZoneRadius = 4 * resolutionScale; // Pixels from edge with 0 displacement (Scaled)
+              const fadeRadius = 12 * resolutionScale;    // Pixels over which to ramp up strength (Scaled)
+              const maxCheckDist = Math.ceil(deadZoneRadius + fadeRadius);
               let minDist = maxCheckDist;
 
               const checkValid = (cx, cy) => {
@@ -1073,9 +1075,13 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
 
             const centerLum = getInterpolatedLum(mapX, mapY);
 
+            // Resolution scale already defined above
+
             // Calculate Gradients (Central Difference for smoothness)
-            // Sample +/- 2 pixels to reduce noise
-            const offset = 2.0;
+            // Scale offset by resolution to attenuate noise (Low-pass filter)
+            // Updated to 7.0 for even stronger smoothing as requested
+            const offset = 7.0 * resolutionScale;
+
             const lumL = getInterpolatedLum(Math.max(0, mapX - offset), mapY);
             const lumR = getInterpolatedLum(Math.min(displacementMap.width - 1, mapX + offset), mapY);
             const lumU = getInterpolatedLum(mapX, Math.max(0, mapY - offset));
@@ -1085,13 +1091,12 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
             const dY = (lumD - lumU) / (255 * 2 * offset);
 
             // Soft Clamping (Tanh-like)
-            // Resolution-Aware Scaling: Baseline is 1000px width.
-            const resolutionScale = width / 1000;
             const maxDisplacement = 15 * resolutionScale;
 
             // Apply resolution scale to strength so visual intensity is constant across resolutions
-            const rawDispX = dX * displacementScale * 5.0 * edgeFactor * maskSafetyFactor * resolutionScale;
-            const rawDispY = dY * displacementScale * 5.0 * edgeFactor * maskSafetyFactor * resolutionScale;
+            // Quadratic scaling required to verify relative size preservation
+            const rawDispX = dX * displacementScale * 5.0 * edgeFactor * maskSafetyFactor * resolutionScale * resolutionScale;
+            const rawDispY = dY * displacementScale * 5.0 * edgeFactor * maskSafetyFactor * resolutionScale * resolutionScale;
 
             const dispX = maxDisplacement * Math.tanh(rawDispX / maxDisplacement);
             const dispY = maxDisplacement * Math.tanh(rawDispY / maxDisplacement);
