@@ -1267,7 +1267,7 @@ export async function generateDisplacementMapWebGL(img, width, height, exclusion
   return ctx.getImageData(0, 0, width, height);
 }
 
-export async function applyAlphaSmoothingWebGL(canvas, contrast = 2.5) {
+export async function applyAlphaSmoothingWebGL(canvas, contrast = 2.5, threshold = 0.5) {
   const width = canvas.width;
   const height = canvas.height;
   const renderer = await globalRendererPool.acquire(width, height);
@@ -1280,7 +1280,8 @@ export async function applyAlphaSmoothingWebGL(canvas, contrast = 2.5) {
     smoothingMaterial = new THREE.ShaderMaterial({
       uniforms: {
         tDiffuse: { value: null },
-        contrast: { value: 2.5 }
+        contrast: { value: 2.5 },
+        threshold: { value: 0.5 }
       },
       vertexShader: `
         varying vec2 vUv;
@@ -1292,14 +1293,17 @@ export async function applyAlphaSmoothingWebGL(canvas, contrast = 2.5) {
       fragmentShader: `
         uniform sampler2D tDiffuse;
         uniform float contrast;
+        uniform float threshold;
         varying vec2 vUv;
         void main() {
           vec4 color = texture2D(tDiffuse, vUv);
           float alpha = color.a;
           if (alpha > 0.0 && alpha < 1.0) {
-             float val = alpha - 0.5;
+             // Pivot around threshold (default 0.5)
+             // If threshold is 0.6, alpha must be > 0.6 to stay opaque. This shrinks the mask.
+             float val = alpha - threshold;
              val = val * contrast;
-             val = val + 0.5;
+             val = val + 0.5; // Remap to 0-1 range center
              alpha = clamp(val, 0.0, 1.0);
           }
           gl_FragColor = vec4(color.rgb, alpha);
@@ -1318,6 +1322,7 @@ export async function applyAlphaSmoothingWebGL(canvas, contrast = 2.5) {
 
   smoothingMaterial.uniforms.tDiffuse.value = texture;
   smoothingMaterial.uniforms.contrast.value = contrast;
+  smoothingMaterial.uniforms.threshold.value = threshold;
 
   renderer.render(smoothingScene, smoothingCamera);
 

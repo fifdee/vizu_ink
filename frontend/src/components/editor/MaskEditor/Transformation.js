@@ -437,14 +437,17 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
 
     // Prepare Mask (Smoothed if needed)
     let effectiveMaskCanvas = maskCanvas
-    const softness = edgeSoftness || 0
+    // Default to 1.0 if undefined (match mockupRenderer)
+    const softness = (edgeSoftness !== undefined) ? edgeSoftness : 1.0;
+
     if (softness > 0) {
         const smoothed = document.createElement('canvas')
         smoothed.width = previewCanvas.width
         smoothed.height = previewCanvas.height
         const sCtx = smoothed.getContext('2d')
         sCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
-        applySmartSmoothing(sCtx, previewCanvas.width, previewCanvas.height, softness)
+        // Pass defaults (Contrast 1.0, Threshold 0.6)
+        await applySmartSmoothing(sCtx, previewCanvas.width, previewCanvas.height, softness, 1.0, 0.6)
         effectiveMaskCanvas = smoothed
     }
 
@@ -662,8 +665,8 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         }
 
         // Refine Edges
-        const erosion = 0 // Disable erosion for preview to prevent black halos
-        transformedCanvas = refineEdge(transformedCanvas, erosion, 1)
+        const erosion = 0 // Disable erosion for preview to prevent black halos/gaps
+        // transformedCanvas = refineEdge(transformedCanvas, erosion, 1)
 
         if (shouldUseRealImage) {
             // SCENARIO 1: Real Image. Apply Masking & Shading.
@@ -738,16 +741,13 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         shadingCtx.drawImage(effectiveMaskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
 
         // Erode the mask for shading to avoid edge artifacts (black halos from background)
-        // Note: refineEdge here returns a new canvas. maskCanvas is effectively 0,0...
-        // Wait, shadingCanvas holds the FULL shading layer.
-        // We clipped it to transformedCanvas (Product).
-        // Now we apply refineEdge.
-        const safeShadingMask = refineEdge(shadingCanvas, 2, 0) // Erode by 2px
+        // DISABLED: Matches Generator fix. Erosion causes light halo/gap.
+        // const safeShadingMask = refineEdge(shadingCanvas, 2, 0) // Erode by 2px
 
         prevCtx.save()
         prevCtx.globalCompositeOperation = 'hard-light'
         prevCtx.globalAlpha = 1.0
-        prevCtx.drawImage(safeShadingMask, 0, 0)
+        prevCtx.drawImage(shadingCanvas, 0, 0)
         prevCtx.restore()
 
         // Shared Logic: Generate Texture Layer
@@ -759,6 +759,7 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
             texCtx.drawImage(transformedCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
         }
 
+        texCtx.globalCompositeOperation = 'destination-in'
         texCtx.globalCompositeOperation = 'destination-in'
         texCtx.drawImage(effectiveMaskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
 

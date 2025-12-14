@@ -335,10 +335,13 @@ export async function renderMockup(mockup, productImg, options = {}) {
             }
 
             // Refine Edges
-            const erosion = fit === 'cover' ? 1 : 0
-            console.time('refineEdge Product')
-            transformedCanvas = refineEdge(transformedCanvas, erosion, 1)
-            console.timeEnd('refineEdge Product')
+            // DISABLE CONTENT EROSION:
+            // Eroding the content before masking causes it to pull away from the mask edge, creating a light gap/halo.
+            // We rely on the high-quality clipping mask (smoothed) to define the edge.
+            const erosion = 0
+            // console.time('refineEdge Product')
+            // transformedCanvas = refineEdge(transformedCanvas, erosion, 1)
+            // console.timeEnd('refineEdge Product')
 
             const productLayer = document.createElement('canvas')
             productLayer.width = canvas.width
@@ -387,21 +390,16 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 else sCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
             }
 
-            // Mask Edge Safety (Erode shading mask slightly to avoid halos)
-            // Just like Editor: refineEdge(effectiveMaskCanvas, 2, 0)
-            // But here our shadingCanvas IS the "masked shading layer".
-            // Wait, we haven't masked it yet in the render loop?
-            // `baseShading` comes from `_computeLightingLayers` where `maskLayer` was called (Line 673).
-            // So it is already masked.
-            // But is it eroded?
-            // Editor erodes the MASK used to draw the shading.
-            // Here we should probably erode the *Shading Layer Alpha*.
-            const safeShading = refineEdge(shadingCanvas, 2, 0)
+            // Mask Edge Safety:
+            // We previously eroded here, but now we use maskLayer(erosion=0.75) upstream in _computeLightingLayers.
+            // Further erosion here causes "light halo" artifacts by shrinking shading inside the product.
+            // So we use shadingCanvas directly.
+            // const safeShading = refineEdge(shadingCanvas, 2, 0)
 
             ctx.save()
             ctx.globalCompositeOperation = 'hard-light' // Match Editor
             ctx.globalAlpha = 1.0
-            ctx.drawImage(safeShading, 0, 0)
+            ctx.drawImage(shadingCanvas, 0, 0)
             ctx.restore()
             console.timeEnd('Shading Blend')
 
@@ -554,7 +552,7 @@ async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, li
     // Create unique key (include baseImg src if different to invalidate on swap, though baseImg usually static per mock)
     let key = `${lightingImg.src}-${maskImg ? maskImg.src : 'nomask'}-${outputWidth}x${outputHeight}`
     if (config.mask && config.mask.points) key += JSON.stringify(config.mask.points)
-    key += '-v4' // Bump version for lighting logic change
+    key += '-v18' // Bump version for erosion return
 
     if (layerCache.has(key)) {
         // console.log('Using Cached Lighting Layers')
@@ -674,6 +672,7 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
     // So we don't blur.
 
     // Mask Shading (Generic Mask)
+    // Unified Masking: Matches Product layer to prevent unshaded ring artifacts.
     await maskLayer(shadingCanvas, maskImg, config)
 
 
@@ -748,10 +747,15 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
     return result
 }
 
-async function maskLayer(layerCanvas, maskImg, config) {
+async function maskLayer(layerCanvas, maskImg, config, opts = {}) {
     const ctx = layerCanvas.getContext('2d')
     ctx.globalCompositeOperation = 'destination-in'
-    const edgeSoftness = config.mask?.edgeSoftness || 0
+    // Default to 1.0 for crisp AA + Dilation
+    const edgeSoftness = (config.mask?.edgeSoftness !== undefined) ? config.mask.edgeSoftness : 1.0;
+
+    // Override defaults with opts
+    const contrast = opts.contrast !== undefined ? opts.contrast : 1.0
+    const threshold = opts.threshold !== undefined ? opts.threshold : 0.6 // Default: Slight Erosion (0.6) to prevent Halo
 
     // Apply Smart Smoothing instead of simple blur
     if (edgeSoftness > 0) {
@@ -773,7 +777,7 @@ async function maskLayer(layerCanvas, maskImg, config) {
         }
 
         // console.time('applySmartSmoothing')
-        await applySmartSmoothing(mCtx, layerCanvas.width, layerCanvas.height, edgeSoftness)
+        await applySmartSmoothing(mCtx, layerCanvas.width, layerCanvas.height, edgeSoftness, contrast, threshold)
         // console.timeEnd('applySmartSmoothing')
 
         ctx.drawImage(maskCanvas, 0, 0)
@@ -917,7 +921,7 @@ function refineEdge(canvas, erosion = 2, blur = 1) {
     return resultCanvas
 }
 
-export async function applySmartSmoothing(ctx, width, height, radius) {
+export async function applySmartSmoothing(ctx, width, height, radius, contrast = 1.0, threshold = 0.6) {
     // Scale radius based on resolution (relative to 1024px)
     // This ensures that "1px" looks the same on a 4k image as it does on a 1k image.
     const maxDim = Math.max(width, height)
@@ -936,10 +940,12 @@ export async function applySmartSmoothing(ctx, width, height, radius) {
     ctx.drawImage(tempCanvas, 0, 0)
     ctx.filter = 'none'
 
-    // 2. Apply Alpha Contrast (Tighten Edge)
+    // 2. Apply Alpha Contrast (Tighten Edge) + Erosion (Threshold)
+    // threshold: < 0.5 = Dilate (Expand), > 0.5 = Erode (Contract)
+
     // Use WebGL for performance
     try {
-        const result = await transformEngine.applyAlphaSmoothingWebGL(ctx.canvas, 2.5)
+        const result = await transformEngine.applyAlphaSmoothingWebGL(ctx.canvas, contrast, threshold)
         ctx.clearRect(0, 0, width, height)
         ctx.drawImage(result, 0, 0)
     } catch (e) {
@@ -947,15 +953,19 @@ export async function applySmartSmoothing(ctx, width, height, radius) {
         // Fallback or just skip
         const imgData = ctx.getImageData(0, 0, width, height)
         const data = imgData.data
-        const contrast = 2.5
 
         for (let i = 3; i < data.length; i += 4) {
             const alpha = data[i]
             if (alpha > 0 && alpha < 255) {
-                let val = alpha - 128
+                // Normalize to 0-1
+                let a = alpha / 255
+                // Pivot around threshold
+                let val = a - threshold
                 val = val * contrast
-                val = val + 128
-                data[i] = Math.max(0, Math.min(255, val))
+                val = val + 0.5
+                // Clamp
+                a = Math.max(0, Math.min(1, val))
+                data[i] = a * 255
             }
         }
         ctx.putImageData(imgData, 0, 0)
