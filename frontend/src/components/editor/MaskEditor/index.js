@@ -144,6 +144,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             if (layer.config.transform) {
                 if (layer.config.transform.warpVectors) layer.warpVectors = layer.config.transform.warpVectors.map(v => ({ ...v }))
                 if (layer.config.transform.printArea) layer.printArea = { ...layer.config.transform.printArea }
+                if (layer.config.transform.displacementScale) layer.displacementScale = layer.config.transform.displacementScale
                 if (layer.config.transform.productColor) layer.productColor = layer.config.transform.productColor
             }
         }

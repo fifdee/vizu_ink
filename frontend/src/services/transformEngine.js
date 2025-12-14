@@ -227,6 +227,7 @@ function getTextureUVs(imageAspect, quadAspect, fit, verticalAlign = 'center', h
   // For 'fit' mode, the image is already padded to match the quad aspect ratio
   // so we sample the full texture (0,0,1,1).
 
+  console.log('DEBUG_UV', { imageAspect, quadAspect, fit, verticalAlign, horizontalAlign, offsets, result: { uv_x, uv_y, uv_w, uv_h } });
   return { uv_x, uv_y, uv_w, uv_h };
 }
 
@@ -350,7 +351,7 @@ export const transformEngine = {
       return image
     }
 
-    let { type, targetPoints, bendConfig, warpVectors = [], fit = 'cover', position = 'center', verticalAlign, horizontalAlign, canvasWidth, canvasHeight, placement, offsets = { x: 0, y: 0 } } = transformConfig
+    let { type, targetPoints, bendConfig, warpVectors = [], fit = 'cover', position = 'center', verticalAlign, horizontalAlign, canvasWidth, canvasHeight, placement, offsets = { x: 0, y: 0 }, displacementMapMask } = transformConfig
 
     // Backward compatibility for position
     if (!verticalAlign) {
@@ -477,7 +478,7 @@ export const transformEngine = {
 
     if (type === 'perspective' && targetPoints) {
       try {
-        return await applyPerspectiveTransform(imageToTransform, targetPoints, fit, canvasWidth, canvasHeight, warpVectors, verticalAlign, horizontalAlign, transformConfig.displacementMap, transformConfig.displacementScale, transformConfig.debug, transformConfig.showGrid, transformConfig.edgeBuffer, offsets)
+        return await applyPerspectiveTransform(imageToTransform, targetPoints, fit, canvasWidth, canvasHeight, warpVectors, verticalAlign, horizontalAlign, transformConfig.displacementMap, transformConfig.displacementMapMask, transformConfig.displacementScale, transformConfig.debug, transformConfig.showGrid, transformConfig.edgeBuffer, offsets)
       } catch (error) {
         console.error('Error applying perspective transform:', error)
         return image
@@ -506,13 +507,12 @@ export const transformEngine = {
 
 
   async applyBendTransform(image, transformConfig) {
-    const { bendConfig, warpVectors, fit = 'cover', verticalAlign = 'center', horizontalAlign = 'center', canvasWidth, canvasHeight, displacementMap, displacementScale = 0, debug = false, showGrid = false, edgeBuffer = 0, offsets = { x: 0, y: 0 } } = transformConfig;
+    const { bendConfig, warpVectors, fit = 'cover', verticalAlign = 'center', horizontalAlign = 'center', canvasWidth, canvasHeight, displacementMap, displacementMapMask, displacementScale = 0, debug = false, showGrid = false, edgeBuffer = 0, offsets = { x: 0, y: 0 } } = transformConfig;
     console.log('applyBendTransform', { debug, showGrid, displacementScale, hasDisplacementMap: !!displacementMap, edgeBuffer });
     const { points: maskQuadrilateral, controlPoints } = bendConfig;
 
     const width = canvasWidth;
     const height = canvasHeight;
-    // const canvas = createHTMLCanvas(width, height); // Removed in favor of shared renderer
     const renderer = createRenderer(width, height);
 
     const scene = new THREE.Scene();
@@ -525,7 +525,7 @@ export const transformEngine = {
       return { x, y };
     };
 
-    const segments = 32;
+    const segments = 100;
     const geometry = new THREE.BufferGeometry();
     const positions = [];
     const uvs = [];
@@ -558,25 +558,51 @@ export const transformEngine = {
     // Use the position in UV calculation
     const { uv_x, uv_y, uv_w, uv_h } = getTextureUVs(imageAspect, quadAspect, fit, verticalAlign, horizontalAlign, offsets);
 
+    // Pre-compute edge curves for boundary constraint
+    const edgeSamples = segments + 1;
+    const topEdge = [];
+    const bottomEdge = [];
+    const leftEdge = [];
+    const rightEdge = [];
+
+    for (let i = 0; i < edgeSamples; i++) {
+      const t = i / segments;
+      topEdge.push(cp0 ? getQuadraticBezierPoint(p0, cp0, p1, t) : { x: p0.x * (1 - t) + p1.x * t, y: p0.y * (1 - t) + p1.y * t });
+      bottomEdge.push(cp2 ? getQuadraticBezierPoint(p3, cp2, p2, t) : { x: p3.x * (1 - t) + p2.x * t, y: p3.y * (1 - t) + p2.y * t });
+      const t_vert = 1 - t;
+      leftEdge.push(cp3 ? getQuadraticBezierPoint(p0, cp3, p3, t_vert) : { x: p0.x * (1 - t_vert) + p3.x * t_vert, y: p0.y * (1 - t_vert) + p3.y * t_vert });
+      rightEdge.push(cp1 ? getQuadraticBezierPoint(p1, cp1, p2, t_vert) : { x: p1.x * (1 - t_vert) + p2.x * t_vert, y: p1.y * (1 - t_vert) + p2.y * t_vert });
+    }
+
     for (let j = 0; j <= segments; j++) {
       const v = j / segments;
       for (let i = 0; i <= segments; i++) {
         const u = i / segments;
 
-        const top_point = cp0 ? getQuadraticBezierPoint(p0, cp0, p1, u) : { x: p0.x * (1 - u) + p1.x * u, y: p0.y * (1 - u) + p1.y * u };
-        const bottom_point = cp2 ? getQuadraticBezierPoint(p3, cp2, p2, u) : { x: p3.x * (1 - u) + p2.x * u, y: p3.y * (1 - u) + p2.y * u };
+        // Get pre-computed edge points
+        const top_point = topEdge[i];
+        const bottom_point = bottomEdge[i];
 
-        const t_vert = 1 - v;
-        const left_point = cp3 ? getQuadraticBezierPoint(p0, cp3, p3, t_vert) : { x: p0.x * (1 - t_vert) + p3.x * t_vert, y: p0.y * (1 - t_vert) + p3.y * t_vert };
-        const right_point = cp1 ? getQuadraticBezierPoint(p1, cp1, p2, t_vert) : { x: p1.x * (1 - t_vert) + p2.x * t_vert, y: p1.y * (1 - t_vert) + p2.y * t_vert };
+        // Simple ruled surface: linearly interpolate between top and bottom curves
+        // This guarantees no folding as long as the curves don't intersect
+        let x = (1 - v) * top_point.x + v * bottom_point.x;
+        let y = (1 - v) * top_point.y + v * bottom_point.y;
 
-        let x = v * top_point.x + (1 - v) * bottom_point.x + (1 - u) * left_point.x + u * right_point.x
-          - ((1 - u) * v * p0.x + u * v * p1.x + u * (1 - v) * p2.x + (1 - u) * (1 - v) * p3.x);
-        let y = v * top_point.y + (1 - v) * bottom_point.y + (1 - u) * left_point.y + u * right_point.y
-          - ((1 - u) * v * p0.y + u * v * p1.y + u * (1 - v) * p2.y + (1 - u) * (1 - v) * p3.y);
+        // Calculate edge proximity factor (0 at edges, 1 in center)
+        // Use a larger margin to completely prevent displacement near boundaries
+        const edgeMargin = 0.15; // 15% margin from edges - more aggressive
+        const edgeFalloff = (val) => {
+          if (val < edgeMargin) return Math.pow(val / edgeMargin, 2); // Quadratic falloff
+          if (val > 1 - edgeMargin) return Math.pow((1 - val) / edgeMargin, 2);
+          return 1;
+        };
+        const edgeFactor = Math.min(edgeFalloff(u), edgeFalloff(v));
 
-        // Apply Warp Vectors (Displacement)
-        if (warpVectors && warpVectors.length > 0) {
+        // Skip all displacement effects if we're very close to the edge
+        const isNearEdge = u < 0.02 || u > 0.98 || v < 0.02 || v > 0.98;
+
+        // Apply Warp Vectors (Displacement) with edge attenuation
+        if (!isNearEdge && warpVectors && warpVectors.length > 0) {
           warpVectors.forEach(vec => {
             const startX = vec.start.x * width;
             const startY = vec.start.y * height;
@@ -589,43 +615,123 @@ export const transformEngine = {
             const radius = 100; // Influence radius
 
             if (dist < radius) {
-              const influence = (1 - dist / radius) ** 2;
+              const influence = (1 - dist / radius) ** 2 * edgeFactor;
               x += (endX - startX) * influence;
               y += (endY - startY) * influence;
             }
           });
         }
 
-        // Apply Displacement Map (Luminance-based)
-        if (displacementMap && displacementScale !== 0) {
+        // Apply Displacement Map (Luminance-based) with edge attenuation
+        // Completely skip if near edge to prevent boundary artifacts
+        if (!isNearEdge && displacementMap && displacementScale !== 0 && edgeFactor > 0.01) {
+          if (u > 0.49 && u < 0.51 && v > 0.49 && v < 0.51 && j % 10 === 0) {
+            console.log('Displacement Debug Center:', {
+              hasMask: !!displacementMapMask,
+              maskSize: displacementMapMask ? `${displacementMapMask.width}x${displacementMapMask.height}` : 'N/A'
+            });
+
+          }
           const mapX = Math.floor(x);
           const mapY = Math.floor(y);
           if (mapX >= 0 && mapX < displacementMap.width && mapY >= 0 && mapY < displacementMap.height) {
             const idx = (mapY * displacementMap.width + mapX) * 4;
-            // Calculate luminance (0-255)
-            const lum = displacementMap.data[idx] * 0.299 + displacementMap.data[idx + 1] * 0.587 + displacementMap.data[idx + 2] * 0.114;
 
-            // Calculate gradient (simple difference with neighbors)
-            let lumX = lum;
-            let lumY = lum;
+            // Calculate Mask Safety Factor (Dead Zone + Smooth Fade)
+            // Stricter logic: "Dead Zone" near edge has 0 displacement.
+            let maskSafetyFactor = 1.0;
+            if (displacementMapMask) {
+              const deadZoneRadius = 4; // Pixels from edge with 0 displacement
+              const fadeRadius = 12;    // Pixels over which to ramp up strength
+              const maxCheckDist = deadZoneRadius + fadeRadius;
 
-            if (mapX + 1 < displacementMap.width) {
-              const idxRight = (mapY * displacementMap.width + (mapX + 1)) * 4;
-              lumX = displacementMap.data[idxRight] * 0.299 + displacementMap.data[idxRight + 1] * 0.587 + displacementMap.data[idxRight + 2] * 0.114;
+              let minDist = maxCheckDist; // Initialize with max distance
+
+              const checkValid = (cx, cy) => {
+                if (cx < 0 || cx >= displacementMapMask.width || cy < 0 || cy >= displacementMapMask.height) return false;
+                // Check Alpha threshold (lowered to 20 to catch all visible pixels)
+                return displacementMapMask.data[(cy * displacementMapMask.width + cx) * 4 + 3] >= 20;
+              };
+
+              // 1. Check Center
+              if (!checkValid(mapX, mapY)) {
+                maskSafetyFactor = 0.0;
+              } else {
+                // 2. Scan neighborhood to find distance to nearest invalid pixel
+                // We use a box scan for efficiency, expanding in rings
+                for (let r = 1; r <= maxCheckDist; r++) {
+                  let ringValid = true;
+
+                  // Top & Bottom edges of box ring
+                  for (let dx = -r; dx <= r; dx++) {
+                    if (!checkValid(mapX + dx, mapY - r) || !checkValid(mapX + dx, mapY + r)) {
+                      ringValid = false; break;
+                    }
+                  }
+                  if (!ringValid) { minDist = r; break; }
+
+                  // Left & Right edges of box ring (excluding corners checked above)
+                  for (let dy = -r + 1; dy <= r - 1; dy++) {
+                    if (!checkValid(mapX - r, mapY + dy) || !checkValid(mapX + r, mapY + dy)) {
+                      ringValid = false; break;
+                    }
+                  }
+                  if (!ringValid) { minDist = r; break; }
+                }
+
+                // Calculate Factor based on Distance
+                if (minDist <= deadZoneRadius) {
+                  maskSafetyFactor = 0.0; // Strictly safe
+                } else {
+                  maskSafetyFactor = Math.min(1.0, (minDist - deadZoneRadius) / fadeRadius);
+                }
+              }
             }
-            if (mapY + 1 < displacementMap.height) {
-              const idxDown = ((mapY + 1) * displacementMap.width + mapX) * 4;
-              lumY = displacementMap.data[idxDown] * 0.299 + displacementMap.data[idxDown + 1] * 0.587 + displacementMap.data[idxDown + 2] * 0.114;
+
+
+
+            if (maskSafetyFactor > 0.01) {
+              // Calculate luminance (0-255)
+              const lum = displacementMap.data[idx] * 0.299 + displacementMap.data[idx + 1] * 0.587 + displacementMap.data[idx + 2] * 0.114;
+
+              // Calculate gradient (Alpha-Aware via Mask)
+              let lumX = lum;
+              let lumY = lum;
+
+              // Helper for safe luminance sample
+              const getSafeLum = (sx, sy) => {
+                const sIdx = (sy * displacementMap.width + sx) * 4;
+                // If mask exists and is invalid, return current pixel's lum to get 0 gradient
+                if (displacementMapMask && displacementMapMask.data[sIdx + 3] < 20) return lum;
+                return displacementMap.data[sIdx] * 0.299 + displacementMap.data[sIdx + 1] * 0.587 + displacementMap.data[sIdx + 2] * 0.114;
+              };
+
+              if (mapX + 1 < displacementMap.width) {
+                lumX = getSafeLum(mapX + 1, mapY);
+              }
+              if (mapY + 1 < displacementMap.height) {
+                lumY = getSafeLum(mapX, mapY + 1);
+              }
+
+              // Displacement based on gradient with edge attenuation
+              const dX = (lumX - lum) / 255;
+              const dY = (lumY - lum) / 255;
+
+              // Clamp displacement to prevent extreme values that cause folds
+              // Resolution-Aware Scaling: Baseline is 1000px width.
+              const resolutionScale = width / 1000;
+              const maxDisplacement = 10 * resolutionScale; // Maximum pixel displacement scaled
+
+              // Combine Factors: Global Scale * Edge Attenuation * Mask Safety * Resolution Scale
+              // We scale the strength itself so the effect is proportional to specific resolution
+              const strength = displacementScale * 5.0 * edgeFactor * maskSafetyFactor * resolutionScale;
+
+              const dispX = Math.max(-maxDisplacement, Math.min(maxDisplacement, dX * strength));
+              const dispY = Math.max(-maxDisplacement, Math.min(maxDisplacement, dY * strength));
+
+              x += dispX;
+              y += dispY;
             }
-
-            // Displacement based on gradient
-            const dX = (lumX - lum) / 255;
-            const dY = (lumY - lum) / 255;
-
-            const strength = displacementScale * 5.0;
-
-            x += dX * strength;
-            y += dY * strength;
           }
         }
 
@@ -751,8 +857,14 @@ export default transformEngine
 
 // Apply perspective transform using Three.js
 // Apply perspective transform using Three.js
-async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, canvasHeight, warpVectors = [], verticalAlign = 'center', horizontalAlign = 'center', displacementMap = null, displacementScale = 0, debug = false, showGrid = false, edgeBuffer = 0, offsets = { x: 0, y: 0 }) {
-  console.log('applyPerspectiveTransform', { debug, showGrid, displacementScale, hasDisplacementMap: !!displacementMap, edgeBuffer });
+async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, canvasHeight, warpVectors = [], verticalAlign = 'center', horizontalAlign = 'center', displacementMap = null, displacementMapMask = null, displacementScale = 0, debug = false, showGrid = false, edgeBuffer = 0, offsets = { x: 0, y: 0 }) {
+  console.log('DEBUG_ENTRY: applyPerspectiveTransform', {
+    displacementScale,
+    hasMap: !!displacementMap,
+    mapW: displacementMap?.width,
+    hasMask: !!displacementMapMask,
+    maskW: displacementMapMask?.width
+  });
   const convertFlatArrayToPoints = (flatArray) => {
     const points = []
     for (let i = 0; i < flatArray.length; i += 2) {
@@ -793,6 +905,7 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
   const centerY = (minTargetY + maxTargetY) / 2;
 
   // Use the position in UV calculation
+  console.log('DEBUG_PERSPECTIVE_SETUP', { imageAspect, quadAspect, fit });
   const { uv_x, uv_y, uv_w, uv_h } = getTextureUVs(imageAspect, quadAspect, fit, verticalAlign, horizontalAlign, offsets);
 
   const texture = new THREE.CanvasTexture(image)
@@ -800,12 +913,12 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
   texture.generateMipmaps = true
   texture.minFilter = THREE.LinearMipmapLinearFilter
   texture.anisotropy = renderer.capabilities.getMaxAnisotropy()
-  texture.flipY = false;
+  texture.flipY = true;
   texture.wrapS = THREE.ClampToEdgeWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
 
   const geometry = new THREE.BufferGeometry();
-  const segments = 32;
+  const segments = 100;
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -827,13 +940,25 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
       const left_point = { x: p0.x * (1 - t_vert) + p3.x * t_vert, y: p0.y * (1 - t_vert) + p3.y * t_vert };
       const right_point = { x: p1.x * (1 - t_vert) + p2.x * t_vert, y: p1.y * (1 - t_vert) + p2.y * t_vert };
 
-      let x = v * top_point.x + (1 - v) * bottom_point.x + (1 - u) * left_point.x + u * right_point.x
-        - ((1 - u) * v * p0.x + u * v * p1.x + u * (1 - v) * p2.x + (1 - u) * (1 - v) * p3.x);
-      let y = v * top_point.y + (1 - v) * bottom_point.y + (1 - u) * left_point.y + u * right_point.y
-        - ((1 - u) * v * p0.y + u * v * p1.y + u * (1 - v) * p2.y + (1 - u) * (1 - v) * p3.y);
+      // Bilinear interpolation for perspective (no curves)
+      let x = (1 - u) * (1 - v) * p0.x + u * (1 - v) * p1.x + u * v * p2.x + (1 - u) * v * p3.x;
+      let y = (1 - u) * (1 - v) * p0.y + u * (1 - v) * p1.y + u * v * p2.y + (1 - u) * v * p3.y;
 
-      // Apply Warp Vectors (Displacement)
-      if (warpVectors && warpVectors.length > 0) {
+      // Calculate edge proximity factor (0 at edges, 1 in center)
+      // Use a larger margin to completely prevent displacement near boundaries
+      const edgeMargin = 0.15; // 15% margin from edges
+      const edgeFalloff = (val) => {
+        if (val < edgeMargin) return Math.pow(val / edgeMargin, 2);
+        if (val > 1 - edgeMargin) return Math.pow((1 - val) / edgeMargin, 2);
+        return 1;
+      };
+      const edgeFactor = Math.min(edgeFalloff(u), edgeFalloff(v));
+
+      // Skip all displacement effects if we're very close to the edge
+      const isNearEdge = u < 0.02 || u > 0.98 || v < 0.02 || v > 0.98;
+
+      // Apply Warp Vectors (Displacement) with edge attenuation
+      if (!isNearEdge && warpVectors && warpVectors.length > 0) {
         warpVectors.forEach(vec => {
           const startX = vec.start.x * width;
           const startY = vec.start.y * height;
@@ -846,42 +971,134 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
           const radius = 100;
 
           if (dist < radius) {
-            const influence = (1 - dist / radius) ** 2;
+            const influence = (1 - dist / radius) ** 2 * edgeFactor;
             x += (endX - startX) * influence;
             y += (endY - startY) * influence;
           }
         });
       }
 
-      // Apply Displacement Map (Luminance-based)
-      if (displacementMap && displacementScale !== 0) {
-        const mapX = Math.floor(x);
-        const mapY = Math.floor(y);
+      // Apply Displacement Map (Luminance-based) with edge attenuation
+      if (!isNearEdge && displacementMap && displacementScale !== 0 && edgeFactor > 0.01) {
+        const mapX = x; // Keep float for interpolation
+        const mapY = y;
         if (mapX >= 0 && mapX < displacementMap.width && mapY >= 0 && mapY < displacementMap.height) {
-          const idx = (mapY * displacementMap.width + mapX) * 4;
-          // Calculate luminance (0-255)
-          const lum = displacementMap.data[idx] * 0.299 + displacementMap.data[idx + 1] * 0.587 + displacementMap.data[idx + 2] * 0.114;
+          // idx still needed for legacy logs or fallback, but actual interpolation uses mapX/mapY
+          const iX = Math.floor(mapX);
+          const iY = Math.floor(mapY);
+          const idx = (iY * displacementMap.width + iX) * 4;
 
-          // Calculate gradient
-          let lumX = lum;
-          let lumY = lum;
+          // Calculate Mask Safety Factor (Dead Zone + Smooth Fade)
+          // Calculate Mask Safety Factor (Dead Zone + Smooth Fade)
+          let maskSafetyFactor = 1.0;
+          if (displacementMapMask) {
+            try {
+              const deadZoneRadius = 4; // Pixels from edge with 0 displacement
+              const fadeRadius = 12;    // Pixels over which to ramp up strength
+              const maxCheckDist = deadZoneRadius + fadeRadius;
+              let minDist = maxCheckDist;
 
-          if (mapX + 1 < displacementMap.width) {
-            const idxRight = (mapY * displacementMap.width + (mapX + 1)) * 4;
-            lumX = displacementMap.data[idxRight] * 0.299 + displacementMap.data[idxRight + 1] * 0.587 + displacementMap.data[idxRight + 2] * 0.114;
+              const checkValid = (cx, cy) => {
+                const ix = Math.floor(cx);
+                const iy = Math.floor(cy);
+                if (ix < 0 || ix >= displacementMapMask.width || iy < 0 || iy >= displacementMapMask.height) return false;
+                // Check Alpha threshold
+                return displacementMapMask.data[(iy * displacementMapMask.width + ix) * 4 + 3] >= 20;
+              };
+
+              // Debug first center pixel
+              if (mapX === Math.floor(width / 2) && mapY === Math.floor(height / 2)) {
+                console.log('DEBUG_CENTER_PIXEL', { mapX, mapY, isValid: checkValid(mapX, mapY) });
+              }
+
+              // 1. Check Center
+              if (!checkValid(mapX, mapY)) {
+                maskSafetyFactor = 0.0;
+              } else {
+                // 2. Scan neighborhood
+                for (let r = 1; r <= maxCheckDist; r++) {
+                  let ringValid = true;
+                  for (let dx = -r; dx <= r; dx++) {
+                    if (!checkValid(mapX + dx, mapY - r) || !checkValid(mapX + dx, mapY + r)) {
+                      ringValid = false; break;
+                    }
+                  }
+                  if (!ringValid) { minDist = r; break; }
+                  for (let dy = -r + 1; dy <= r - 1; dy++) {
+                    if (!checkValid(mapX - r, mapY + dy) || !checkValid(mapX + r, mapY + dy)) {
+                      ringValid = false; break;
+                    }
+                  }
+                  if (!ringValid) { minDist = r; break; }
+                }
+
+                // Calculate Factor based on Distance - MOVED INSIDE ELSE
+                if (minDist <= deadZoneRadius) {
+                  maskSafetyFactor = 0.0; // Strictly safe
+                } else {
+                  maskSafetyFactor = Math.min(1.0, (minDist - deadZoneRadius) / fadeRadius);
+                }
+              }
+            } catch (e) {
+              console.warn('Mask safety check failed, defaulting to 1.0', e);
+              maskSafetyFactor = 1.0;
+            }
           }
-          if (mapY + 1 < displacementMap.height) {
-            const idxDown = ((mapY + 1) * displacementMap.width + mapX) * 4;
-            lumY = displacementMap.data[idxDown] * 0.299 + displacementMap.data[idxDown + 1] * 0.587 + displacementMap.data[idxDown + 2] * 0.114;
+          if (maskSafetyFactor > 0.01) {
+            // --- Bilinear Interpolation Helper ---
+            const getInterpolatedLum = (fx, fy) => {
+              const x0 = Math.floor(fx);
+              const y0 = Math.floor(fy);
+              const x1 = Math.min(x0 + 1, displacementMap.width - 1);
+              const y1 = Math.min(y0 + 1, displacementMap.height - 1);
+              const dx = fx - x0;
+              const dy = fy - y0;
+
+              const getLumAt = (px, py) => {
+                const idx = (py * displacementMap.width + px) * 4;
+                // Check exclusion mask if present (simple check)
+                if (displacementMapMask && displacementMapMask.data[(py * displacementMapMask.width + px) * 4 + 3] < 20) return 128; // Neutral gray
+                return displacementMap.data[idx] * 0.299 + displacementMap.data[idx + 1] * 0.587 + displacementMap.data[idx + 2] * 0.114;
+              };
+
+              const l00 = getLumAt(x0, y0);
+              const l10 = getLumAt(x1, y0);
+              const l01 = getLumAt(x0, y1);
+              const l11 = getLumAt(x1, y1);
+
+              const l0 = l00 * (1 - dx) + l10 * dx;
+              const l1 = l01 * (1 - dx) + l11 * dx;
+              return l0 * (1 - dy) + l1 * dy;
+            };
+
+            const centerLum = getInterpolatedLum(mapX, mapY);
+
+            // Calculate Gradients (Central Difference for smoothness)
+            // Sample +/- 2 pixels to reduce noise
+            const offset = 2.0;
+            const lumL = getInterpolatedLum(Math.max(0, mapX - offset), mapY);
+            const lumR = getInterpolatedLum(Math.min(displacementMap.width - 1, mapX + offset), mapY);
+            const lumU = getInterpolatedLum(mapX, Math.max(0, mapY - offset));
+            const lumD = getInterpolatedLum(mapX, Math.min(displacementMap.height - 1, mapY + offset));
+
+            const dX = (lumR - lumL) / (255 * 2 * offset); // Normalize
+            const dY = (lumD - lumU) / (255 * 2 * offset);
+
+            // Soft Clamping (Tanh-like)
+            // Resolution-Aware Scaling: Baseline is 1000px width.
+            const resolutionScale = width / 1000;
+            const maxDisplacement = 15 * resolutionScale;
+
+            // Apply resolution scale to strength so visual intensity is constant across resolutions
+            const rawDispX = dX * displacementScale * 5.0 * edgeFactor * maskSafetyFactor * resolutionScale;
+            const rawDispY = dY * displacementScale * 5.0 * edgeFactor * maskSafetyFactor * resolutionScale;
+
+            const dispX = maxDisplacement * Math.tanh(rawDispX / maxDisplacement);
+            const dispY = maxDisplacement * Math.tanh(rawDispY / maxDisplacement);
+
+            x += dispX;
+            y += dispY;
           }
-
-          const dX = (lumX - lum) / 255;
-          const dY = (lumY - lum) / 255;
-
-          const strength = displacementScale * 5.0;
-
-          x += dX * strength;
-          y += dY * strength;
         }
       }
 
@@ -922,7 +1139,15 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
 
-  const material = new THREE.MeshBasicMaterial({ map: debug ? null : texture, transparent: true, wireframe: debug, color: debug ? 0x00ff00 : 0xffffff });
+  console.log('DEBUG_MESH_GEN', { positions: positions.length, indices: indices.length, expected: (segments + 1) ** 2 * 3 });
+
+  const material = new THREE.MeshBasicMaterial({
+    map: debug ? null : texture,
+    transparent: true,
+    wireframe: debug,
+    color: debug ? 0x00ff00 : 0xffffff,
+    side: THREE.DoubleSide
+  });
   const mesh = new THREE.Mesh(geometry, material);
 
   scene.add(mesh)

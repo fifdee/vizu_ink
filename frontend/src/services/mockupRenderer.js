@@ -149,26 +149,28 @@ export async function renderMockup(mockup, productImg, options = {}) {
         layerProductCtx.drawImage(cleanProductImgCanvas, 0, 0)
 
         // --- Brightness Optimization (Per Layer) ---
-        console.time(`Layer ${layers.indexOf(layer)} Brightness`)
-        try {
-            // Use lightingImg for brightness calculations to match the lighting logic
-            const brightnessFactor = getBrightnessCorrection(lightingImg, maskImg, config)
-            if (brightnessFactor !== 1) {
-                const tempC = document.createElement('canvas')
-                tempC.width = layerProductCanvas.width
-                tempC.height = layerProductCanvas.height
-                const tempCtx = tempC.getContext('2d')
-                tempCtx.filter = `brightness(${brightnessFactor})`
-                tempCtx.drawImage(layerProductCanvas, 0, 0)
+        // console.time(`Layer ${layers.indexOf(layer)} Brightness`)
+        // try {
+        //     // Use lightingImg for brightness calculations to match the lighting logic
+        //     // DISABLED: This was causing over-brightness/washout on dark mockups.
+        //     // const brightnessFactor = getBrightnessCorrection(lightingImg, maskImg, config)
+        //     const brightnessFactor = 1
+        //     if (brightnessFactor !== 1) {
+        //         const tempC = document.createElement('canvas')
+        //         tempC.width = layerProductCanvas.width
+        //         tempC.height = layerProductCanvas.height
+        //         const tempCtx = tempC.getContext('2d')
+        //         tempCtx.filter = `brightness(${brightnessFactor})`
+        //         tempCtx.drawImage(layerProductCanvas, 0, 0)
 
-                layerProductCtx.clearRect(0, 0, layerProductCanvas.width, layerProductCanvas.height)
-                layerProductCtx.filter = 'none'
-                layerProductCtx.drawImage(tempC, 0, 0)
-            }
-        } catch (e) {
-            console.warn("Brightness correction failed", e)
-        }
-        console.timeEnd(`Layer ${layers.indexOf(layer)} Brightness`)
+        //         layerProductCtx.clearRect(0, 0, layerProductCanvas.width, layerProductCanvas.height)
+        //         layerProductCtx.filter = 'none'
+        //         layerProductCtx.drawImage(tempC, 0, 0)
+        //     }
+        // } catch (e) {
+        //     console.warn("Brightness correction failed", e)
+        // }
+        // console.timeEnd(`Layer ${layers.indexOf(layer)} Brightness`)
 
         // 2. Product Transformation
         let transformedCanvas = null;
@@ -192,6 +194,18 @@ export async function renderMockup(mockup, productImg, options = {}) {
         const horizontalAlign = config.transform?.horizontalAlign || 'center'
 
         if (config.mask && config.mask.points && config.transform) {
+
+            // Prepare Mask Data for Dead Zone Safety (Common for both types)
+            let displacementMapMask = null
+            if (maskImg) {
+                const mCanvas = document.createElement('canvas')
+                mCanvas.width = imgWidth // Match generation width
+                mCanvas.height = imgHeight // Match generation height
+                const mCtx = mCanvas.getContext('2d')
+                mCtx.drawImage(maskImg, 0, 0, imgWidth, imgHeight) // Scale to fit
+                displacementMapMask = mCtx.getImageData(0, 0, mCanvas.width, mCanvas.height)
+            }
+
             const transformType = config.transform.type
             if (transformType === 'bend' && config.transform.bendConfig) {
                 const bendConfig = config.transform.bendConfig
@@ -210,6 +224,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
                     printArea: config.transform.printArea,
                     placement: config.transform.placement,
                     displacementMap,
+                    displacementMapMask,
                     displacementScale,
                     offsets: config.transform.offsets
                 })
@@ -223,14 +238,29 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 let displacementScale = 0
 
                 // 1. Generate Displacement Map (if needed)
-                if (config.transform && config.transform.displacementMap) {
+                if (config.transform && (config.transform.displacementMap || (config.transform.displacementScale && config.transform.displacementScale !== 0))) {
                     console.time('generateDisplacementMap')
+
+                    // Pre-blur the image to match Editor behavior (smooths folds)
+                    // Dynamic blur based on mesh segments (100) to prevent aliasing (jagged triangles)
+                    // Resolution = imgWidth / 100. Blur should be ~ half of resolution to satisfy Nyquist.
+                    const segmentCount = 100;
+                    const blurRadius = Math.max(1, Math.floor(imgWidth / (segmentCount * 2)));
+
+                    const blurredCanvas = document.createElement('canvas');
+                    blurredCanvas.width = imgWidth;
+                    blurredCanvas.height = imgHeight;
+                    const bCtx = blurredCanvas.getContext('2d');
+                    bCtx.filter = `blur(${blurRadius}px)`;
+                    bCtx.drawImage(baseImg, 0, 0, imgWidth, imgHeight);
+                    bCtx.filter = 'none';
+
                     // Use WebGL version
                     try {
-                        displacementMap = await transformEngine.generateDisplacementMapWebGL(lightingImg, imgWidth, imgHeight, foldExclusionImg)
+                        displacementMap = await transformEngine.generateDisplacementMapWebGL(blurredCanvas, imgWidth, imgHeight, foldExclusionImg)
                     } catch (e) {
                         console.error("WebGL Displacement Map failed", e)
-                        displacementMap = generateDisplacementMap(lightingImg, imgWidth, imgHeight, foldExclusionImg)
+                        displacementMap = generateDisplacementMap(blurredCanvas, imgWidth, imgHeight, foldExclusionImg)
                     }
                     displacementScale = config.transform.displacementScale || 0
                     console.timeEnd('generateDisplacementMap')
@@ -244,6 +274,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
                     printArea: config.transform.printArea,
                     placement: config.transform.placement,
                     displacementMap,
+                    displacementMapMask,
                     displacementScale,
                     offsets: config.transform.offsets
                 })
@@ -338,10 +369,10 @@ export async function renderMockup(mockup, productImg, options = {}) {
         // 3. Shading & Blending
         if ((config.mask && config.mask.points) || maskImg) {
             tick('Get Lighting Layers (Cache)')
-            const { shadingCanvas: baseShading, textureCanvas: baseTexture, highlightCanvas: baseHighlight } = await getLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, canvas.width, canvas.height)
+            const { shadingCanvas: baseShading, textureCanvas: baseTexture, highlightCanvas: baseHighlight } = await getLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, canvas.width, canvas.height, baseImg)
             tock('Get Lighting Layers (Cache)')
 
-            // --- A. SHADING ---
+            // --- A. SHADING (Unified) ---
             console.time('Shading Blend')
             const shadingCanvas = document.createElement('canvas')
             shadingCanvas.width = canvas.width
@@ -349,16 +380,28 @@ export async function renderMockup(mockup, productImg, options = {}) {
             const sCtx = shadingCanvas.getContext('2d')
             sCtx.drawImage(baseShading, 0, 0)
 
+            // Clip to Product (Destination-In)
             if (transformedCanvas) {
                 sCtx.globalCompositeOperation = 'destination-in'
                 if (transformedCanvas.width === canvas.width) sCtx.drawImage(transformedCanvas, 0, 0)
                 else sCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
             }
 
+            // Mask Edge Safety (Erode shading mask slightly to avoid halos)
+            // Just like Editor: refineEdge(effectiveMaskCanvas, 2, 0)
+            // But here our shadingCanvas IS the "masked shading layer".
+            // Wait, we haven't masked it yet in the render loop?
+            // `baseShading` comes from `_computeLightingLayers` where `maskLayer` was called (Line 673).
+            // So it is already masked.
+            // But is it eroded?
+            // Editor erodes the MASK used to draw the shading.
+            // Here we should probably erode the *Shading Layer Alpha*.
+            const safeShading = refineEdge(shadingCanvas, 2, 0)
+
             ctx.save()
-            ctx.globalCompositeOperation = 'multiply'
+            ctx.globalCompositeOperation = 'hard-light' // Match Editor
             ctx.globalAlpha = 1.0
-            ctx.drawImage(shadingCanvas, 0, 0)
+            ctx.drawImage(safeShading, 0, 0)
             ctx.restore()
             console.timeEnd('Shading Blend')
 
@@ -372,49 +415,17 @@ export async function renderMockup(mockup, productImg, options = {}) {
             ctx.restore()
             console.timeEnd('Texture Blend')
 
-            // --- C. HIGHLIGHTS ---
-            console.time('Highlights Blend')
-            const hlCanvas = document.createElement('canvas')
-            hlCanvas.width = canvas.width
-            hlCanvas.height = canvas.height
-            const hlCtx = hlCanvas.getContext('2d')
-            hlCtx.drawImage(baseHighlight, 0, 0)
-
-            if (transformedCanvas) {
-                hlCtx.globalCompositeOperation = 'destination-in'
-                if (transformedCanvas.width === canvas.width) hlCtx.drawImage(transformedCanvas, 0, 0)
-                else hlCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
-            }
-
-            // Note: Highlights in cache are NOT refineEdged yet because that depends on the clip?
-            // Actually original code did refineEdge(softHlCanvas) which was clipped to transformedCanvas in the original code? 
-            // Original:
-            // 1. Draw HL
-            // 2. Clip to transformedCanvas (if exists)
-            // 3. Mask to maskImg
-            // 4. refineEdge
-            //
-            // If we cache the HL layer, it's only masked to maskImg. 
-            // Prior clipping to transformedCanvas happens *before* refineEdge in original logic (lines 535-538, then 545 refineEdge).
-            // So we must refineEdge AFTER clipping to transformedCanvas.
-            // But refineEdge affects the *alpha* edge.
-
-            // HYBRID: We perform the clipping above. Now we refine the edge of the *result*.
-            // console.time('refineEdge Highlights')
-            const refinedHl = refineEdge(hlCanvas, 2, 0.5)
-            // console.timeEnd('refineEdge Highlights')
-
-            ctx.save()
-            ctx.globalCompositeOperation = 'screen'
-            ctx.globalAlpha = 0.6
-            ctx.drawImage(refinedHl, 0, 0)
-            ctx.restore()
-            console.timeEnd('Highlights Blend')
+            // --- C. HIGHLIGHTS (Unified into Shading, so skip) ---
+            // console.time('Highlights Blend')
+            // Highlights are now part of the Shading layer (values > 128)
+            // console.timeEnd('Highlights Blend')
 
             // --- DEBUG HOOKS ---
             window._debugLayers.shading = shadingCanvas
             window._debugLayers.texture = baseTexture
-            window._debugLayers.highlights = refinedHl
+            window._debugLayers.shading = shadingCanvas
+            window._debugLayers.texture = baseTexture
+            window._debugLayers.highlights = null // Merged into shading
         }
 
     }
@@ -539,11 +550,11 @@ export async function renderMockup(mockup, productImg, options = {}) {
 // --- LAYER CACHE HELPER ---
 const layerCache = new Map()
 
-async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, outputWidth, outputHeight) {
-    // Create unique key
+async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, outputWidth, outputHeight, baseImg) {
+    // Create unique key (include baseImg src if different to invalidate on swap, though baseImg usually static per mock)
     let key = `${lightingImg.src}-${maskImg ? maskImg.src : 'nomask'}-${outputWidth}x${outputHeight}`
     if (config.mask && config.mask.points) key += JSON.stringify(config.mask.points)
-    key += '-v1'
+    key += '-v4' // Bump version for lighting logic change
 
     if (layerCache.has(key)) {
         // console.log('Using Cached Lighting Layers')
@@ -554,7 +565,7 @@ async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, li
         return cached
     }
 
-    const task = _computeLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, outputWidth, outputHeight)
+    const task = _computeLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, outputWidth, outputHeight, baseImg)
     layerCache.set(key, task)
 
     try {
@@ -569,13 +580,23 @@ async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, li
     }
 }
 
-async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, outputWidth, outputHeight) {
+async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, outputWidth, outputHeight, baseImg) {
     // console.log('Computing Lighting Layers...')
 
-    // Padded Source
+    // Padded Source (Lighting - from lightingImg)
     const paddingAmount = Math.max(8, Math.ceil(Math.min(lightingWidth, lightingHeight) / 100))
     // console.time('padImageEdges')
     const paddedLightingCanvas = padImageEdges(lightingImg, maskImg, config, paddingAmount, lightingWidth, lightingHeight)
+
+    // Padded Source (Texture - from baseImg if provided, else lightingImg)
+    // We want high-res texture details from baseImg
+    const textureImg = baseImg || lightingImg;
+    const texWidth = textureImg.naturalWidth || textureImg.width;
+    const texHeight = textureImg.naturalHeight || textureImg.height;
+    // Recalculate padding for texture image size
+    const texPadding = Math.max(8, Math.ceil(Math.min(texWidth, texHeight) / 100));
+    const paddedTextureCanvas = padImageEdges(textureImg, maskImg, config, texPadding, texWidth, texHeight);
+
     // console.timeEnd('padImageEdges')
 
     const tempCanvas = document.createElement('canvas')
@@ -597,48 +618,60 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
 
     const avgLuminance = calculateAverageLuminance(lightingImg, maskImg, config)
 
-    // --- 1. SHADING (Shadows) ---
-    // console.time('Shading Loop')
-    const shadingCanvasLowRes = document.createElement('canvas')
-    shadingCanvasLowRes.width = lightingWidth
-    shadingCanvasLowRes.height = lightingHeight
-    const shadingCtxLowRes = shadingCanvasLowRes.getContext('2d')
-    const shadingID = shadingCtxLowRes.createImageData(lightingWidth, lightingHeight)
-    const sData = shadingID.data
-    const shadowStrength = 1.8;
-    const maxShadowOpacity = 0.85;
+    // --- 1. SHADING (Unified Shadow + Highlight) ---
+    // Match Editor Logic exactly: (Gray - Avg) * 1.2 + 128
+    // Use baseImg (High Res) for details
 
-    for (let i = 0; i < lightingData.length; i += 4) {
-        const gray = lightingData[i] * 0.299 + lightingData[i + 1] * 0.587 + lightingData[i + 2] * 0.114
-        let val = 255;
-        if (gray < avgLuminance) {
-            const diff = (avgLuminance - gray);
-            let shadow = diff * shadowStrength;
-            shadow += (Math.random() - 0.5) * 4;
-            val = 255 - shadow;
-        }
-        val = Math.max(255 * (1 - maxShadowOpacity), Math.min(255, val));
-        sData[i] = val; sData[i + 1] = val; sData[i + 2] = val; sData[i + 3] = 255;
-    }
-    // console.timeEnd('Shading Loop')
-    shadingCtxLowRes.putImageData(shadingID, 0, 0)
+    const shadingSource = baseImg || lightingImg;
+    const sWidth = shadingSource.naturalWidth || shadingSource.width;
+    const sHeight = shadingSource.naturalHeight || shadingSource.height;
 
-    // Upscale / Smooth Shading
+    // We might need to pad it if we want edge safety, but Editor doesn't pad?
+    // Editor uses "tempCanvas.drawImage(baseImg)" -> "shadingCtx.drawImage(transformedCanvas, dest-in)"
+    // Editor produces Shading at PREVIEW resolution (low res?). 
+    // Wait, Editor line 718: scaleFactor based on previewCanvas size.
+    // Editor calculation is pixel-per-pixel on the preview canvas.
+
+    // For Generator, we want High Res Shading.
+    // Let's use the paddedTextureCanvas (which is effectively unpadded baseImg due to my previous change? No, paddedTextureCanvas was removed).
+    // Let's use clean baseImg unpadded for 1:1 detail.
+
     const shadingCanvas = document.createElement('canvas')
     shadingCanvas.width = outputWidth
     shadingCanvas.height = outputHeight
-    const shadingCtx = shadingCanvas.getContext('2d')
-    shadingCtx.imageSmoothingEnabled = true
-    shadingCtx.imageSmoothingQuality = 'high'
+    const sCtx = shadingCanvas.getContext('2d')
+    sCtx.drawImage(shadingSource, 0, 0, outputWidth, outputHeight)
 
-    // Always apply at least a slight blur to smooth out pixel/block artifacts from shadows
-    const upscaleRatio = outputWidth / lightingWidth
-    // If upscaling, blur more. If 1:1, still blur slightly (e.g. 1px) to hide JPEG noise amplification.
-    const blurRadius = Math.max(1.5, upscaleRatio > 1.1 ? upscaleRatio : 0)
+    const shadingDataID = sCtx.getImageData(0, 0, outputWidth, outputHeight)
+    const sData = shadingDataID.data
 
-    if (blurRadius > 0) shadingCtx.filter = `blur(${blurRadius}px)`
-    shadingCtx.drawImage(shadingCanvasLowRes, 0, 0, outputWidth, outputHeight)
-    shadingCtx.filter = 'none'
+    // Recalculate Avg Luminance for this High Res source (masked)
+    // We can reuse the passed avgLuminance if it's close enough, but for High Res it might differ?
+    // Let's just use the avgLuminance we have (it's robust enough).
+
+    const contrast = 1.0
+
+    for (let i = 0; i < sData.length; i += 4) {
+        const gray = sData[i] * 0.299 + sData[i + 1] * 0.587 + sData[i + 2] * 0.114
+        const delta = gray - avgLuminance
+        let val
+
+        if (delta > 0) {
+            // Highlights
+            val = delta * 1.0 + 128
+            if (val > 215) val = 215 + (val - 215) * 0.5
+        } else {
+            // Shadows: Soften
+            val = delta * 0.7 + 128
+        }
+
+        val = Math.max(0, Math.min(255, val))
+        sData[i] = val; sData[i + 1] = val; sData[i + 2] = val; sData[i + 3] = 255
+    }
+    sCtx.putImageData(shadingDataID, 0, 0)
+
+    // Blur slightly to reduce noise? Editor doesn't blur Shading.
+    // So we don't blur.
 
     // Mask Shading (Generic Mask)
     await maskLayer(shadingCanvas, maskImg, config)
@@ -652,12 +685,10 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
     texCanvas.height = outputHeight
     const texCtx = texCanvas.getContext('2d', { willReadFrequently: true })
 
-    // Band-pass "High" Cutoff: Blur radius to kill artifacts (e.g. 0.5px - 1.5px)
-    // We cap this at 2.5px to aggressively kill 8px block edges in 4K.
-    const artifactBlur = Math.max(0.5, Math.min(2.5, Math.min(outputWidth, outputHeight) / 1500))
-    texCtx.filter = `blur(${artifactBlur}px)`
-    texCtx.drawImage(paddedLightingCanvas, 0, 0, outputWidth, outputHeight)
+    // Band-pass "High" Cutoff: REMOVED to match Editor.
+    // Editor uses raw baseImg (sharp) vs blurred baseImg. Use 0 blur here to keep all fine grain.
     texCtx.filter = 'none'
+    texCtx.drawImage(paddedTextureCanvas, 0, 0, outputWidth, outputHeight)
 
     const sharpData = texCtx.getImageData(0, 0, outputWidth, outputHeight)
 
@@ -666,15 +697,15 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
     blurCanvas.height = outputHeight
     const blurCtx = blurCanvas.getContext('2d')
 
-    // Band-pass "Low" Cutoff: Defines the "size" of details we keep.
-    // Reducing to width/600 (~7px) targets strictly fine grain.
-    const texBlur = Math.max(2, Math.min(outputWidth, outputHeight) / 600)
+    // Band-pass "Low" Cutoff: Match Editor's scale factor logic.
+    // Editor: blur(2 * (size/1024)) = blur(size/512).
+    const texBlur = Math.max(2, Math.min(outputWidth, outputHeight) / 512)
     blurCtx.filter = `blur(${texBlur}px)`
-    blurCtx.drawImage(paddedLightingCanvas, 0, 0, outputWidth, outputHeight)
+    blurCtx.drawImage(paddedTextureCanvas, 0, 0, outputWidth, outputHeight)
     const blurData = blurCtx.getImageData(0, 0, outputWidth, outputHeight)
 
-    // Get Shading Data (for masking texture in shadows)
-    const shadingData = shadingCtx.getImageData(0, 0, outputWidth, outputHeight).data
+    // Get Shading Data (no longer used for suppression, but kept if needed later)
+    // const shadingData = shadingCtx.getImageData(0, 0, outputWidth, outputHeight).data
 
     const tData = sharpData.data
     const bData = blurData.data
@@ -685,17 +716,8 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
         const b = 0.299 * bData[i] + 0.587 * bData[i + 1] + 0.114 * bData[i + 2]
         let hp = (s - b) * textureContrast + 128
 
-        // Suppress texture in dark shadows to hide noise/artifacts
-        const brightness = shadingData[i] / 255.0
-
-        // Aggressive Suppression: Start fading early (0.95) to cover mid-tone blocks.
-        if (brightness < 0.95) {
-            // Ramp: 0.5 -> 0.0 (flat), 0.95 -> 1.0 (full)
-            const preserveFactor = Math.max(0, (brightness - 0.5) / 0.45)
-            // Apply easing
-            const smoothFactor = preserveFactor * preserveFactor * (3 - 2 * preserveFactor)
-            hp = 128 + (hp - 128) * smoothFactor
-        }
+        // Shadow Suppression: REMOVED to match Editor.
+        // Editor applies texture uniformly even in dark areas.
 
         hp = Math.max(0, Math.min(255, hp))
         tData[i] = hp; tData[i + 1] = hp; tData[i + 2] = hp; tData[i + 3] = 255;
@@ -711,50 +733,9 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
     // console.timeEnd('refineEdge Texture')
 
 
-    // --- 3. HIGHLIGHTS ---
-    const hlCanvasLowRes = document.createElement('canvas')
-    hlCanvasLowRes.width = lightingWidth
-    hlCanvasLowRes.height = lightingHeight
-    const hlCtxLowRes = hlCanvasLowRes.getContext('2d')
-    const hlID = hlCtxLowRes.createImageData(lightingWidth, lightingHeight)
-    const hData = hlID.data
-    const hlStrength = 0.8;
-
-    console.time('Highlights Loop')
-    for (let i = 0; i < lightingData.length; i += 4) {
-        const gray = lightingData[i] * 0.299 + lightingData[i + 1] * 0.587 + lightingData[i + 2] * 0.114
-        let val = 0;
-        if (gray > avgLuminance) {
-            val = (gray - avgLuminance) * hlStrength;
-            val += (Math.random() - 0.5) * 4;
-        }
-        val = Math.max(0, Math.min(255, val));
-        hData[i] = val; hData[i + 1] = val; hData[i + 2] = val; hData[i + 3] = 255;
-    }
-    console.timeEnd('Highlights Loop')
-    hlCtxLowRes.putImageData(hlID, 0, 0)
-
-    const hlCanvas = document.createElement('canvas')
-    hlCanvas.width = outputWidth
-    hlCanvas.height = outputHeight
-    const hlCtx = hlCanvas.getContext('2d')
-    hlCtx.imageSmoothingEnabled = true
-    hlCtx.imageSmoothingQuality = 'high'
-    if (blurRadius > 0) hlCtx.filter = `blur(${blurRadius}px)`
-    hlCtx.drawImage(hlCanvasLowRes, 0, 0, outputWidth, outputHeight)
-    hlCtx.filter = 'none'
-
-    await maskLayer(hlCanvas, maskImg, config)
-
-    const softHlCanvas = document.createElement('canvas')
-    softHlCanvas.width = outputWidth
-    softHlCanvas.height = outputHeight
-    const softHlCtx = softHlCanvas.getContext('2d')
-    const hiScaleFactor = Math.max(outputWidth, outputHeight) / 1024
-    softHlCtx.filter = `blur(${5 * hiScaleFactor}px)`
-    softHlCtx.drawImage(hlCanvas, 0, 0)
-
-    await maskLayer(softHlCanvas, maskImg, config)
+    // --- 3. HIGHLIGHTS (Merged into Shading) ---
+    // Return empty/null for highlights
+    const softHlCanvas = null;
 
     // Note: We return softHlCanvas, refineEdge will happen in main loop after clipping to product
 
@@ -1142,16 +1123,20 @@ export function calculateAverageLuminance(baseImg, maskImg, config) {
     }
     const maskData = maskCtx.getImageData(0, 0, size, size).data
 
-    let totalLum = 0
-    let count = 0
+    let lumList = []
     for (let i = 0; i < baseData.length; i += 4) {
         if (maskData[i + 3] > 128) {
             const lum = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
-            totalLum += lum
-            count++
+            lumList.push(lum)
         }
     }
-    const avg = count > 0 ? totalLum / count : 128
+
+    let avg = 128
+    if (lumList.length > 0) {
+        lumList.sort((a, b) => a - b)
+        const idx = Math.floor(lumList.length * 0.75)
+        avg = lumList[idx]
+    }
 
     luminanceCache.set(key, avg)
     console.timeEnd('calculateAverageLuminance')

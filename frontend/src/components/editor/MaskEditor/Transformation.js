@@ -1,7 +1,8 @@
 
 import { transformEngine } from '../../../services/transformEngine.js'
 import { getShapeBoundingBox, getPointAtUV } from './Shared.js'
-import { getBrightnessCorrection, calculateAverageLuminance, applySmartSmoothing } from '../../../services/mockupRenderer.js'
+import { getBrightnessCorrection, applySmartSmoothing } from '../../../services/mockupRenderer.js'
+import { calculateAverageLuminance, generateShadingLayer, generateTextureLayer, refineEdge } from '../../../services/renderingUtils.js'
 
 export function fitTransformToMask(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset = false) {
     // Find bounding box of non-transparent pixels in maskCanvas
@@ -270,22 +271,22 @@ export function fitPrintAreaToMask(maskCtx, width, height, quad, safetyMargin = 
         let u1 = seedU, v1 = seedV, u2 = seedU, v2 = seedV
         const step = 0.005
         const maxIter = 200
-        
+
         const expandSide = (side) => {
-             if (side === 'left') {
-                 if (u1 - step > 0 && isStripValid(u1, v1, u2, v2, 'left', u1 - step)) { u1 -= step; return true; }
-             } else if (side === 'right') {
-                 if (u2 + step < 1 && isStripValid(u1, v1, u2, v2, 'right', u2 + step)) { u2 += step; return true; }
-             } else if (side === 'top') {
-                 if (v1 - step > 0 && isStripValid(u1, v1, u2, v2, 'top', v1 - step)) { v1 -= step; return true; }
-             } else if (side === 'bottom') {
-                 if (v2 + step < 1 && isStripValid(u1, v1, u2, v2, 'bottom', v2 + step)) { v2 += step; return true; }
-             }
-             return false
+            if (side === 'left') {
+                if (u1 - step > 0 && isStripValid(u1, v1, u2, v2, 'left', u1 - step)) { u1 -= step; return true; }
+            } else if (side === 'right') {
+                if (u2 + step < 1 && isStripValid(u1, v1, u2, v2, 'right', u2 + step)) { u2 += step; return true; }
+            } else if (side === 'top') {
+                if (v1 - step > 0 && isStripValid(u1, v1, u2, v2, 'top', v1 - step)) { v1 -= step; return true; }
+            } else if (side === 'bottom') {
+                if (v2 + step < 1 && isStripValid(u1, v1, u2, v2, 'bottom', v2 + step)) { v2 += step; return true; }
+            }
+            return false
         }
 
         let blockedL = false, blockedR = false, blockedT = false, blockedB = false
-        
+
         // Loop 1: Priority
         for (let i = 0; i < maxIter; i++) {
             let expanded = false
@@ -297,10 +298,10 @@ export function fitPrintAreaToMask(maskCtx, width, height, quad, safetyMargin = 
                 if (!blockedL && expandSide('left')) expanded = true; else blockedL = true;
                 if (!blockedR && expandSide('right')) expanded = true; else blockedR = true;
             }
-            if (!expanded && priority !== 'balanced') break 
-            if (!expanded && priority === 'balanced') break 
+            if (!expanded && priority !== 'balanced') break
+            if (!expanded && priority === 'balanced') break
         }
-        
+
         // Loop 2: Remainder
         if (priority !== 'balanced') {
             if (priority === 'vertical') { blockedL = false; blockedR = false; }
@@ -309,8 +310,8 @@ export function fitPrintAreaToMask(maskCtx, width, height, quad, safetyMargin = 
             for (let i = 0; i < maxIter; i++) {
                 let expanded = false
                 if (priority === 'vertical') {
-                     if (!blockedL && expandSide('left')) expanded = true; else blockedL = true;
-                     if (!blockedR && expandSide('right')) expanded = true; else blockedR = true;
+                    if (!blockedL && expandSide('left')) expanded = true; else blockedL = true;
+                    if (!blockedR && expandSide('right')) expanded = true; else blockedR = true;
                 } else if (priority === 'horizontal') {
                     if (!blockedT && expandSide('top')) expanded = true; else blockedT = true;
                     if (!blockedB && expandSide('bottom')) expanded = true; else blockedB = true;
@@ -318,7 +319,7 @@ export function fitPrintAreaToMask(maskCtx, width, height, quad, safetyMargin = 
                 if (!expanded) break
             }
         }
-        
+
         return { u1, v1, u2, v2, area: (u2 - u1) * (v2 - v1) }
     }
 
@@ -332,10 +333,10 @@ export function fitPrintAreaToMask(maskCtx, width, height, quad, safetyMargin = 
     // can technically be larger in pixel area than the "Torso Box" (Vertical).
     // However, users semantically prefer the Torso Box.
     // HEURISTIC: Prefer Vertical/Balanced result unless Horizontal is SIGNIFICANTLY larger.
-    
+
     // 1. Start with Vertical result as baseline
     let best = rV
-    
+
     // 2. Check Balanced (Usually similar to V or H, but if it found a weird median)
     if (rB.area > best.area * 1.1) best = rB; // Only switch if 10% better
 
@@ -544,7 +545,14 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         dispCanvas.width = baseImg.naturalWidth
         dispCanvas.height = baseImg.naturalHeight
         const dispCtx = dispCanvas.getContext('2d')
-        dispCtx.drawImage(baseImg, 0, 0)
+
+        // Dynamic blur to match Generator (Nyquist-aware)
+        const segmentCount = 100;
+        const blurRadius = Math.max(1, Math.floor(baseImg.naturalWidth / (segmentCount * 2)));
+
+        dispCtx.filter = `blur(${blurRadius}px)`;
+        dispCtx.drawImage(baseImg, 0, 0);
+        dispCtx.filter = 'none';
 
         // Apply Fold Exclusion Mask
         if (state.foldExclusionCanvas) {
@@ -565,7 +573,18 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         displacementMap = dispCtx.getImageData(0, 0, baseImg.naturalWidth, baseImg.naturalHeight)
     }
 
+    // Get Mask Data for Gradient Clamping
+    const maskDataC = document.createElement('canvas');
+    maskDataC.width = baseImg.naturalWidth;
+    maskDataC.height = baseImg.naturalHeight;
+    const mDCtx = maskDataC.getContext('2d');
+    mDCtx.drawImage(effectiveMaskCanvas, 0, 0, baseImg.naturalWidth, baseImg.naturalHeight);
+    const displacementMapMask = mDCtx.getImageData(0, 0, baseImg.naturalWidth, baseImg.naturalHeight);
+
+
     const type = maskControlPoints.some(cp => cp !== null) ? 'bend' : 'perspective'
+
+
 
     if (type === 'bend') {
         transformedCanvas = await transformEngine.applyTransform(imageToTransform, {
@@ -581,6 +600,7 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
             debug: false,
             showGrid: isWarpingActive,
             displacementMap,
+            displacementMapMask, // Pass the mask
             displacementScale
         })
     } else {
@@ -598,6 +618,7 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
             debug: false,
             showGrid: isWarpingActive,
             displacementMap,
+            displacementMapMask, // Pass the mask
             displacementScale
         })
     }
@@ -641,7 +662,7 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         }
 
         // Refine Edges
-        const erosion = fit === 'cover' ? 1 : 0
+        const erosion = 0 // Disable erosion for preview to prevent black halos
         transformedCanvas = refineEdge(transformedCanvas, erosion, 1)
 
         if (shouldUseRealImage) {
@@ -652,12 +673,12 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
             tempCtx.canvas.width = previewCanvas.width
             tempCtx.canvas.height = previewCanvas.height
 
-            // Draw Mask
-            tempCtx.drawImage(effectiveMaskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
-
-            // Composite Product
-            tempCtx.globalCompositeOperation = 'source-in'
+            // Draw Product
             tempCtx.drawImage(transformedCanvas, 0, 0)
+
+            // Composite Mask (Destination-In)
+            tempCtx.globalCompositeOperation = 'destination-in'
+            tempCtx.drawImage(effectiveMaskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
 
             // Draw to Preview
             prevCtx.drawImage(tempCtx.canvas, 0, 0)
@@ -691,76 +712,47 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
     }
 
 
+
+
+
+    // ...
+
     // Apply Shading (ONLY for real images)
     if (shouldUseRealImage) {
         // SCENARIO 1: Real Image. Apply Masking & Shading.
 
-        const scaleFactor = Math.max(previewCanvas.width, previewCanvas.height) / 1024
-
-        const tempCanvas = document.createElement('canvas')
-        tempCanvas.width = previewCanvas.width
-        tempCanvas.height = previewCanvas.height
-        const tempCtx = tempCanvas.getContext('2d')
-        tempCtx.drawImage(baseImg, 0, 0, previewCanvas.width, previewCanvas.height)
-        const baseData = tempCtx.getImageData(0, 0, previewCanvas.width, previewCanvas.height).data
-
-        const shadingCanvas = document.createElement('canvas')
-        shadingCanvas.width = previewCanvas.width
-        shadingCanvas.height = previewCanvas.height
-        const shadingCtx = shadingCanvas.getContext('2d')
-        const shadingID = shadingCtx.createImageData(previewCanvas.width, previewCanvas.height)
-        const sData = shadingID.data
-
-        // Calculate Average Luminance (Restricted to Mask Bounding Box)
-        // This matches mockupRenderer.js logic to avoid background influencing the shading
+        // Shared Logic: Calculate Avg Luminance
         const avgLum = calculateAverageLuminance(baseImg, maskCanvas, {})
 
-        for (let i = 0; i < baseData.length; i += 4) {
-            const gray = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
-            let val = (gray - avgLum) * 1.2 + 128
-            val = Math.max(0, Math.min(255, val))
-            sData[i] = val; sData[i + 1] = val; sData[i + 2] = val; sData[i + 3] = 255
-        }
-        shadingCtx.putImageData(shadingID, 0, 0)
+        // Shared Logic: Generate Shading Layer
+        const shadingCanvas = generateShadingLayer(baseImg, avgLum, previewCanvas.width, previewCanvas.height)
+        const shadingCtx = shadingCanvas.getContext('2d')
 
         if (transformedCanvas) {
             shadingCtx.globalCompositeOperation = 'destination-in'
             shadingCtx.drawImage(transformedCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
         }
 
+        // Mask to Shirt (Effective Mask)
         shadingCtx.globalCompositeOperation = 'destination-in'
         shadingCtx.drawImage(effectiveMaskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
+
+        // Erode the mask for shading to avoid edge artifacts (black halos from background)
+        // Note: refineEdge here returns a new canvas. maskCanvas is effectively 0,0...
+        // Wait, shadingCanvas holds the FULL shading layer.
+        // We clipped it to transformedCanvas (Product).
+        // Now we apply refineEdge.
+        const safeShadingMask = refineEdge(shadingCanvas, 2, 0) // Erode by 2px
 
         prevCtx.save()
         prevCtx.globalCompositeOperation = 'hard-light'
         prevCtx.globalAlpha = 1.0
-        prevCtx.drawImage(shadingCanvas, 0, 0)
+        prevCtx.drawImage(safeShadingMask, 0, 0)
         prevCtx.restore()
 
-        // Texture (High Pass) - Match Generator
-        const texCanvas = document.createElement('canvas')
-        texCanvas.width = previewCanvas.width
-        texCanvas.height = previewCanvas.height
+        // Shared Logic: Generate Texture Layer
+        const texCanvas = generateTextureLayer(baseImg, previewCanvas.width, previewCanvas.height)
         const texCtx = texCanvas.getContext('2d')
-
-        const blurCanvas = document.createElement('canvas')
-        blurCanvas.width = previewCanvas.width
-        blurCanvas.height = previewCanvas.height
-        const blurCtx = blurCanvas.getContext('2d')
-        blurCtx.filter = `blur(${2 * scaleFactor}px)`
-        blurCtx.drawImage(baseImg, 0, 0)
-        const blurData = blurCtx.getImageData(0, 0, previewCanvas.width, previewCanvas.height).data
-        const texID = texCtx.createImageData(previewCanvas.width, previewCanvas.height)
-        const tData = texID.data
-
-        for (let i = 0; i < baseData.length; i += 4) {
-            const grayOrig = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
-            const grayBlur = blurData[i] * 0.299 + blurData[i + 1] * 0.587 + blurData[i + 2] * 0.114
-            let highPass = (grayOrig - grayBlur) * 2.0 + 128
-            highPass = Math.max(0, Math.min(255, highPass))
-            tData[i] = highPass; tData[i + 1] = highPass; tData[i + 2] = highPass; tData[i + 3] = 255;
-        }
-        texCtx.putImageData(texID, 0, 0)
 
         if (transformedCanvas) {
             texCtx.globalCompositeOperation = 'destination-in'
@@ -776,45 +768,8 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         prevCtx.drawImage(texCanvas, 0, 0)
         prevCtx.restore()
 
-        // Highlights (Screen) - Match Generator
-        const hlCanvas = document.createElement('canvas')
-        hlCanvas.width = previewCanvas.width
-        hlCanvas.height = previewCanvas.height
-        const hlCtx = hlCanvas.getContext('2d')
-        const hlID = hlCtx.createImageData(previewCanvas.width, previewCanvas.height)
-        const hData = hlID.data
-        const hlThreshold = Math.min(240, avgLum + 50)
 
-        for (let i = 0; i < baseData.length; i += 4) {
-            const gray = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
-            let val = 0
-            if (gray > hlThreshold) {
-                val = (gray - hlThreshold) * 2
-            }
-            hData[i] = val; hData[i + 1] = val; hData[i + 2] = val; hData[i + 3] = 255
-        }
-        hlCtx.putImageData(hlID, 0, 0)
 
-        const softHlCanvas = document.createElement('canvas')
-        softHlCanvas.width = previewCanvas.width
-        softHlCanvas.height = previewCanvas.height
-        const softHlCtx = softHlCanvas.getContext('2d')
-        softHlCtx.filter = `blur(${5 * scaleFactor}px)`
-        softHlCtx.drawImage(hlCanvas, 0, 0)
-
-        if (transformedCanvas) {
-            softHlCtx.globalCompositeOperation = 'destination-in'
-            softHlCtx.drawImage(transformedCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
-        }
-
-        softHlCtx.globalCompositeOperation = 'destination-in'
-        softHlCtx.drawImage(effectiveMaskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
-
-        prevCtx.save()
-        prevCtx.globalCompositeOperation = 'screen'
-        prevCtx.globalAlpha = 0.4
-        prevCtx.drawImage(softHlCanvas, 0, 0)
-        prevCtx.restore()
     }
 
     const blendedImage = new Image()
@@ -828,44 +783,4 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
 
 
 
-function refineEdge(canvas, erosion = 2, blur = 1) {
-    const width = canvas.width
-    const height = canvas.height
 
-    // 1. Create Alpha Mask
-    const maskCanvas = document.createElement('canvas')
-    maskCanvas.width = width
-    maskCanvas.height = height
-    const maskCtx = maskCanvas.getContext('2d')
-    maskCtx.drawImage(canvas, 0, 0)
-
-    // 2. Erode Alpha (Keep only intersection of offsets)
-    maskCtx.globalCompositeOperation = 'destination-in'
-
-    for (let i = 1; i <= erosion; i++) {
-        maskCtx.drawImage(canvas, i, 0)
-        maskCtx.drawImage(canvas, -i, 0)
-        maskCtx.drawImage(canvas, 0, i)
-        maskCtx.drawImage(canvas, 0, -i)
-    }
-
-    // 3. Blur Alpha (Softness)
-    const blurCanvas = document.createElement('canvas')
-    blurCanvas.width = width
-    blurCanvas.height = height
-    const blurCtx = blurCanvas.getContext('2d')
-    blurCtx.filter = `blur(${blur}px)`
-    blurCtx.drawImage(maskCanvas, 0, 0)
-
-    // 4. Composite Original RGB with New Alpha
-    const resultCanvas = document.createElement('canvas')
-    resultCanvas.width = width
-    resultCanvas.height = height
-    const resultCtx = resultCanvas.getContext('2d')
-
-    resultCtx.drawImage(canvas, 0, 0)
-    resultCtx.globalCompositeOperation = 'destination-in'
-    resultCtx.drawImage(blurCanvas, 0, 0)
-
-    return resultCanvas
-}
