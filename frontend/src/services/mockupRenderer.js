@@ -103,6 +103,32 @@ export async function renderMockup(mockup, productImg, options = {}) {
     // 1. Background
     ctx.drawImage(baseImg, 0, 0, imgWidth, imgHeight)
 
+    console.log(`DEBUG: Base Image Source: ${baseImg.src.substring(0, 100)}...`)
+    console.log(`DEBUG: Base Image Natural Dims: ${baseImg.naturalWidth}x${baseImg.naturalHeight}`)
+    console.log(`DEBUG: Canvas Dims: ${canvas.width}x${canvas.height}`)
+
+    // DEBUG: Stores URL for raw download
+    window._debugBaseUrl = baseImg.src
+
+    // DEBUG: Capture Base and Background
+    if (window._debugLayers) {
+        // Base Source (Raw)
+        const dbgBase = document.createElement('canvas')
+        dbgBase.width = imgWidth
+        dbgBase.height = imgHeight
+        const dbgCtx = dbgBase.getContext('2d')
+        dbgCtx.imageSmoothingEnabled = false // Ensure 1:1 copy is raw
+        dbgCtx.drawImage(baseImg, 0, 0)
+        window._debugLayers.base_source = dbgBase
+
+        // Background on Main Canvas
+        const dbgBg = document.createElement('canvas')
+        dbgBg.width = canvas.width
+        dbgBg.height = canvas.height
+        dbgBg.getContext('2d').drawImage(canvas, 0, 0)
+        window._debugLayers.background_drawn = dbgBg
+    }
+
     // Prepare Clean Product Canvas
     const cleanProductImgCanvas = document.createElement('canvas');
     cleanProductImgCanvas.width = productImg.width;
@@ -637,21 +663,37 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
     const sWidth = shadingSource.naturalWidth || shadingSource.width;
     const sHeight = shadingSource.naturalHeight || shadingSource.height;
 
-    // We might need to pad it if we want edge safety, but Editor doesn't pad?
-    // Editor uses "tempCanvas.drawImage(baseImg)" -> "shadingCtx.drawImage(transformedCanvas, dest-in)"
-    // Editor produces Shading at PREVIEW resolution (low res?). 
-    // Wait, Editor line 718: scaleFactor based on previewCanvas size.
-    // Editor calculation is pixel-per-pixel on the preview canvas.
+    // --- Shading Smoothing Step ---
+    // User Request: "shading layer should use 4K upscaled version, but first downsize it to 1K, then upsample to 4K again"
+    let effectiveShadingSource = shadingSource;
+    if (Math.max(outputWidth, outputHeight) > 2048) {
+        // Downscale to ~1024px
+        const targetMax = 1024;
+        const ratio = targetMax / Math.max(outputWidth, outputHeight);
+        const smallW = Math.floor(outputWidth * ratio);
+        const smallH = Math.floor(outputHeight * ratio);
 
-    // For Generator, we want High Res Shading.
-    // Let's use the paddedTextureCanvas (which is effectively unpadded baseImg due to my previous change? No, paddedTextureCanvas was removed).
-    // Let's use clean baseImg unpadded for 1:1 detail.
+        const smallCanvas = document.createElement('canvas');
+        smallCanvas.width = smallW;
+        smallCanvas.height = smallH;
+        smallCanvas.getContext('2d').drawImage(shadingSource, 0, 0, smallW, smallH);
+
+        // Upscale back
+        const smoothCanvas = document.createElement('canvas');
+        smoothCanvas.width = outputWidth;
+        smoothCanvas.height = outputHeight;
+        smoothCanvas.getContext('2d').drawImage(smallCanvas, 0, 0, outputWidth, outputHeight);
+
+        effectiveShadingSource = smoothCanvas;
+        if (window._debugLayers) window._debugLayers.shading_source_smooth = smoothCanvas;
+        console.log(`DEBUG: Smoothed Shading Source (${outputWidth}x${outputHeight} -> ${smallW}x${smallH} -> ${outputWidth}x${outputHeight})`)
+    }
 
     const shadingCanvas = document.createElement('canvas')
     shadingCanvas.width = outputWidth
     shadingCanvas.height = outputHeight
     const sCtx = shadingCanvas.getContext('2d')
-    sCtx.drawImage(shadingSource, 0, 0, outputWidth, outputHeight)
+    sCtx.drawImage(effectiveShadingSource, 0, 0, outputWidth, outputHeight)
 
     const shadingDataID = sCtx.getImageData(0, 0, outputWidth, outputHeight)
     const sData = shadingDataID.data
@@ -690,61 +732,69 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
 
 
     // --- 2. TEXTURE (Band Pass: SlightlyBlurred - VeryBlurred) ---
-    // We treat the "Sharp" source as slightly blurred to remove high-frequency noise/artifacts (like JPEG blocks)
-    // while keeping the texture grain which is mid-high frequency.
-    const texCanvas = document.createElement('canvas')
-    texCanvas.width = outputWidth
-    texCanvas.height = outputHeight
-    const texCtx = texCanvas.getContext('2d', { willReadFrequently: true })
+    // Use FULL RESOLUTION for Texture to keep fine grain
+    // (Decoupled from Lighting Resolution which is 1K)
+    const textureCanvas = document.createElement('canvas')
+    textureCanvas.width = texWidth
+    textureCanvas.height = texHeight
+    const texCtx = textureCanvas.getContext('2d', { willReadFrequently: true })
+
+    console.log(`DEBUG: Texture Resolution: ${texWidth}x${texHeight} (Base: ${baseImg?.width}x${baseImg?.height}, Lighting: ${lightingWidth}x${lightingHeight})`)
 
     // Band-pass "High" Cutoff: REMOVED to match Editor.
     // Editor uses raw baseImg (sharp) vs blurred baseImg. Use 0 blur here to keep all fine grain.
     texCtx.filter = 'none'
-    texCtx.drawImage(paddedTextureCanvas, 0, 0, outputWidth, outputHeight)
+    texCtx.drawImage(paddedTextureCanvas, 0, 0, texWidth, texHeight)
+    if (window._debugLayers) window._debugLayers.tex_0_padded = paddedTextureCanvas
 
-    const sharpData = texCtx.getImageData(0, 0, outputWidth, outputHeight)
+    const sharpData = texCtx.getImageData(0, 0, texWidth, texHeight)
 
     const blurCanvas = document.createElement('canvas')
-    blurCanvas.width = outputWidth
-    blurCanvas.height = outputHeight
+    blurCanvas.width = texWidth
+    blurCanvas.height = texHeight
     const blurCtx = blurCanvas.getContext('2d')
 
     // Band-pass "Low" Cutoff: Match Editor's scale factor logic.
     // Editor: blur(2 * (size/1024)) = blur(size/512).
-    const texBlur = Math.max(2, Math.min(outputWidth, outputHeight) / 512)
+    const texBlur = Math.max(2, Math.min(texWidth, texHeight) / 512)
     blurCtx.filter = `blur(${texBlur}px)`
-    blurCtx.drawImage(paddedTextureCanvas, 0, 0, outputWidth, outputHeight)
-    const blurData = blurCtx.getImageData(0, 0, outputWidth, outputHeight)
-
-    // Get Shading Data (no longer used for suppression, but kept if needed later)
-    // const shadingData = shadingCtx.getImageData(0, 0, outputWidth, outputHeight).data
+    blurCtx.drawImage(paddedTextureCanvas, 0, 0, texWidth, texHeight)
+    if (window._debugLayers) window._debugLayers.tex_1_blur_source = blurCanvas
+    const blurData = blurCtx.getImageData(0, 0, texWidth, texHeight)
 
     const tData = sharpData.data
     const bData = blurData.data
     const textureContrast = 2.0
-    // console.time('Texture Loop')
+
+    // Performance Optimization: Use typed arrays if possible or chunk processing?
+    // For 4K, this loop is 16M iterations. Might separate into chunks if sluggish.
     for (let i = 0; i < tData.length; i += 4) {
         const s = 0.299 * tData[i] + 0.587 * tData[i + 1] + 0.114 * tData[i + 2]
         const b = 0.299 * bData[i] + 0.587 * bData[i + 1] + 0.114 * bData[i + 2]
         let hp = (s - b) * textureContrast + 128
 
-        // Shadow Suppression: REMOVED to match Editor.
-        // Editor applies texture uniformly even in dark areas.
-
         hp = Math.max(0, Math.min(255, hp))
         tData[i] = hp; tData[i + 1] = hp; tData[i + 2] = hp; tData[i + 3] = 255;
     }
-    // console.timeEnd('Texture Loop')
     texCtx.putImageData(sharpData, 0, 0)
+    if (window._debugLayers) window._debugLayers.tex_2_highpass = textureCanvas // Clone if needed, but canvas state is current
 
     // Differential Masking: ERODE Texture (0.7) to prevent halo.
-    await maskLayer(texCanvas, maskImg, config, { threshold: 0.7 })
+    await maskLayer(textureCanvas, maskImg, config, { threshold: 0.7 })
+
+    // Clone for debug because refineEdge might mutate or return new
+    if (window._debugLayers) {
+        const dCanvas = document.createElement('canvas')
+        dCanvas.width = texWidth; dCanvas.height = texHeight;
+        dCanvas.getContext('2d').drawImage(textureCanvas, 0, 0)
+        window._debugLayers.tex_3_masked = dCanvas
+    }
 
     // Refine Edge (Final Polish for Texture)
-    // console.time('refineEdge Texture')
-    const refinedTex = refineEdge(texCanvas, 2, 0.5)
-    // console.timeEnd('refineEdge Texture')
-
+    // Scale erosion/blur by resolution ratio to maintain visual consistency
+    const resScale = texWidth / 1000
+    const refinedTex = refineEdge(textureCanvas, 2 * resScale, 0.5 * resScale)
+    if (window._debugLayers) window._debugLayers.tex_4_refined = refinedTex
 
     // --- 3. HIGHLIGHTS (Merged into Shading) ---
     // Return empty/null for highlights
@@ -1272,4 +1322,17 @@ window.downloadDebugLayers = function () {
             console.error(`Failed to download ${name}`, e)
         }
     })
+
+    // Also try to download the raw source blob if available
+    if (window._debugBaseUrl) {
+        fetch(window._debugBaseUrl).then(res => res.blob()).then(blob => {
+            const url = URL.createObjectURL(blob)
+            const a = document.createElement('a')
+            a.href = url
+            a.download = `raw_source_fetched.webp`
+            document.body.appendChild(a)
+            a.click()
+            document.body.removeChild(a)
+        }).catch(e => console.error("Failed to download raw source", e))
+    }
 }

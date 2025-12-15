@@ -618,9 +618,9 @@ export const MockupGenerator = () => {
     // Ensure correct base image availability (Target)
     const baseImgUrl = await ensureResolution(mockup, resolution)
 
-    // Always use 1K (Original) for Lighting/Shading to avoid Upscaling Artifacts
-    // The user identified that 4K upscales have artifacts that break the mask/shading.
-    const lightingImgUrl = await ensureResolution(mockup, '1k')
+    // Use the same high-res base image for Lighting/Shading as well
+    // User confirmed upscaled image is now sharp and should be used for all layers.
+    const lightingImgUrl = baseImgUrl
 
     // Load resources
     const [baseImg, lightingImg, img] = await Promise.all([
@@ -632,7 +632,7 @@ export const MockupGenerator = () => {
     return await renderMockup(mockup, img, {
       overrides,
       baseImg // Pass high-res base for Texture detail if needed
-    }, lightingImg) // Pass 1K explicit lighting source
+    }, lightingImg) // Pass high-res lighting source
   }
 
   // --- SIMPLIFIED EDITOR ---
