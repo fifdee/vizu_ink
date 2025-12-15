@@ -326,7 +326,7 @@ export const MockupGenerator = () => {
       previewImg.classList.add('hidden')
       placeholder.classList.remove('hidden')
       placeholder.innerHTML = `
-  < div class="text-primary-600 font-bold text-xl" > ${validFiles.length}</div >
+  <div class="text-primary-600 font-bold text-xl" > ${validFiles.length}</div >
     <p class="text-xs text-gray-500">Graphics Selected</p>
 `
     }
@@ -615,19 +615,24 @@ export const MockupGenerator = () => {
   async function generateMockup(mockup, file, overrides) {
     const resolution = overrides.resolution || '2k'
 
-    // Ensure correct base image availability
+    // Ensure correct base image availability (Target)
     const baseImgUrl = await ensureResolution(mockup, resolution)
 
+    // Always use 1K (Original) for Lighting/Shading to avoid Upscaling Artifacts
+    // The user identified that 4K upscales have artifacts that break the mask/shading.
+    const lightingImgUrl = await ensureResolution(mockup, '1k')
+
     // Load resources
-    const [baseImg, img] = await Promise.all([
+    const [baseImg, lightingImg, img] = await Promise.all([
       loadImage(baseImgUrl),
+      loadImage(lightingImgUrl),
       loadImageFromFile(file)
     ])
 
     return await renderMockup(mockup, img, {
       overrides,
-      baseImg
-    })
+      baseImg // Pass high-res base for Texture detail if needed
+    }, lightingImg) // Pass 1K explicit lighting source
   }
 
   // --- SIMPLIFIED EDITOR ---

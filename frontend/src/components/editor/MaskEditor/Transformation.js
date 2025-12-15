@@ -437,8 +437,8 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
 
     // Prepare Mask (Smoothed if needed)
     let effectiveMaskCanvas = maskCanvas
-    // Default to 1.0 if undefined (match mockupRenderer)
-    const softness = (edgeSoftness !== undefined) ? edgeSoftness : 1.0;
+    // Default to 1.5 if undefined (match mockupRenderer)
+    const softness = (edgeSoftness !== undefined) ? edgeSoftness : 1.5;
 
     if (softness > 0) {
         const smoothed = document.createElement('canvas')
@@ -446,8 +446,8 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         smoothed.height = previewCanvas.height
         const sCtx = smoothed.getContext('2d')
         sCtx.drawImage(maskCanvas, 0, 0, previewCanvas.width, previewCanvas.height)
-        // Pass defaults (Contrast 1.0, Threshold 0.6)
-        await applySmartSmoothing(sCtx, previewCanvas.width, previewCanvas.height, softness, 1.0, 0.6)
+        // Pass defaults (Contrast 1.5, Threshold 0.5)
+        await applySmartSmoothing(sCtx, previewCanvas.width, previewCanvas.height, softness, 1.5, 0.5)
         effectiveMaskCanvas = smoothed
     }
 

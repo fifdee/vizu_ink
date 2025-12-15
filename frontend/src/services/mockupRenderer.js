@@ -324,7 +324,8 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 }
 
                 // Mask to Clipping Mask
-                await maskLayer(colorCanvas, maskImg, config)
+                // Differential Masking: DILATE Product (0.4) to cover white shirt outlines.
+                await maskLayer(colorCanvas, maskImg, config, { threshold: 0.4 })
 
                 // Blend with Base (Multiply)
                 ctx.save()
@@ -351,7 +352,8 @@ export async function renderMockup(mockup, productImg, options = {}) {
             if (transformedCanvas.width === canvas.width) pCtx.drawImage(transformedCanvas, 0, 0)
             else pCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
 
-            await maskLayer(productLayer, maskImg, config)
+            // Differential Masking: DILATE Graphic (0.4) to cover white shirt outlines.
+            await maskLayer(productLayer, maskImg, config, { threshold: 0.4 })
             ctx.drawImage(productLayer, 0, 0)
         } else {
             // If no graphic, still render product color if set
@@ -362,7 +364,9 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 const colorCtx = colorCanvas.getContext('2d')
                 colorCtx.fillStyle = config.transform.productColor
                 colorCtx.fillRect(0, 0, imgWidth, imgHeight)
-                await maskLayer(colorCanvas, maskImg, config)
+                colorCtx.fillRect(0, 0, imgWidth, imgHeight)
+                // Differential Masking: DILATE Product Color (0.4)
+                await maskLayer(colorCanvas, maskImg, config, { threshold: 0.4 })
                 ctx.save()
                 ctx.globalCompositeOperation = 'multiply'
                 ctx.drawImage(colorCanvas, 0, 0)
@@ -552,7 +556,7 @@ async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, li
     // Create unique key (include baseImg src if different to invalidate on swap, though baseImg usually static per mock)
     let key = `${lightingImg.src}-${maskImg ? maskImg.src : 'nomask'}-${outputWidth}x${outputHeight}`
     if (config.mask && config.mask.points) key += JSON.stringify(config.mask.points)
-    key += '-v18' // Bump version for erosion return
+    key += '-v27' // Bump version for 1K source logic
 
     if (layerCache.has(key)) {
         // console.log('Using Cached Lighting Layers')
@@ -578,8 +582,17 @@ async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, li
     }
 }
 
-async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, outputWidth, outputHeight, baseImg) {
+async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, rawOutputWidth, rawOutputHeight, baseImg) {
     // console.log('Computing Lighting Layers...')
+
+    // Use Source Resolution (lightingWidth/Height) for processing
+    // If output is 4K but lighting source is 1K (to avoid artifacts), we process at 1K.
+    // The main render loop handles upscaling the result.
+    const outputWidth = lightingWidth;
+    const outputHeight = lightingHeight;
+
+    // Note: We ignore rawOutputWidth here for generation. 
+    // This effectively forces the shading map to match the clean 1K source.
 
     // Padded Source (Lighting - from lightingImg)
     const paddingAmount = Math.max(8, Math.ceil(Math.min(lightingWidth, lightingHeight) / 100))
@@ -672,8 +685,8 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
     // So we don't blur.
 
     // Mask Shading (Generic Mask)
-    // Unified Masking: Matches Product layer to prevent unshaded ring artifacts.
-    await maskLayer(shadingCanvas, maskImg, config)
+    // Differential Masking: ERODE Shading (0.7) to prevent bright background halo.
+    await maskLayer(shadingCanvas, maskImg, config, { threshold: 0.7 })
 
 
     // --- 2. TEXTURE (Band Pass: SlightlyBlurred - VeryBlurred) ---
@@ -724,7 +737,8 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
     // console.timeEnd('Texture Loop')
     texCtx.putImageData(sharpData, 0, 0)
 
-    await maskLayer(texCanvas, maskImg, config)
+    // Differential Masking: ERODE Texture (0.7) to prevent halo.
+    await maskLayer(texCanvas, maskImg, config, { threshold: 0.7 })
 
     // Refine Edge (Final Polish for Texture)
     // console.time('refineEdge Texture')
@@ -750,12 +764,12 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
 async function maskLayer(layerCanvas, maskImg, config, opts = {}) {
     const ctx = layerCanvas.getContext('2d')
     ctx.globalCompositeOperation = 'destination-in'
-    // Default to 1.0 for crisp AA + Dilation
+    // Default to 1.0 (Standard)
     const edgeSoftness = (config.mask?.edgeSoftness !== undefined) ? config.mask.edgeSoftness : 1.0;
 
     // Override defaults with opts
-    const contrast = opts.contrast !== undefined ? opts.contrast : 1.0
-    const threshold = opts.threshold !== undefined ? opts.threshold : 0.6 // Default: Slight Erosion (0.6) to prevent Halo
+    const contrast = opts.contrast !== undefined ? opts.contrast : 1.1
+    const threshold = opts.threshold !== undefined ? opts.threshold : 0.4 // Default: Slight Dilation
 
     // Apply Smart Smoothing instead of simple blur
     if (edgeSoftness > 0) {
@@ -921,9 +935,11 @@ function refineEdge(canvas, erosion = 2, blur = 1) {
     return resultCanvas
 }
 
-export async function applySmartSmoothing(ctx, width, height, radius, contrast = 1.0, threshold = 0.6) {
+export async function applySmartSmoothing(ctx, width, height, radius, contrast = 1.1, threshold = 0.4) {
     // Scale radius based on resolution (relative to 1024px)
-    // This ensures that "1px" looks the same on a 4k image as it does on a 1k image.
+    // Revert to Linear Scaling: We need the blur radius to be proportionally large at 4K
+    // so that the threshold/dilation has enough "gradient" to work with.
+    // Sqrt scaling made the edge too tight/sharp at 4K, preventing effective dilation.
     const maxDim = Math.max(width, height)
     const scaleFactor = maxDim / 1024
     const effectiveRadius = radius * scaleFactor
