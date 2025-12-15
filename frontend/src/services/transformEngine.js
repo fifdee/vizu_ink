@@ -526,7 +526,7 @@ export const transformEngine = {
     };
 
     // Dynamic Mesh Resolution: Target ~15px per segment for smooth curves, max 256 for performance.
-    const segments = Math.min(256, Math.max(30, Math.floor(width / 15)));
+    const segments = 32;
     const geometry = new THREE.BufferGeometry();
     const positions = [];
     const uvs = [];
@@ -917,7 +917,7 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
 
   const geometry = new THREE.BufferGeometry();
   // Dynamic Mesh Resolution: Target ~15px per segment for smooth curves, max 256 for performance.
-  const segments = Math.min(256, Math.max(30, Math.floor(width / 15)));
+  const segments = 32;
   console.log('DEBUG_MESH_RES', { width, segments });
   const positions = [];
   const uvs = [];

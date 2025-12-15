@@ -8,8 +8,10 @@ from django.conf import settings
 from .models import Mockup
 from apps.common.utils.r2 import upload_file_content, generate_presigned_get_url, delete_object
 
-REPLICATE_API_URL = "https://api.replicate.com/v1/predictions"
-MODEL_VERSION = "mv-lab/swin2sr:a01b0512004918ca55d02e554914a9eca63909fa83a29ff0f115c78a7045574f"
+# FAL API Configuration
+FAL_API_URL = "https://queue.fal.run/fal-ai/seedvr/upscale/image"
+
+os.environ['FAL_KEY'] = settings.FAL_API_KEY
 
 def process_upscale_task(mockup_id):
     try:
@@ -22,40 +24,45 @@ def process_upscale_task(mockup_id):
         mockup.upscale_status = 'processing'
         mockup.save()
 
-        print(f"[Upscale] Starting for Mockup {mockup_id}...")
+        print(f"[Upscale] Starting (Fal.ai) for Mockup {mockup_id}...")
 
-        if not settings.REPLICATE_API_KEY:
-            raise Exception("REPLICATE_API_KEY is not set in settings.")
+        # Use FAL_KEY from settings (Ensure it is added to settings.py if missing)
+        api_key = getattr(settings, 'FAL_KEY', None) or os.environ.get('FAL_KEY')
+        if not api_key:
+            raise Exception("FAL_KEY is not set in settings or environment.")
 
         # 1. Get Input URL (Presigned R2 URL)
         input_url = generate_presigned_get_url(mockup.base_image_path)
         if not input_url:
             raise Exception("Failed to generate input URL from R2")
 
-        # 2. Call Replicate API
+        # 2. Call Fal.ai API
         headers = {
-            "Authorization": f"Token {settings.REPLICATE_API_KEY}",
+            "Authorization": f"Key {api_key}",
             "Content-Type": "application/json",
         }
         
+        # User requested exact payload structure
         payload = {
-            "version": MODEL_VERSION,
-            "input": {
-                "image": input_url,
-                "task": "real_sr"
-                #"scale": 4,
-                #"face_enhance": False
-            }
+            "image_url": input_url,
+            "upscale_mode": "factor",
+            "upscale_factor": 4, # Target 4K from 1K
+            "noise_scale": 0.1,
+            "output_format": "webp"
         }
 
-        print(f"[Upscale] Sending request to Replicate...")
-        response = requests.post(REPLICATE_API_URL, json=payload, headers=headers)
-        if response.status_code != 201:
-            raise Exception(f"Replicate API Error: {response.text}")
+        print(f"[Upscale] Sending request to Fal.ai Queue...")
+        response = requests.post(FAL_API_URL, json=payload, headers=headers)
+        
+        if response.status_code not in [200, 201]:
+            raise Exception(f"Fal API Error: {response.text}")
             
-        prediction = response.json()
-        get_url = prediction["urls"]["get"]
-        print(f"[Upscale] Created Replicate prediction: {prediction.get('id')}")
+        queue_data = response.json()
+        request_id = queue_data.get("request_id")
+        status_url = queue_data.get("status_url")
+        response_url = queue_data.get("response_url")
+        
+        print(f"[Upscale] Queued Fal task: {request_id}")
         
         # 3. Poll for completion
         output_url = None
@@ -67,23 +74,50 @@ def process_upscale_task(mockup_id):
             if time.time() - start_time > max_duration:
                 raise Exception("Upscaling timed out after 5 minutes")
 
-            poll_res = requests.get(get_url, headers=headers)
-            if poll_res.status_code != 200:
-                print(f"[Upscale] Polling HTTP Error: {poll_res.text}")
+            # Check Status
+            status_res = requests.get(status_url, headers=headers)
+            if status_res.status_code != 200:
+                print(f"[Upscale] Polling HTTP Error: {status_res.text}")
                 continue
                 
-            prediction = poll_res.json()
-            status = prediction["status"]
+            status_data = status_res.json()
+            status = status_data.get("status")
             
-            if status == "succeeded":
-                output_url = prediction["output"]
-                break
-            elif status == "failed":
-                raise Exception(f"Replicate Task Failed: {prediction.get('error')}")
-            elif status == "canceled":
-                raise Exception("Replicate Task Canceled")
+            if status == "COMPLETED":
+                # Fetch Result
+                result_res = requests.get(response_url, headers=headers)
+                if result_res.status_code != 200:
+                    raise Exception(f"Failed to fetch Fal result: {result_res.text}")
                 
-            print(f"[Upscale] Status: {status} (logs: {prediction.get('logs', '')[-100:]})")
+                result_data = result_res.json()
+                # Fal 'seedvr/upscale/image' typically returns { "image": { "url": "..." } } 
+                # or just the image URL in some output formats check response.
+                # Based on doc, it usually returns JSON.
+                
+                if "image" in result_data and "url" in result_data["image"]:
+                    output_url = result_data["image"]["url"]
+                elif "images" in result_data and len(result_data["images"]) > 0:
+                     output_url = result_data["images"][0]["url"]
+                else:
+                    # Fallback check
+                     print(f"[Upscale] Unexpected Result Structure: {result_data.keys()}")
+                     output_url = result_data.get("image_url") # Try flat
+
+                if not output_url:
+                     raise Exception(f"Could not parse output URL from Fal response: {result_data}")
+                
+                break
+                
+            elif status == "FAILED":
+                raise Exception(f"Fal Task Failed: {status_data.get('error')}")
+            elif status == "IN_QUEUE":
+                pass
+            elif status == "IN_PROGRESS":
+                # Optional: print logs
+                # logs = status_data.get('logs', [])
+                pass
+                
+            # print(f"[Upscale] Status: {status}")
 
         print(f"[Upscale] Success! Result URL: {output_url}")
 
@@ -91,31 +125,22 @@ def process_upscale_task(mockup_id):
         img_res = requests.get(output_url)
         img_res.raise_for_status()
         
-        # 5. Convert to WebP
-        image = Image.open(io.BytesIO(img_res.content))
+        # Content is already WebP as requested
+        output_content = img_res.content
         
-        output_io = io.BytesIO()
-        image.save(output_io, format='WEBP', quality=96)
-        output_content = output_io.getvalue()
-        
-        # 6. Upload to R2 (Upscaled Path)
-        # Use a new path for the upscaled version
+        # 5. Upload to R2 (Upscaled Path)
         original_path = mockup.base_image_path
         path_parts = os.path.splitext(original_path)
-        # Naming convention: base_filename_upscaled.webp
         upscaled_path = f"{path_parts[0]}_upscaled.webp"
         
         print(f"[Upscale] Uploading WebP to {upscaled_path}, size: {len(output_content)} bytes")
         
         if upload_file_content(upscaled_path, output_content, 'image/webp'):
-            # Update DB - Store in new field
+            # Update DB
             mockup.upscaled_base_image_path = upscaled_path
             mockup.upscale_status = 'upscaled'
             mockup.save()
-            
-            # We NO LONGER delete the old file, as we keep both.
             print(f"[Upscale] Complete for Mockup {mockup_id}")
-            
         else:
             raise Exception("Failed to upload upscaled image to R2")
 

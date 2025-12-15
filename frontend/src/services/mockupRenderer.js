@@ -385,7 +385,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             shadingCanvas.width = canvas.width
             shadingCanvas.height = canvas.height
             const sCtx = shadingCanvas.getContext('2d')
-            sCtx.drawImage(baseShading, 0, 0)
+            sCtx.drawImage(baseShading, 0, 0, canvas.width, canvas.height)
 
             // Clip to Product (Destination-In)
             if (transformedCanvas) {
@@ -413,7 +413,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             ctx.save()
             ctx.globalCompositeOperation = 'hard-light'
             ctx.globalAlpha = 0.6
-            ctx.drawImage(baseTexture, 0, 0)
+            ctx.drawImage(baseTexture, 0, 0, canvas.width, canvas.height)
             ctx.restore()
             console.timeEnd('Texture Blend')
 

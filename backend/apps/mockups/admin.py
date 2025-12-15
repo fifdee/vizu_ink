@@ -22,7 +22,10 @@ class MockupAdmin(admin.ModelAdmin):
             'fields': ('creator',)
         }),
         ('Obrazy (Paths)', {
-            'fields': ('base_image_path', 'thumbnail_path', 'preview_thumbnail_path')
+            'fields': ('base_image_path', 'medium_base_image_path', 'upscaled_base_image_path', 'thumbnail_path', 'preview_thumbnail_path')
+        }),
+        ('Upscale status', {
+            'fields': ('upscale_status',)
         }),
         ('Widoczność', {
             'fields': ('is_public',)
