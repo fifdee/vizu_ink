@@ -313,74 +313,138 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
         if (transformedCanvas) {
             // 1.5 Apply Product Color (With Knockout)
+            // 1.5 Unified Composite Layer (Product Color + Graphic)
+            // 1.5 Unified Composite Layer (Product Color + Graphic)
+            console.time('Composite Layer')
+            const compositeCanvas = document.createElement('canvas')
+            compositeCanvas.width = imgWidth
+            compositeCanvas.height = imgHeight
+            const cCtx = compositeCanvas.getContext('2d')
+
+            // A. Fill Background (Product Color)
             if (config.transform && config.transform.productColor) {
-                console.time('Product Color')
-                const colorCanvas = document.createElement('canvas')
-                colorCanvas.width = imgWidth
-                colorCanvas.height = imgHeight
-                const colorCtx = colorCanvas.getContext('2d')
+                cCtx.fillStyle = config.transform.productColor
+                cCtx.fillRect(0, 0, imgWidth, imgHeight)
 
-                // Fill with color
-                colorCtx.fillStyle = config.transform.productColor
-                colorCtx.fillRect(0, 0, imgWidth, imgHeight)
+                // Reverting Patch from here. We do it in Step E.
+                // Just keep standard pure Product Color fill here.
 
-                if (fit === 'cover') {
-                    // KNOCKOUT: Remove color where graphic exists
-                    colorCtx.globalCompositeOperation = 'destination-out'
-
-                    // MODE: COVER -> Prioritize killing bleed (Dilation)
-                    // MODE: COVER -> Prioritize killing bleed (Dilation)
-                    const scaleFactor = Math.max(imgWidth, imgHeight) / 1000
-                    const dilationRadius = Math.max(2, Math.ceil(2 * scaleFactor))
-
-                    // Optimization: Use shadowBlur for dilation instead of O(N^2) drawImage loop
-                    colorCtx.shadowColor = 'black'
-                    colorCtx.shadowBlur = dilationRadius
-
-                    // Draw a few times to ensure the shadow is dense enough to knockout cleanly
-                    const passes = 4
-                    for (let i = 0; i < passes; i++) {
-                        if (transformedCanvas.width === imgWidth) colorCtx.drawImage(transformedCanvas, 0, 0)
-                        else colorCtx.drawImage(transformedCanvas, 0, 0, imgWidth, imgHeight)
-                    }
-
-                    // Reset shadow
-                    colorCtx.shadowBlur = 0
-                    colorCtx.shadowColor = 'transparent'
-                }
 
                 // Mask to Clipping Mask
-                // Differential Masking: DILATE Product (0.4) to cover white shirt outlines.
-                await maskLayer(colorCanvas, maskImg, config, { threshold: 0.4 })
-
-                // Blend with Base (Multiply)
-                ctx.save()
-                ctx.globalCompositeOperation = 'multiply'
-                ctx.drawImage(colorCanvas, 0, 0)
-                ctx.restore()
-                console.timeEnd('Product Color')
             }
 
-            // Refine Edges
-            // DISABLE CONTENT EROSION:
-            // Eroding the content before masking causes it to pull away from the mask edge, creating a light gap/halo.
-            // We rely on the high-quality clipping mask (smoothed) to define the edge.
-            const erosion = 0
-            // console.time('refineEdge Product')
-            // transformedCanvas = refineEdge(transformedCanvas, erosion, 1)
-            // console.timeEnd('refineEdge Product')
+            // B. Draw Graphic on Top (Skip - integrated into Patch above)
+            // But if no product color, we just draw standard.
+            // Check logic flow: If no product color, we enter 'else' block below? 
+            // No, the if checks (config.transform && config.transform.productColor).
+            // If we have product color, we did the patch w/ graphic above.
+            // So we DON'T need step B.
 
-            const productLayer = document.createElement('canvas')
-            productLayer.width = canvas.width
-            productLayer.height = canvas.height
-            const pCtx = productLayer.getContext('2d')
+            // Wait, what if we didn't have product color? 
+            // Then the block A is skipped.
+            // We need to handle "Graphic Only" case.
 
-            if (transformedCanvas.width === canvas.width) pCtx.drawImage(transformedCanvas, 0, 0)
-            else pCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
+            // Refactor slightly to ensure Graphic renders if A didn't handle it.
+            // Actually, if ProductColor exists, we handled Graphic inside A (White Patch).
+            // If we draw it again in B, we double draw.
+            // Let's comment out B and ensure A handles it correct.
+            // Or better: B should only run if A didn't *consume* the graphic.
 
-            // Differential Masking: DILATE Graphic (0.4) to cover white shirt outlines.
-            await maskLayer(productLayer, maskImg, config, { threshold: 0.4 })
-            ctx.drawImage(productLayer, 0, 0)
+            // Let's stick to the "User Suggestion" path which implies Product Color IS active.
+            // If Product Color reduces to "White" (transparent), we might just use standard B?
+
+            // Current code structure:
+            // if (productColor) { ... A ... } 
+
+            // Let's effectively DISABLE B if we did the Patch in A.
+            // But wait, the original code had B *outside* the A block?
+            // "if (transformedCanvas.width === imgWidth) cCtx.drawImage(transformedCanvas, 0, 0)" was Step B.
+            // It was executed AFTER Step A.
+
+            // I need to REMOVE Step B if I did the Patch.
+            // I will replace the whole block (A and B) with the new logic.
+
+            // B (Original)
+            // cCtx.globalCompositeOperation = 'source-over'
+            // if (transformedCanvas.width === imgWidth) cCtx.drawImage(transformedCanvas, 0, 0)
+            // else cCtx.drawImage(transformedCanvas, 0, 0, imgWidth, imgHeight)
+
+            // We SKIP B because Patch included the graphic.
+
+
+            // C. Mask to Clipping Mask (Shirt Shape)
+            // Differential Masking: DILATE (0.4) to cover white shirt outlines.
+            await maskLayer(compositeCanvas, maskImg, config, { threshold: 0.4 })
+
+            // D. Blend Combined Layer with Base (Multiply)
+            // This applies shadows/texture from the Base Image to BOTH the Product Color and Graphic seamlessly.
+            ctx.save()
+            ctx.globalCompositeOperation = 'multiply'
+            ctx.drawImage(compositeCanvas, 0, 0)
+            ctx.restore()
+            console.timeEnd('Composite Layer')
+
+            // E. GRAPHIC PATCH (Direct Composition)
+            // USER STRATEGY: "Paste previously copied part of base mockup image... on top... completely covers everything below"
+            // We do this AFTER the product color multiply to avoid "Double Texture".
+            // 1. Create Patch with Base Image (Fabric)
+            // 2. Multiply Graphic (Ink)
+            // 3. Mask to Graphic
+            // 4. Paste over Final Canvas (Source-Over)
+            if (true) {
+                const patchCanvas = document.createElement('canvas')
+                patchCanvas.width = imgWidth
+                patchCanvas.height = imgHeight
+                const pCtx = patchCanvas.getContext('2d')
+
+                // 1. Fill with Base Image (The "Original Fabric")
+                pCtx.drawImage(baseImg, 0, 0, imgWidth, imgHeight)
+
+                // 2. Multiply Graphic (Ink)
+                pCtx.globalCompositeOperation = 'multiply'
+                if (transformedCanvas.width === imgWidth) pCtx.drawImage(transformedCanvas, 0, 0)
+                else pCtx.drawImage(transformedCanvas, 0, 0, imgWidth, imgHeight)
+
+                // 3. Mask to Graphic Shape (Cutout)
+                pCtx.globalCompositeOperation = 'destination-in'
+                if (transformedCanvas.width === imgWidth) pCtx.drawImage(transformedCanvas, 0, 0)
+                else pCtx.drawImage(transformedCanvas, 0, 0, imgWidth, imgHeight)
+
+                // 3.1 ERODE (Choke) the Patch to remove Bright Halo
+                // The edge of the patch contains Bright Base pixels. 
+                // We trim 1.5px (User Request) to forcefully hide the fringe.
+                // 0.5px was insufficient, 1px left a subtle line. 1.5px should bury the edge.
+                const erosionOffset = 1.5
+                pCtx.imageSmoothingEnabled = true // Ensure sub-pixel interpolation works
+                if (transformedCanvas.width === imgWidth) {
+                    pCtx.drawImage(transformedCanvas, erosionOffset, 0)
+                    pCtx.drawImage(transformedCanvas, -erosionOffset, 0)
+                    pCtx.drawImage(transformedCanvas, 0, erosionOffset)
+                    pCtx.drawImage(transformedCanvas, 0, -erosionOffset)
+                } else {
+                    pCtx.drawImage(transformedCanvas, erosionOffset, 0, imgWidth, imgHeight)
+                    pCtx.drawImage(transformedCanvas, -erosionOffset, 0, imgWidth, imgHeight)
+                    pCtx.drawImage(transformedCanvas, 0, erosionOffset, imgWidth, imgHeight)
+                    pCtx.drawImage(transformedCanvas, 0, -erosionOffset, imgWidth, imgHeight)
+                }
+
+                // 3.5 Mask to Clipping Mask (Shirt) - Strict
+                if (maskImg) {
+                    // Ensure mask is drawn as alpha map (If standard image, this might not work as intended for luminance, but works for Alpha clipping)
+                    // If maskImg is opaque, destination-in keeps everything.
+                    // Assuming maskImg is valid alpha mask or handled elsewhere. 
+                    // Given "maskLayer" handles luminance->alpha, we can try to use it?
+                    // No, keep it simple/raw to avoid refinement artifacts.
+                    pCtx.drawImage(maskImg, 0, 0, imgWidth, imgHeight)
+                }
+
+                // 4. Composite onto Final Canvas
+                ctx.globalCompositeOperation = 'source-over'
+                ctx.drawImage(patchCanvas, 0, 0)
+
+                // Debug the patch
+                if (window._debugLayers) window._debugLayers.graphic_patch = patchCanvas
+            }
         } else {
             // If no graphic, still render product color if set
             if (config.transform && config.transform.productColor) {
@@ -426,21 +490,21 @@ export async function renderMockup(mockup, productImg, options = {}) {
             // So we use shadingCanvas directly.
             // const safeShading = refineEdge(shadingCanvas, 2, 0)
 
-            ctx.save()
-            ctx.globalCompositeOperation = 'hard-light' // Match Editor
-            ctx.globalAlpha = 1.0
-            ctx.drawImage(shadingCanvas, 0, 0)
-            ctx.restore()
+            // ctx.save()
+            // ctx.globalCompositeOperation = 'hard-light' // Match Editor
+            // ctx.globalAlpha = 1.0
+            // ctx.drawImage(shadingCanvas, 0, 0)
+            // ctx.restore()
             console.timeEnd('Shading Blend')
 
             // --- B. TEXTURE ---
             // Texture is already fully prepared (masked to shirt + refineEdge) in the cache
             console.time('Texture Blend')
-            ctx.save()
-            ctx.globalCompositeOperation = 'hard-light'
-            ctx.globalAlpha = 0.6
-            ctx.drawImage(baseTexture, 0, 0, canvas.width, canvas.height)
-            ctx.restore()
+            // ctx.save()
+            // ctx.globalCompositeOperation = 'hard-light'
+            // ctx.globalAlpha = 0.6
+            // ctx.drawImage(baseTexture, 0, 0, canvas.width, canvas.height)
+            // ctx.restore()
             console.timeEnd('Texture Blend')
 
             // --- C. HIGHLIGHTS (Unified into Shading, so skip) ---
@@ -659,41 +723,32 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
     // Match Editor Logic exactly: (Gray - Avg) * 1.2 + 128
     // Use baseImg (High Res) for details
 
-    const shadingSource = baseImg || lightingImg;
-    const sWidth = shadingSource.naturalWidth || shadingSource.width;
-    const sHeight = shadingSource.naturalHeight || shadingSource.height;
-
     // --- Shading Smoothing Step ---
-    // User Request: "shading layer should use 4K upscaled version, but first downsize it to 1K, then upsample to 4K again"
-    let effectiveShadingSource = shadingSource;
-    if (Math.max(outputWidth, outputHeight) > 2048) {
-        // Downscale to ~1024px
-        const targetMax = 1024;
-        const ratio = targetMax / Math.max(outputWidth, outputHeight);
-        const smallW = Math.floor(outputWidth * ratio);
-        const smallH = Math.floor(outputHeight * ratio);
+    // Use Padded Texture Canvas (from baseImg/lightingImg) as source to ensure edges are clean.
+    // Apply Low Pass Blur to remove texture artifacts, preventing double-texture application.
+    // Texture Layer manages high-frequency details (High Pass); Shading Layer manages low-frequency form (Low Pass).
 
-        const smallCanvas = document.createElement('canvas');
-        smallCanvas.width = smallW;
-        smallCanvas.height = smallH;
-        smallCanvas.getContext('2d').drawImage(shadingSource, 0, 0, smallW, smallH);
+    // Blur Radius: Match Texture Layer's "Low Pass" cutoff (size/512)
+    const shadingBlurRadius = Math.max(2, Math.min(outputWidth, outputHeight) / 512)
 
-        // Upscale back
-        const smoothCanvas = document.createElement('canvas');
-        smoothCanvas.width = outputWidth;
-        smoothCanvas.height = outputHeight;
-        smoothCanvas.getContext('2d').drawImage(smallCanvas, 0, 0, outputWidth, outputHeight);
+    const smoothCanvas = document.createElement('canvas')
+    smoothCanvas.width = outputWidth
+    smoothCanvas.height = outputHeight
+    const smCtx = smoothCanvas.getContext('2d')
 
-        effectiveShadingSource = smoothCanvas;
-        if (window._debugLayers) window._debugLayers.shading_source_smooth = smoothCanvas;
-        console.log(`DEBUG: Smoothed Shading Source (${outputWidth}x${outputHeight} -> ${smallW}x${smallH} -> ${outputWidth}x${outputHeight})`)
-    }
+    smCtx.filter = `blur(${shadingBlurRadius}px)`
+    // Use paddedTextureCanvas which handles edge dilation/halo removal and comes from high-res baseImg (if avail)
+    smCtx.drawImage(paddedTextureCanvas, 0, 0, outputWidth, outputHeight)
+    smCtx.filter = 'none'
+
+    let effectiveShadingSource = smoothCanvas;
+    if (window._debugLayers) window._debugLayers.shading_source_smooth = smoothCanvas;
 
     const shadingCanvas = document.createElement('canvas')
     shadingCanvas.width = outputWidth
     shadingCanvas.height = outputHeight
     const sCtx = shadingCanvas.getContext('2d')
-    sCtx.drawImage(effectiveShadingSource, 0, 0, outputWidth, outputHeight)
+    sCtx.drawImage(effectiveShadingSource, 0, 0)
 
     const shadingDataID = sCtx.getImageData(0, 0, outputWidth, outputHeight)
     const sData = shadingDataID.data
