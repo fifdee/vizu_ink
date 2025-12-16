@@ -463,62 +463,12 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 ctx.restore()
             }
         }
-        // 3. Shading & Blending
-        if ((config.mask && config.mask.points) || maskImg) {
-            tick('Get Lighting Layers (Cache)')
-            const { shadingCanvas: baseShading, textureCanvas: baseTexture, highlightCanvas: baseHighlight } = await getLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, canvas.width, canvas.height, baseImg)
-            tock('Get Lighting Layers (Cache)')
-
-            // --- A. SHADING (Unified) ---
-            console.time('Shading Blend')
-            const shadingCanvas = document.createElement('canvas')
-            shadingCanvas.width = canvas.width
-            shadingCanvas.height = canvas.height
-            const sCtx = shadingCanvas.getContext('2d')
-            sCtx.drawImage(baseShading, 0, 0, canvas.width, canvas.height)
-
-            // Clip to Product (Destination-In)
-            if (transformedCanvas) {
-                sCtx.globalCompositeOperation = 'destination-in'
-                if (transformedCanvas.width === canvas.width) sCtx.drawImage(transformedCanvas, 0, 0)
-                else sCtx.drawImage(transformedCanvas, 0, 0, canvas.width, canvas.height)
-            }
-
-            // Mask Edge Safety:
-            // We previously eroded here, but now we use maskLayer(erosion=0.75) upstream in _computeLightingLayers.
-            // Further erosion here causes "light halo" artifacts by shrinking shading inside the product.
-            // So we use shadingCanvas directly.
-            // const safeShading = refineEdge(shadingCanvas, 2, 0)
-
-            // ctx.save()
-            // ctx.globalCompositeOperation = 'hard-light' // Match Editor
-            // ctx.globalAlpha = 1.0
-            // ctx.drawImage(shadingCanvas, 0, 0)
-            // ctx.restore()
-            console.timeEnd('Shading Blend')
-
-            // --- B. TEXTURE ---
-            // Texture is already fully prepared (masked to shirt + refineEdge) in the cache
-            console.time('Texture Blend')
-            // ctx.save()
-            // ctx.globalCompositeOperation = 'hard-light'
-            // ctx.globalAlpha = 0.6
-            // ctx.drawImage(baseTexture, 0, 0, canvas.width, canvas.height)
-            // ctx.restore()
-            console.timeEnd('Texture Blend')
-
-            // --- C. HIGHLIGHTS (Unified into Shading, so skip) ---
-            // console.time('Highlights Blend')
-            // Highlights are now part of the Shading layer (values > 128)
-            // console.timeEnd('Highlights Blend')
-
-            // --- DEBUG HOOKS ---
-            window._debugLayers.shading = shadingCanvas
-            window._debugLayers.texture = baseTexture
-            window._debugLayers.shading = shadingCanvas
-            window._debugLayers.texture = baseTexture
-            window._debugLayers.highlights = null // Merged into shading
-        }
+        // 3. Shading & Blending (REMOVED: Integrated into Base Image Compositing)
+        // User requested removal of explicit separate lighting layers as we now use 
+        // the Base Image Patch to provide natural texture and shading.
+        window._debugLayers.shading = null
+        window._debugLayers.texture = null
+        window._debugLayers.highlights = null
 
     }
 
