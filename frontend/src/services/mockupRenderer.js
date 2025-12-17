@@ -378,7 +378,10 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
             // C.1 ERODE (Choke) to prevent bleeding
             // Hard Cut (3px or as configured)
-            const pcErosion = 3
+            let pcErosion = 1
+            if (fit === 'cover') {
+                pcErosion = 6
+            }
             await erodeLayer(cCtx, imgWidth, imgHeight, maskImg, config, pcErosion)
 
             // C.2 Apply Smoothing (Explicitly AFTER Erosion)
@@ -426,28 +429,45 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 // The edge of the patch contains Bright Base pixels. 
                 // We trim 1.5px (User Request) to forcefully hide the fringe.
                 // 0.5px was insufficient, 1px left a subtle line. 1.5px should bury the edge.
-                const erosionOffset = 1.5
-                pCtx.imageSmoothingEnabled = true // Ensure sub-pixel interpolation works
-                if (transformedCanvas.width === imgWidth) {
-                    pCtx.drawImage(transformedCanvas, erosionOffset, 0)
-                    pCtx.drawImage(transformedCanvas, -erosionOffset, 0)
-                    pCtx.drawImage(transformedCanvas, 0, erosionOffset)
-                    pCtx.drawImage(transformedCanvas, 0, -erosionOffset)
-                } else {
-                    pCtx.drawImage(transformedCanvas, erosionOffset, 0, imgWidth, imgHeight)
-                    pCtx.drawImage(transformedCanvas, -erosionOffset, 0, imgWidth, imgHeight)
-                    pCtx.drawImage(transformedCanvas, 0, erosionOffset, imgWidth, imgHeight)
-                    pCtx.drawImage(transformedCanvas, 0, -erosionOffset, imgWidth, imgHeight)
+                // SKIP FOR COVER MODE: Full bleed doesn't need this and it causes white edge stripes.
+                if (fit !== 'cover') {
+                    const erosionOffset = 1.5
+                    pCtx.imageSmoothingEnabled = true // Ensure sub-pixel interpolation works
+                    if (transformedCanvas.width === imgWidth) {
+                        pCtx.drawImage(transformedCanvas, erosionOffset, 0)
+                        pCtx.drawImage(transformedCanvas, -erosionOffset, 0)
+                        pCtx.drawImage(transformedCanvas, 0, erosionOffset)
+                        pCtx.drawImage(transformedCanvas, 0, -erosionOffset)
+                    } else {
+                        pCtx.drawImage(transformedCanvas, erosionOffset, 0, imgWidth, imgHeight)
+                        pCtx.drawImage(transformedCanvas, -erosionOffset, 0, imgWidth, imgHeight)
+                        pCtx.drawImage(transformedCanvas, 0, erosionOffset, imgWidth, imgHeight)
+                        pCtx.drawImage(transformedCanvas, 0, -erosionOffset, imgWidth, imgHeight)
+                    }
                 }
 
                 // 3.5 Mask to Clipping Mask (Shirt) - Strict
                 if (maskImg) {
-                    // Ensure mask is drawn as alpha map (If standard image, this might not work as intended for luminance, but works for Alpha clipping)
-                    // If maskImg is opaque, destination-in keeps everything.
-                    // Assuming maskImg is valid alpha mask or handled elsewhere. 
-                    // Given "maskLayer" handles luminance->alpha, we can try to use it?
-                    // No, keep it simple/raw to avoid refinement artifacts.
-                    pCtx.drawImage(maskImg, 0, 0, imgWidth, imgHeight)
+                    if (fit === 'cover') {
+                        // Creates a smoothed version of the mask to prevent jagged edges on the graphic
+                        const mCanvas = document.createElement('canvas')
+                        mCanvas.width = imgWidth
+                        mCanvas.height = imgHeight
+                        const mCtx = mCanvas.getContext('2d')
+                        mCtx.drawImage(maskImg, 0, 0, imgWidth, imgHeight)
+
+                        const softness = (config.mask?.edgeSoftness !== undefined) ? config.mask.edgeSoftness : 1.1;
+                        if (softness > 0) {
+                            await applySmartSmoothing(mCtx, imgWidth, imgHeight, softness, 1.1, 0.5)
+                        }
+
+                        // Apply Smoothed Mask to Patch
+                        pCtx.globalCompositeOperation = 'destination-in'
+                        pCtx.drawImage(mCanvas, 0, 0)
+                    } else {
+                        // Standard Hard Masking
+                        pCtx.drawImage(maskImg, 0, 0, imgWidth, imgHeight)
+                    }
                 }
 
                 // 4. Composite onto Final Canvas
@@ -470,7 +490,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 // Differential Masking: DILATE Product Color (0.4)
                 await maskLayer(colorCanvas, maskImg, config, { threshold: 0.4, edgeSoftness: 0 })
                 // ERODE (Choke)
-                const pcErosion = 3
+                const pcErosion = 1
                 await erodeLayer(colorCtx, imgWidth, imgHeight, maskImg, config, pcErosion)
 
                 // Apply Smoothing (Explicitly AFTER Erosion)
