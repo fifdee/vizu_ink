@@ -33,7 +33,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         drawingTool: 'magic',
         brushSize: 20,
         threshold: 50,
-        edgeSoftness: 2,
+        edgeSoftness: 1.1,
         isDrawing: false,
         lastDrawPos: null,
         shapeStartPos: null,
@@ -123,7 +123,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             printArea: null,
             foldExclusionData: null,
             productColor: '#c36dbe',
-            edgeSoftness: 2
+            edgeSoftness: 1.1
         }
 
         // Initialize canvas context
@@ -378,7 +378,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         state.warpVectors = [...l.warpVectors.map(v => ({ ...v }))]
         state.printArea = l.printArea ? { ...l.printArea } : null
         state.productColor = l.productColor || '#c36dbe'
-        state.edgeSoftness = l.edgeSoftness || 2
+        state.edgeSoftness = l.edgeSoftness || 1.1
 
         // Update maskCtx references
         maskCanvas = l.maskCanvas

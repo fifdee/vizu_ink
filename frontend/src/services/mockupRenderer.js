@@ -373,8 +373,20 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
 
             // C. Mask to Clipping Mask (Shirt Shape)
-            // Differential Masking: DILATE (0.4) to cover white shirt outlines.
-            await maskLayer(compositeCanvas, maskImg, config, { threshold: 0.4 })
+            // 1. Hard Mask (Dilated Source) - remove garbage outside, but keep sharp edge for erosion
+            await maskLayer(compositeCanvas, maskImg, config, { threshold: 0.4, edgeSoftness: 0 })
+
+            // C.1 ERODE (Choke) to prevent bleeding
+            // Hard Cut (3px or as configured)
+            const pcErosion = 3
+            await erodeLayer(cCtx, imgWidth, imgHeight, maskImg, config, pcErosion)
+
+            // C.2 Apply Smoothing (Explicitly AFTER Erosion)
+            // This ensures the eroded edge gets softened/antialiased.
+            const softness = (config.mask?.edgeSoftness !== undefined) ? config.mask.edgeSoftness : 1.1;
+            if (softness > 0) {
+                await applySmartSmoothing(cCtx, imgWidth, imgHeight, softness, 1.1, 0.5)
+            }
 
             // D. Blend Combined Layer with Base (Multiply)
             // This applies shadows/texture from the Base Image to BOTH the Product Color and Graphic seamlessly.
@@ -456,7 +468,17 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 colorCtx.fillRect(0, 0, imgWidth, imgHeight)
                 colorCtx.fillRect(0, 0, imgWidth, imgHeight)
                 // Differential Masking: DILATE Product Color (0.4)
-                await maskLayer(colorCanvas, maskImg, config, { threshold: 0.4 })
+                await maskLayer(colorCanvas, maskImg, config, { threshold: 0.4, edgeSoftness: 0 })
+                // ERODE (Choke)
+                const pcErosion = 3
+                await erodeLayer(colorCtx, imgWidth, imgHeight, maskImg, config, pcErosion)
+
+                // Apply Smoothing (Explicitly AFTER Erosion)
+                const softness = (config.mask?.edgeSoftness !== undefined) ? config.mask.edgeSoftness : 1.1;
+                if (softness > 0) {
+                    await applySmartSmoothing(colorCtx, imgWidth, imgHeight, softness, 1.1, 0.5)
+                }
+
                 ctx.save()
                 ctx.globalCompositeOperation = 'multiply'
                 ctx.drawImage(colorCanvas, 0, 0)
@@ -819,8 +841,8 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
 async function maskLayer(layerCanvas, maskImg, config, opts = {}) {
     const ctx = layerCanvas.getContext('2d')
     ctx.globalCompositeOperation = 'destination-in'
-    // Default to 1.0 (Standard)
-    const edgeSoftness = (config.mask?.edgeSoftness !== undefined) ? config.mask.edgeSoftness : 1.0;
+    // Default to 1.0 (Standard), but allow override via opts
+    const edgeSoftness = (opts.edgeSoftness !== undefined) ? opts.edgeSoftness : ((config.mask?.edgeSoftness !== undefined) ? config.mask.edgeSoftness : 1.1);
 
     // Override defaults with opts
     const contrast = opts.contrast !== undefined ? opts.contrast : 1.1
@@ -1340,4 +1362,35 @@ window.downloadDebugLayers = function () {
             document.body.removeChild(a)
         }).catch(e => console.error("Failed to download raw source", e))
     }
+}
+
+async function erodeLayer(ctx, width, height, maskImg, config, erosion = 1.5) {
+    if (erosion <= 0) return
+
+    ctx.save()
+    // 1. Set composite to destination-in (Keep only intersection)
+    ctx.globalCompositeOperation = 'destination-in'
+
+    // 2. Helper to draw the mask shape
+    const drawMask = (dx, dy) => {
+        if (maskImg) {
+            ctx.drawImage(maskImg, dx, dy, width, height)
+        } else if (config.mask && config.mask.points) {
+            ctx.save()
+            ctx.translate(dx, dy)
+            drawSmartClipPath(ctx, config, width, height)
+            ctx.fill()
+            ctx.restore()
+        }
+    }
+
+    // 3. Draw mask at offsets (Up, Down, Left, Right)
+    // This effectively "cuts away" pixels that aren't present in the shifted mask
+    // Resulting in an eroded shape.
+    drawMask(erosion, 0)
+    drawMask(-erosion, 0)
+    drawMask(0, erosion)
+    drawMask(0, -erosion)
+
+    ctx.restore()
 }
