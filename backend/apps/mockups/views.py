@@ -298,8 +298,10 @@ Return ONLY the final refactored prompt. Do not add any conversational text.
                 {
                     "taskType": "imageInference",
                     "taskUUID": str(uuid.uuid4()),
-                    "modelId": "runware:100@1", 
+                    "modelId": "runware:z-image@turbo", 
                     "positivePrompt": refactored_prompt,
+                    "steps": 9,
+                    "CFGScale": 0,
                     "width": 1024,
                     "height": 1024,
                     "numberResults": 1

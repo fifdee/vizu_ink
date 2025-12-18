@@ -311,6 +311,17 @@ function renderEditor(card, mockup) {
   `
   document.body.appendChild(aiGenModal)
 
+  // --- TRANSITION OVERLAY ---
+  const transitionOverlay = document.createElement('div')
+  transitionOverlay.className = 'fixed inset-0 z-[80] hidden'
+  transitionOverlay.innerHTML = `
+    <div class="absolute inset-0 bg-black bg-opacity-90 backdrop-blur-sm flex flex-col items-center justify-center p-4">
+         <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-white mb-4"></div>
+         <p class="text-white text-lg font-medium" id="transition-text">Preparing Editor...</p>
+    </div>
+  `
+  document.body.appendChild(transitionOverlay)
+
   // Inject Turnstile Script if not present
   // Inject Turnstile Script if not present
   if (!document.querySelector('script[src*="turnstile"]')) {
@@ -517,6 +528,14 @@ function renderEditor(card, mockup) {
     }
   }
 
+  // Add Enter key support
+  aiPromptInput.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      aiGenerateSubmit.click()
+    }
+  }
+
   generateAiBtn.onclick = () => {
     aiGenModal.classList.remove('hidden')
 
@@ -690,6 +709,9 @@ function renderEditor(card, mockup) {
   }
 
   aiAcceptBtn.onclick = async () => {
+    // Show transition overlay immediately
+    transitionOverlay.classList.remove('hidden')
+
     // Save the generated image as base image
     const imgUrl = aiGeneratedImg.src
 
@@ -705,14 +727,9 @@ function renderEditor(card, mockup) {
       const webpBlob = await resizeImage(rawBlob, 1024, 1024, 0.9)
       const file = new File([webpBlob], "generated_mockup.webp", { type: "image/webp" })
 
-      // Reuse existing upload logic
-      // We can manually trigger the upload flow or call saveChanges directly
-
-      // Let's call saveChanges directly but we need to create a thumbnail too
+      // Convert to thumbnail
       const thumbBlob = await resizeImage(file, 512, 512, 0.7)
       const thumbFile = new File([thumbBlob], "thumbnail.webp", { type: 'image/webp' })
-
-
 
       // Clear tags as we have a new image
       tagsInput.value = ''
@@ -748,12 +765,23 @@ function renderEditor(card, mockup) {
       showMessage('Image saved successfully', 'success')
       aiGenModal.classList.add('hidden')
 
+      // --- AUTO OPEN MASK EDITOR ---
+      // Open mask editor immediately
+      openMaskEditor()
+
+      // Hide transition overlay after a short delay to ensure MaskEditor is rendered
+      setTimeout(() => {
+        transitionOverlay.classList.add('hidden')
+      }, 500)
+
     } catch (error) {
       console.error('Error saving AI image:', error)
+      transitionOverlay.classList.add('hidden')
+
       // Ensure message is visible above modal
       messageDiv.style.zIndex = '100'
       showMessage('Failed to save image: ' + error.message, 'error')
-    } finally {
+
       aiAcceptBtn.disabled = false
       aiAcceptBtn.textContent = 'Use this Image'
     }
@@ -764,6 +792,7 @@ function renderEditor(card, mockup) {
   form.querySelector('#close-btn').onclick = () => {
     if (modal.parentNode) modal.parentNode.removeChild(modal)
     if (aiOverlay.parentNode) aiOverlay.parentNode.removeChild(aiOverlay)
+    if (transitionOverlay.parentNode) transitionOverlay.parentNode.removeChild(transitionOverlay)
     window.location.hash = '#mockup-templates'
   }
 
