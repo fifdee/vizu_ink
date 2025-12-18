@@ -46,8 +46,11 @@ def create_ultimate_hybrid_mask(img1_path, img2_path, output_path):
     organic_layer = cv2.morphologyEx(organic_layer, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
 
     # Soften edges without losing shadow regions
-    organic_layer_soft = cv2.erode(organic_layer, np.ones((3, 3), np.uint8), iterations=1)
-    organic_layer_soft = cv2.GaussianBlur(organic_layer_soft, (15, 15), 0)
+    # Removed explicit erosion to prevent mask from shrinking too much (User reported "too eroded")
+    # organic_layer_soft = cv2.erode(organic_layer, np.ones((3, 3), np.uint8), iterations=1)
+    
+    # Slightly increased blur from 5x5 to 9x9 to soften edges naturally without bleeding
+    organic_layer_soft = cv2.GaussianBlur(organic_layer, (9, 9), 0)
 
     # Adjusted stretch: lower subtraction (10 instead of 20) to preserve dark shadow pixels
     organic_layer = np.clip((organic_layer_soft.astype(float) - 10) * 1.4, 0, 255).astype(np.uint8)
@@ -95,7 +98,8 @@ def generate_and_split_masks(base_path, variant_path, output_dir):
         # So we should use the single_mask as a stencil to extract from 'mask'.
         
         # Dilate the stencil slightly to capture the soft edges around the contour
-        kernel = np.ones((15,15), np.uint8)
+        # Increased dilation to (11,11) to ensure we don't cut off the soft edge
+        kernel = np.ones((11,11), np.uint8)
         stencil = cv2.dilate(single_mask, kernel, iterations=2)
         
         final_single_mask = cv2.bitwise_and(mask, stencil)
@@ -114,10 +118,53 @@ def generate_and_split_masks(base_path, variant_path, output_dir):
         bgra_mask[:, :, 2] = 255 # R
         bgra_mask[:, :, 3] = final_single_mask # A
         
+        # Calculate Oriented Bounding Box (Quad) for perspective
+        rect = cv2.minAreaRect(cnt)
+        obb_points = cv2.boxPoints(rect)
+        obb_points = np.int32(obb_points)
+        
+        # Calculate Axis-Aligned Bounding Box (AABB)
+        x, y, w_aabb, h_aabb = cv2.boundingRect(cnt)
+        aabb_points = np.array([
+            [x, y],
+            [x + w_aabb, y],
+            [x + w_aabb, y + h_aabb],
+            [x, y + h_aabb]
+        ])
+        
+        # Calculate Areas
+        obb_area = rect[1][0] * rect[1][1]
+        aabb_area = w_aabb * h_aabb
+        
+        # Heuristic: Prefer AABB (Upright) if it's within 15% of OBB area
+        # This matches frontend `MaskEditor/Transformation.js` logic
+        ratio = aabb_area / (obb_area if obb_area > 0 else 1)
+        
+        if ratio < 1.15:
+            final_box = aabb_points
+        else:
+            final_box = obb_points
+
+        # Sort box points: TL, TR, BR, BL
+        h, w = mask.shape[:2]
+        
+        # We need a consistent order: TL, TR, BR, BL
+        # Sort by Y first
+        pts = sorted(list(final_box), key=lambda x: x[1])
+        top = sorted(pts[:2], key=lambda x: x[0])
+        bot = sorted(pts[2:], key=lambda x: x[0])
+        ordered_box = [top[0], top[1], bot[1], bot[0]] # TL, TR, BR, BL
+        
+        normalized_quad = [{"x": float(p[0])/w, "y": float(p[1])/h} for p in ordered_box]
+
         # Save
         filename = f"mask_{i}.png"
         filepath = os.path.join(output_dir, filename)
         cv2.imwrite(filepath, bgra_mask)
-        saved_files.append(filepath)
+        
+        saved_files.append({
+            'path': filepath,
+            'quad': normalized_quad
+        })
         
     return saved_files

@@ -715,9 +715,12 @@ class AutoMaskAPIView(APIView):
                 created_layers = []
                 
                 # 4. Upload Masks and Create Layers
-                for i, mask_file in enumerate(mask_files):
+                for i, mask_data in enumerate(mask_files):
+                    mask_path = mask_data['path']
+                    quad = mask_data['quad']
+                    
                     # Upload
-                    with open(mask_file, 'rb') as f:
+                    with open(mask_path, 'rb') as f:
                          file_content = f.read()
                     
                     key = f"mockups/masks/{uuid.uuid4()}.png"
@@ -727,11 +730,13 @@ class AutoMaskAPIView(APIView):
                     default_config = {
                         "transform": {
                              "placement": "auto",
-                             "displacementScale": 0,
-                             "productColor": "#c36dbe"
+                             "displacementScale": 60,
+                             "productColor": "#c36dbe",
+                             "targetPoints": [val for p in quad for val in (p['x'], p['y'])]
                         },
                         "mask": {
-                             "edgeSoftness": 2
+                             "edgeSoftness": 2,
+                             "points": quad
                         }
                     }
                     

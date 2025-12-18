@@ -422,6 +422,18 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             img.onload = () => {
                 maskCtx.drawImage(img, 0, 0, maskCanvas.width, maskCanvas.height)
                 l.imageLoaded = true
+
+                // Auto-Calculate Print Area (Fit) if missing
+                if (!l.printArea && state.maskQuadrilateral.length > 0) {
+                    try {
+                        const fitRes = fitPrintAreaToMask(maskCtx, maskCanvas.width, maskCanvas.height, state.maskQuadrilateral)
+                        l.printArea = { x: fitRes.x, y: fitRes.y, w: fitRes.w, h: fitRes.h }
+                        state.printArea = { ...l.printArea }
+                    } catch (e) {
+                        console.warn("Auto-fit print area failed", e)
+                    }
+                }
+
                 draw()
                 needsPerspectiveUpdate = true
                 requestAnimationFrame(updateTransform)
