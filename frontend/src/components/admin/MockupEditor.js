@@ -841,7 +841,7 @@ function renderEditor(card, mockup) {
     const editorLayers = (mockup.layers || []).map(l => ({
       id: l.id,
       maskImageUrl: l.mask_image_url,
-      config: typeof l.config_json === 'string' ? JSON.parse(l.config_json) : (l.config_json || {})
+      config: typeof l.config_json === 'string' ? JSON.parse(l.config_json) : (l.config_json || l.config || {})
     }))
 
     if (editorLayers.length === 0) {

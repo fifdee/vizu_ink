@@ -246,9 +246,19 @@ Rules for REWRITING the prompt:
    - You must ALSO generate a "masking_prompt".
    - This prompt will be used to generate a SECOND image where the product color is changed to NEON GREEN (#39FF14).
    - This allows us to auto-generate a mask by comparing the two images.
-   - Example 1: If original is "white t-shirt", masking_prompt should be "change color of white t-shirt to neon green".
-   - Example 2: If original is "3 blank canvases", masking_prompt should be "change color of white canvases to neon green".
-   - Example 3: If original is "mug in hand", masking prompt should be "change color of white mug to neon green".
+   
+   A. FOR ELECTRONICS (Devices with screens):
+      - CRITICALLY IMPORTANT: The prompt MUST target ONLY the "white screen". NEVER target the "iPhone", "laptop" or "device" itself.
+      - WRONG: "change color of iPhone 16 to neon green" (This masks the whole phone)
+      - CORRECT: "change color of white screen to neon green" (This masks only the screen)
+      - Example: If original is "laptop on desk", masking_prompt should be "change color of white screen to neon green".
+
+   B. FOR MERCHANDISE (All other products):
+      - Target the product material itself.
+      - Example 1: If original is "white t-shirt", masking_prompt should be "change color of white t-shirt to neon green".
+      - Example 2: If original is "3 blank canvases", masking_prompt should be "change color of white canvases to neon green".
+      - Example 3: If original is "mug in hand", masking prompt should be "change color of white mug to neon green".
+
    - CRITICAL: The prompt should NOT contain the full scene description. It should be a direct instruction ONLY.
    - WRONG: "A smiling woman wearing a neon green t-shirt... Change color of white t-shirt to neon green"
    - CORRECT: "change color of white t-shirt to neon green"
