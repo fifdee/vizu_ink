@@ -10,7 +10,9 @@ from .views import (
     GenerateTagsAPIView, 
     GetGenerationStatusAPIView,
     UploadUrlView,
-    UpscaleMockupView
+    UploadUrlView,
+    UpscaleMockupView,
+    AutoMaskAPIView
 )
 
 router = DefaultRouter()
@@ -24,4 +26,5 @@ urlpatterns = [
     path('generate-tags/', GenerateTagsAPIView.as_view(), name='generate-tags'),
     path('upload-url/', UploadUrlView.as_view(), name='upload-url'),
     path('mockups/<int:pk>/upscale/', UpscaleMockupView.as_view(), name='upscale-mockup'),
+    path('auto-mask/', AutoMaskAPIView.as_view(), name='auto-mask'),
 ]

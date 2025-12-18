@@ -74,6 +74,7 @@ class GenerationTask(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
     prompt = models.TextField()
     refactored_prompt = models.TextField(blank=True, null=True)
+    masking_prompt = models.TextField(blank=True, null=True)
     image_url = models.URLField(blank=True, null=True)
     error_message = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)

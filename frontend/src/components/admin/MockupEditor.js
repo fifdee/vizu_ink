@@ -477,6 +477,7 @@ function renderEditor(card, mockup) {
 
   let turnstileWidgetId = null
   let turnstileToken = null
+  let currentMaskingPrompt = null
 
   const renderTurnstile = () => {
     const container = document.querySelector('#turnstile-container')
@@ -634,10 +635,13 @@ function renderEditor(card, mockup) {
             aiModalContent.classList.remove('max-w-lg')
             aiModalContent.classList.add('max-w-5xl')
 
-            // Update prompt if refactored
+            // Perform prompt update if necessary
             if (statusData.refactored_prompt) {
               aiPromptInput.value = statusData.refactored_prompt
             }
+
+            // Capture masking prompt
+            currentMaskingPrompt = statusData.masking_prompt
 
             aiGenerateSubmit.disabled = false
             aiGenerateSubmit.innerHTML = '<span>Generate Image</span>'
@@ -764,6 +768,40 @@ function renderEditor(card, mockup) {
 
       showMessage('Image saved successfully', 'success')
       aiGenModal.classList.add('hidden')
+
+      // --- AUTO MASKING ---
+      // Update Transition Text
+      const transitionText = transitionOverlay.querySelector('#transition-text')
+      if (transitionText) transitionText.textContent = "Analyzing & creating masks..."
+
+      if (currentMaskingPrompt) {
+        try {
+          const autoMaskRes = await fetch('/api/auto-mask/', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${localStorage.getItem('access_token')}`
+            },
+            body: JSON.stringify({
+              mockup_id: mockup.id,
+              masking_prompt: currentMaskingPrompt
+            })
+          })
+
+          if (autoMaskRes.ok) {
+            const amData = await autoMaskRes.json()
+            if (amData.layers && amData.layers.length > 0) {
+              // Update local mockup layers
+              mockup.layers = amData.layers
+              showMessage(`Auto-generated ${amData.layers.length} masks`, 'success')
+            }
+          } else {
+            console.error("Auto mask failed but proceeding", await autoMaskRes.text())
+          }
+        } catch (amErr) {
+          console.error("Auto mask error", amErr)
+        }
+      }
 
       // --- AUTO OPEN MASK EDITOR ---
       // Open mask editor immediately

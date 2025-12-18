@@ -13,7 +13,8 @@ from .serializers import (
     MockupSerializer,
     MockupCreateSerializer,
     MockupListSerializer,
-    PublicMockupSerializer
+    PublicMockupSerializer,
+    MockupLayer
 )
 from .permissions import (
     IsOwnerOrAdminOrPublicReadOnly,
@@ -227,7 +228,7 @@ Rules for REWRITING the prompt:
    - Electronics: laptop, smartphone, tablet, computer monitor, smartwatch.
 2. People wearing or holding the product ARE allowed.
 3. Custom backgrounds ARE allowed.
-4. If the user's prompt is completely unrelated to a product mockup (e.g., "a cat in space" with no product), REJECT it by returning exactly: "REJECT: <reason>".
+4. If the user's prompt is completely unrelated to a product mockup (e.g., "a cat in space" with no product), return JSON: {"refactored_prompt": "REJECT: <reason>"}.
 5. YOU MUST MODIFY the prompt to enforce these specific visual requirements:
 
    A. IF ELECTRONICS (Screens):
@@ -241,7 +242,20 @@ Rules for REWRITING the prompt:
       - "Clean printable area, no existing text, logos, or graphics."
       - "Professional studio lighting, soft shadows, high quality, photorealistic, 4k."
 
-Return ONLY the final refactored prompt. Do not add any conversational text.
+6. MASKING PROMPT (NEW):
+   - You must ALSO generate a "masking_prompt".
+   - This prompt will be used to generate a SECOND image where the product color is changed to NEON GREEN (#39FF14).
+   - This allows us to auto-generate a mask by comparing the two images.
+   - Example 1: If original is "white t-shirt", masking_prompt should be "change color of white t-shirt to neon green".
+   - Example 2: If original is "3 blank canvases", masking_prompt should be "change color of white canvases to neon green".
+   - Example 3: If original is "mug in hand", masking prompt should be "change color of white mug to neon green".
+   - CRITICAL: The prompt should NOT contain the full scene description. It should be a direct instruction ONLY.
+   - WRONG: "A smiling woman wearing a neon green t-shirt... Change color of white t-shirt to neon green"
+   - CORRECT: "change color of white t-shirt to neon green"
+
+7. OUTPUT FORMAT:
+   - You MUST return a VALID JSON object.
+   - Keys: "refactored_prompt", "masking_prompt".
 """
 
             messages = [
@@ -255,7 +269,7 @@ Return ONLY the final refactored prompt. Do not add any conversational text.
             
             body = json.dumps({
                 "inferenceConfig": {
-                    "max_new_tokens": 300
+                    "max_new_tokens": 1000
                 },
                 "messages": messages,
                 "system": [{"text": system_prompt}]
@@ -267,7 +281,23 @@ Return ONLY the final refactored prompt. Do not add any conversational text.
             )
             
             response_body = json.loads(response.get('body').read())
-            refactored_prompt = response_body.get('output', {}).get('message', {}).get('content', [])[0].get('text', '').strip()
+            output_text = response_body.get('output', {}).get('message', {}).get('content', [])[0].get('text', '').strip()
+            
+            # Extract JSON
+            import re
+            json_match = re.search(r'\{.*\}', output_text, re.DOTALL)
+            if json_match:
+                try:
+                    data = json.loads(json_match.group(0))
+                    refactored_prompt = data.get('refactored_prompt')
+                    masking_prompt = data.get('masking_prompt')
+                except:
+                    # Fallback to text parsing if JSON fails (legacy/safety)
+                    refactored_prompt = output_text
+                    masking_prompt = f"change color of product in {refactored_prompt} to neon green"
+            else:
+                 refactored_prompt = output_text
+                 masking_prompt = f"change color of product in {refactored_prompt} to neon green"
 
             if refactored_prompt.startswith("REJECT:"):
                 task.status = 'FAILED'
@@ -276,6 +306,7 @@ Return ONLY the final refactored prompt. Do not add any conversational text.
                 return
             
             task.refactored_prompt = refactored_prompt
+            task.masking_prompt = masking_prompt
             task.save()
 
         except Exception as e:
@@ -371,6 +402,7 @@ class GetGenerationStatusAPIView(APIView):
                 'status': task.status,
                 'image_url': task.image_url,
                 'refactored_prompt': task.refactored_prompt,
+                'masking_prompt': task.masking_prompt,
                 'error': task.error_message
             })
         except GenerationTask.DoesNotExist:
@@ -562,3 +594,171 @@ class UpscaleMockupView(APIView):
         thread.start()
         
         return Response({'status': 'processing', 'message': 'Upscaling started'})
+
+
+from .mask_generation import generate_and_split_masks
+from apps.common.utils.r2 import upload_file_content
+
+class AutoMaskAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        mockup_id = request.data.get('mockup_id')
+        masking_prompt = request.data.get('masking_prompt')
+        
+        if not mockup_id or not masking_prompt:
+             return Response({'error': 'Mockup ID and masking prompt are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+             mockup = Mockup.objects.get(id=mockup_id)
+        except Mockup.DoesNotExist:
+             return Response({'error': 'Mockup not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if not mockup.base_image_path:
+             return Response({'error': 'Mockup has no base image.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # 1. Download Base Image (High Res)
+        # We need it locally
+        import tempfile
+        import os
+        
+        with tempfile.TemporaryDirectory() as temp_dir:
+            base_img_path = os.path.join(temp_dir, 'base.webp') # Assuming WebP as default per editor
+            
+            # Fetch from R2
+            s3 = boto3.client(
+                's3',
+                endpoint_url=settings.R2_ENDPOINT_URL,
+                aws_access_key_id=settings.R2_ACCESS_KEY_ID,
+                aws_secret_access_key=settings.R2_SECRET_ACCESS_KEY,
+                config=boto3.session.Config(signature_version='s3v4'),
+                region_name='auto'
+            )
+            
+            # We need the signed URL for Runware too
+            # Or just use the URL if public? Mockups are not public usually.
+            # We can generate a temporary signed URL Use existing helper?
+            # Or just upload to a temp spot.
+            # Actually, `views.py` has access to `mockup.base_image_path`.
+            
+            # Download file
+            s3.download_file(settings.R2_BUCKET_NAME, mockup.base_image_path, base_img_path)
+            
+            # Generate Signed URL for Runware to read
+            signed_url = s3.generate_presigned_url(
+                'get_object',
+                Params={'Bucket': settings.R2_BUCKET_NAME, 'Key': mockup.base_image_path},
+                ExpiresIn=3600
+            )
+            
+            # 2. Call Runware Image Edit
+            runware_url = "https://api.runware.ai/v1"
+            headers = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {settings.RUNWARE_API_KEY}"
+            }
+            
+            print(f"DEBUG: Starting Auto-Mask for Mockup {mockup_id}")
+            print(f"DEBUG: Masking Prompt: {masking_prompt}")
+            print(f"DEBUG: Base Image Signed URL: {signed_url}")
+
+            rw_body = [
+                {
+                    "taskType": "imageInference",
+                    "taskUUID": str(uuid.uuid4()),
+                    "modelId": "runware:108@22", # Qwen-Image-Edit
+                    "positivePrompt": masking_prompt,
+                    "width": 1024, # Should match base image ideally or standard
+                    "height": 1024,                    
+                    "CFGScale": 4,
+                    "scheduler": "FlowMatchEulerDiscreteScheduler",
+                    "outputFormat": "WEBP",
+                    "checkNSFW": True,
+                    "outputType": ["URL"],                    
+                    "referenceImages": [signed_url],
+                    "numberResults": 1,
+                    "acceleration": "medium"
+                }
+            ]
+            
+            try:
+                rw_res = requests.post(runware_url, json=rw_body, headers=headers).json()
+                
+                if 'data' not in rw_res or len(rw_res['data']) == 0:
+                     print(f"DEBUG: Runware Error Response: {rw_res}")
+                     raise Exception(f"Runware failed: {rw_res.get('errors')}")
+                     
+                variant_url = rw_res['data'][0].get('imageURL')
+                print(f"DEBUG: Variant Image URL: {variant_url}")
+                
+                # Download Variant
+                variant_path = os.path.join(temp_dir, 'variant.webp')
+                
+                r = requests.get(variant_url)
+                with open(variant_path, 'wb') as f:
+                    f.write(r.content)
+                    
+                # 3. Generate Masks
+                # output_dir for split masks
+                masks_dir = os.path.join(temp_dir, 'masks')
+                os.makedirs(masks_dir, exist_ok=True)
+                
+                mask_files = generate_and_split_masks(base_img_path, variant_path, masks_dir)
+                
+                if not mask_files:
+                    return Response({'message': 'No masks detected'}, status=status.HTTP_200_OK)
+                
+                # delete existing layers? Or append? User said "automatic template preparation". 
+                # Usually replaces.
+                mockup.layers.all().delete()
+                
+                created_layers = []
+                
+                # 4. Upload Masks and Create Layers
+                for i, mask_file in enumerate(mask_files):
+                    # Upload
+                    with open(mask_file, 'rb') as f:
+                         file_content = f.read()
+                    
+                    key = f"mockups/masks/{uuid.uuid4()}.png"
+                    upload_file_content(key, file_content, 'image/png')
+                    
+                    # Create Layer
+                    default_config = {
+                        "transform": {
+                             "placement": "auto",
+                             "displacementScale": 0,
+                             "productColor": "#c36dbe"
+                        },
+                        "mask": {
+                             "edgeSoftness": 2
+                        }
+                    }
+                    
+                    layer = MockupLayer.objects.create(
+                        mockup=mockup,
+                        mask_image_path=key,
+                        order=i,
+                        config_json=default_config
+                    )
+                    
+                    # Generate signed URL for frontend
+                    mask_url = s3.generate_presigned_url(
+                        'get_object',
+                        Params={'Bucket': settings.R2_BUCKET_NAME, 'Key': key},
+                        ExpiresIn=3600
+                    )
+                    
+                    created_layers.append({
+                        'id': layer.id,
+                        'mask_image_url': mask_url,
+                        'config': default_config
+                    })
+                
+                # Update mockup status if needed (it's already there)
+                
+                return Response({'layers': created_layers})
+                
+            except Exception as e:
+                print(f"Auto Mask Error: {e}")
+                return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

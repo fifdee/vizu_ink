@@ -57,6 +57,67 @@ def create_ultimate_hybrid_mask(img1_path, img2_path, output_path):
 
     # --- 4. Final Merge ---
     final_mask = cv2.bitwise_or(geometric_layer, organic_layer)
+    return final_mask
 
-    cv2.imwrite(output_path, final_mask)
-    print(f"Hole-fixed mask saved to: {output_path}")
+def generate_and_split_masks(base_path, variant_path, output_dir):
+    import os
+    
+    # Generate combined mask
+    # passing None as output_path since we modified create_ultimate_hybrid_mask to return it
+    mask = create_ultimate_hybrid_mask(base_path, variant_path, None)
+    
+    if mask is None:
+        return []
+
+    # Find contours on the final mask to split unconnected regions
+    # Use binary threshold first to ensure clean separation
+    _, binary_mask = cv2.threshold(mask, 10, 255, cv2.THRESH_BINARY)
+    
+    contours, _ = cv2.findContours(binary_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    
+    saved_files = []
+    
+    # Sort contours by area (largest first)
+    contours = sorted(contours, key=cv2.contourArea, reverse=True)
+    
+    for i, cnt in enumerate(contours):
+        area = cv2.contourArea(cnt)
+        if area < 5000: # Minimum area threshold to ignore noise
+            continue
+            
+        # Create individual mask for this contour
+        single_mask = np.zeros_like(mask)
+        cv2.drawContours(single_mask, [cnt], -1, 255, -1)
+        
+        # Intersect with original mask to keep soft edges within this region
+        # But wait, original mask has soft edges. 
+        # If we just draw contour as 255, we lose the soft edges.
+        # So we should use the single_mask as a stencil to extract from 'mask'.
+        
+        # Dilate the stencil slightly to capture the soft edges around the contour
+        kernel = np.ones((15,15), np.uint8)
+        stencil = cv2.dilate(single_mask, kernel, iterations=2)
+        
+        final_single_mask = cv2.bitwise_and(mask, stencil)
+        
+        # Convert to BGRA to ensure Alpha channel is correctly interpreted by frontend
+        # Create 4-channel image
+        h, w = final_single_mask.shape
+        bgra_mask = np.zeros((h, w, 4), dtype=np.uint8)
+        
+        # Set RGB to white (or black?) - Frontend tends to use mask value as alpha or luminance.
+        # MaskEditor uses: imgData[(y * w + x) * 4 + 3] > 20 (Alpha check).
+        # So we MUST pack the mask into the Alpha channel.
+        # We can set RGB to white (255) so visible parts look white.
+        bgra_mask[:, :, 0] = 255 # B
+        bgra_mask[:, :, 1] = 255 # G
+        bgra_mask[:, :, 2] = 255 # R
+        bgra_mask[:, :, 3] = final_single_mask # A
+        
+        # Save
+        filename = f"mask_{i}.png"
+        filepath = os.path.join(output_dir, filename)
+        cv2.imwrite(filepath, bgra_mask)
+        saved_files.append(filepath)
+        
+    return saved_files
