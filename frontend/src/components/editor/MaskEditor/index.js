@@ -676,7 +676,14 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
 
             // Initialize transform points if empty
             if (state.maskQuadrilateral.length === 0) {
-                const res = fitTransformToMask(maskCanvas, maskCtx, state.maskQuadrilateral, state.maskControlPoints)
+                const res = fitTransformToMask(
+                    maskCanvas,
+                    maskCtx,
+                    state.maskQuadrilateral,
+                    state.maskControlPoints,
+                    false,
+                    { tags: mockup?.tags || [] }
+                )
                 state.maskQuadrilateral = res.quad
                 state.maskControlPoints = res.cps
             }
@@ -1171,7 +1178,14 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
     }
 
     elements.resetTransformBtn.onclick = () => {
-        const res = fitTransformToMask(maskCanvas, maskCtx, state.maskQuadrilateral, state.maskControlPoints, true)
+        const res = fitTransformToMask(
+            maskCanvas,
+            maskCtx,
+            state.maskQuadrilateral,
+            state.maskControlPoints,
+            true,
+            { tags: mockup?.tags || [] }
+        )
         state.maskQuadrilateral = res.quad
         state.maskControlPoints = res.cps
         state.isCollisionActive = false
