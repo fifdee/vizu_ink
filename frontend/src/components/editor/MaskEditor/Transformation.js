@@ -478,49 +478,48 @@ export function fitTransformToMaskPerspective(maskCanvas, maskCtx, currentQuad, 
     cx /= hull.length
     cy /= hull.length
 
-    // 3. Find 4 "Distance Peaks" (Rough Corners)
-    // Walking the hull, the distance to center rises and falls 4 times.
-    // We detect these local maxima to split the hull into 4 edges.
+    // 3. Find 4 Corners via Iterative Polygon Simplification (Visvalingam-Whyatt style)
+    // We repeatedly remove the vertex that forms the smallest area triangle with its neighbors.
+    // This naturally simplifies the hull down to the 4 most prominent corners ("best fit").
 
-    const dists = hull.map((p, i) => ({
-        d: (p.x - cx) ** 2 + (p.y - cy) ** 2,
-        idx: i
-    }))
+    // Create a linked list or just an array we reduce.
+    // We need to preserve original hull indices for Step 4.
+    let poly = hull.map((p, i) => ({ ...p, hullIdx: i }))
 
-    // We simply find the 4 points with the highest distance.
-    // To ensure we don't pick 4 points on the *same* corner, we force a minimum index spacing.
-    // (Hull length is typically 20-100 points).
-    const minSpacing = Math.floor(hull.length / 6)
-
-    const peaks = []
-    // Stability Fix: Add tie-breaker to sort
-    const sortedDists = [...dists].sort((a, b) => {
-        const dDiff = b.d - a.d
-        if (Math.abs(dDiff) < 1e-6) return a.idx - b.idx
-        return dDiff
-    })
-
-    for (let item of sortedDists) {
-        if (peaks.length >= 4) break
-
-        // Check spacing against existing picked peaks
-        let tooClose = false
-        for (let p of peaks) {
-            // Circular distance check
-            const diff = Math.abs(p.idx - item.idx)
-            const circDiff = Math.min(diff, hull.length - diff)
-            if (circDiff < minSpacing) {
-                tooClose = true
-                break
-            }
-        }
-        if (!tooClose) peaks.push(item)
+    // Helper to calc triangle area of 3 points
+    const triArea = (p1, p2, p3) => {
+        return 0.5 * Math.abs(p1.x * (p2.y - p3.y) + p2.x * (p3.y - p1.y) + p3.x * (p1.y - p2.y))
     }
 
-    // Sort peaks by index to restore loop order
+    // Iteratively remove points until 4 remain
+    while (poly.length > 4) {
+        let minArea = Infinity
+        let removeIdx = -1
+
+        for (let i = 0; i < poly.length; i++) {
+            const prev = poly[(i - 1 + poly.length) % poly.length]
+            const curr = poly[i]
+            const next = poly[(i + 1) % poly.length]
+
+            const area = triArea(prev, curr, next)
+            if (area < minArea) {
+                minArea = area
+                removeIdx = i
+            }
+        }
+        // Remove the point with least contribution to shape
+        poly.splice(removeIdx, 1)
+    }
+
+    // The remaining 4 points are our peaks/corners
+    const peaks = poly.map(p => ({ idx: p.hullIdx, x: p.x, y: p.y }))
+
+    // Sort peaks by index to restore loop order for segment extraction
     peaks.sort((a, b) => a.idx - b.idx)
 
-    // If we failed to find 4 peaks (e.g. triangle), fallback
+    console.log('[PerspectiveFit] Simplified to 4 corners:', peaks)
+
+    // Fallback? Unlikely to fail if hull > 4.
     if (peaks.length < 4) return { quad: currentQuad, cps: currentCPs }
 
 
