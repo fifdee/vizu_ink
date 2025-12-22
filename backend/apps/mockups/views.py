@@ -241,6 +241,7 @@ Rules for REWRITING the prompt:
    C. GENERAL REQUIREMENTS (ADD THESE):
       - "Clean printable area, no existing text, logos, or graphics."
       - "Professional studio lighting, soft shadows, high quality, photorealistic, 4k."
+      - "Avoid very dark shadows."
 
 6. MASKING PROMPT (NEW):
    - You must ALSO generate a "masking_prompt".
@@ -713,7 +714,12 @@ class AutoMaskAPIView(APIView):
                 masks_dir = os.path.join(temp_dir, 'masks')
                 os.makedirs(masks_dir, exist_ok=True)
                 
-                mask_files = generate_and_split_masks(base_img_path, variant_path, masks_dir)
+                context = {
+                    'tags': mockup.tags,
+                    'prompt': masking_prompt
+                }
+                
+                mask_files = generate_and_split_masks(base_img_path, variant_path, masks_dir, context)
                 
                 if not mask_files:
                     return Response({'message': 'No masks detected'}, status=status.HTTP_200_OK)

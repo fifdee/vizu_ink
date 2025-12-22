@@ -1,73 +1,136 @@
 import cv2
 import numpy as np
+import os
+
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_MODEL_PATH = os.path.join(CURRENT_DIR, 'ESPCN_x4.pb')
 
 
-def create_ultimate_hybrid_mask(img1_path, img2_path, output_path):
-    img1 = cv2.imread(img1_path)
-    img2 = cv2.imread(img2_path)
+def create_enhanced_diff_mask(white_img_path, green_img_path, threshold=75, model_path=DEFAULT_MODEL_PATH):
+    """
+    Tworzy maskę różnicową po uprzednim powiększeniu obrazów metodą FSRCNN (4x upscale).
 
-    if img1 is None or img2 is None: return
+    :param white_img_path: Ścieżka do obrazu białego.
+    :param green_img_path: Ścieżka do obrazu zielonego.
+    :param output_path: Ścieżka zapisu wynikowej maski.
+    :param model_path: Ścieżka do pliku modelu FSRCNN_x4.pb.
+    :param threshold: Czułość wykrywania różnicy.
+    """
 
-    # 1. Base Difference Map
-    lab1 = cv2.cvtColor(img1, cv2.COLOR_BGR2Lab).astype(np.float32)
-    lab2 = cv2.cvtColor(img2, cv2.COLOR_BGR2Lab).astype(np.float32)
-    diff = np.sqrt(np.sum((lab1 - lab2) ** 2, axis=2))
-    diff_norm = cv2.normalize(diff, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
-    _, base_thresh = cv2.threshold(diff_norm, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    # 1. Weryfikacja plików
+    if not os.path.exists(model_path):
+        print(f"Błąd: Nie znaleziono modelu pod ścieżką: {model_path}")
+        print("Pobierz go z: https://github.com/Saafke/FSRCNN_Tensorflow/tree/master/models")
+        return
 
-    geometric_layer = np.zeros_like(base_thresh)
-    organic_layer = np.zeros_like(base_thresh)
+    img_white = cv2.imread(white_img_path)
+    img_green = cv2.imread(green_img_path)
 
-    contours, _ = cv2.findContours(base_thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if img_white is None or img_green is None:
+        print("Błąd: Nie można wczytać obrazów wejściowych.")
+        return
 
-    for cnt in contours:
-        if cv2.contourArea(cnt) < 1500: continue
+    # 2. Inicjalizacja Super Resolution (FSRCNN)
+    print("Inicjalizacja modelu...")
+    sr = cv2.dnn_superres.DnnSuperResImpl_create()
+    sr.readModel(model_path)
 
-        area = cv2.contourArea(cnt)
-        hull = cv2.convexHull(cnt)
-        hull_area = cv2.contourArea(hull)
-        solidity = float(area) / hull_area if hull_area > 0 else 0
+    # "fsrcnn" to nazwa algorytmu, 4 to skala powiększenia
+    sr.setModel("espcn", 4)
 
-        peri = cv2.arcLength(cnt, True)
-        approx = cv2.approxPolyDP(cnt, 0.03 * peri, True)
+    # Opcjonalnie: Włącz akcelerację GPU (jeśli masz kartę NVIDIA i skonfigurowane CUDA)
+    # sr.setPreferableBackend(cv2.dnn.DNN_BACKEND_CUDA)
+    # sr.setPreferableTarget(cv2.dnn.DNN_TARGET_CUDA)
 
-        # Decision Logic
-        if 4 <= len(approx) <= 5 and solidity > 0.97:
-            rect_approx = cv2.approxPolyDP(hull, 0.05 * cv2.arcLength(hull, True), True)
-            cv2.fillPoly(geometric_layer, [rect_approx], 255)
-        else:
-            temp_mask = np.zeros_like(base_thresh)
-            cv2.drawContours(temp_mask, [cnt], -1, 255, -1)
-            local_segment = cv2.bitwise_and(base_thresh, temp_mask)
-            organic_layer = cv2.bitwise_or(organic_layer, local_segment)
+    print(f"Upscaling obrazów (to może chwilę potrwać)...")
 
-    # --- 2. Fix Organic Holes & Polish ---
-    # NEW: Fill holes caused by strong shadows before blurring
-    organic_layer = cv2.morphologyEx(organic_layer, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+    # 3. Upscaling (Powiększanie 4x)
+    # Uwaga: Obrazy będą 4x większe w szerokości i wysokości (16x więcej pikseli)
+    upscaled_white = sr.upsample(img_white)
+    upscaled_green = sr.upsample(img_green)
 
-    # Soften edges without losing shadow regions
-    # Removed explicit erosion to prevent mask from shrinking too much (User reported "too eroded")
-    # organic_layer_soft = cv2.erode(organic_layer, np.ones((3, 3), np.uint8), iterations=1)
+    if upscaled_white.shape != upscaled_green.shape:
+        print("Błąd: Wymiary po upscalingu się różnią (mało prawdopodobne, ale możliwe przy różnych wejściach).")
+        return
+
+    # 4. Konwersja do LAB i dalsze przetwarzanie (identyczne jak w oryginale)
+    lab_white = cv2.cvtColor(upscaled_white, cv2.COLOR_BGR2LAB)
+    lab_green = cv2.cvtColor(upscaled_green, cv2.COLOR_BGR2LAB)
+
+    _, a_w, b_w = cv2.split(lab_white)
+    _, a_g, b_g = cv2.split(lab_green)
+
+    diff_a = cv2.absdiff(a_w, a_g)
+    diff_b = cv2.absdiff(b_w, b_g)
+    diff_color = cv2.add(diff_a, diff_b)
+
+    # 5. Progowanie
+    _, mask = cv2.threshold(diff_color, threshold, 255, cv2.THRESH_BINARY)
+
+    # 6. Czyszczenie szumów (Morfologia)
+    # Zwiększamy nieco rozmiar kernela, ponieważ obraz jest teraz 4x większy
+    kernel = np.ones((9, 9), np.uint8)
+
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=1)
+
+    mask = cv2.resize(mask, (img_white.shape[1], img_white.shape[0]), interpolation=cv2.INTER_AREA)
+
+    return mask
+
+
+def iterative_polygon_simplification(hull):
+    """
+    Simplifies a polygon (hull) down to 4 vertices by iteratively removing 
+    the vertex that forms the smallest area triangle with its neighbors.
+    Visvalingam-Whyatt algorithm variant.
+    """
+    poly = hull.reshape(-1, 2).tolist()
     
-    # Slightly increased blur from 5x5 to 9x9 to soften edges naturally without bleeding
-    organic_layer_soft = cv2.GaussianBlur(organic_layer, (9, 9), 0)
+    if len(poly) <= 4:
+        return hull
+        
+    def tri_area(p1, p2, p3):
+        return 0.5 * abs(p1[0]*(p2[1]-p3[1]) + p2[0]*(p3[1]-p1[1]) + p3[0]*(p1[1]-p2[1]))
+        
+    while len(poly) > 4:
+        min_area = float('inf')
+        remove_idx = -1
+        
+        n = len(poly)
+        for i in range(n):
+            prev = poly[(i-1+n) % n]
+            curr = poly[i]
+            next = poly[(i+1) % n]
+            area = tri_area(prev, curr, next)
+            
+            if area < min_area:
+                min_area = area
+                remove_idx = i
+                
+        poly.pop(remove_idx)
+        
+    return np.array(poly).reshape(-1, 1, 2)
 
-    # Adjusted stretch: lower subtraction (10 instead of 20) to preserve dark shadow pixels
-    organic_layer = np.clip((organic_layer_soft.astype(float) - 10) * 1.4, 0, 255).astype(np.uint8)
+def classify_context(tags, prompt):
+    keywords_screen = ['screen', 'phone', 'laptop', 'monitor', 'display', 'iphone', 'android', 'ipad', 'tablet', 'macbook', 'device', 'smartphone']
+    keywords_apparel = ['shirt', 't-shirt', 'hoodie', 'sweatshirt', 'top', 'clothing', 'apparel', 'wear', 'garment', 'sleeve']
+    
+    text = " ".join(tags).lower() + " " + (prompt or "").lower()
+    
+    screen_score = sum(1 for k in keywords_screen if k in text)
+    apparel_score = sum(1 for k in keywords_apparel if k in text)
+    
+    if screen_score > apparel_score: return 'screen'
+    if apparel_score > screen_score: return 'apparel'
+    return 'screen' # Default to screen/perspective if unsure, or create fallback logic
 
-    # --- 3. Polish Geometric Layer (Keep Sharp) ---
-    geometric_layer = cv2.GaussianBlur(geometric_layer, (3, 3), 0)
-
-    # --- 4. Final Merge ---
-    final_mask = cv2.bitwise_or(geometric_layer, organic_layer)
-    return final_mask
-
-def generate_and_split_masks(base_path, variant_path, output_dir):
+def generate_and_split_masks(base_path, variant_path, output_dir, context={}):
     import os
     
     # Generate combined mask
     # passing None as output_path since we modified create_ultimate_hybrid_mask to return it
-    mask = create_ultimate_hybrid_mask(base_path, variant_path, None)
+    mask = create_enhanced_diff_mask(base_path, variant_path, threshold=75)
     
     if mask is None:
         return []
@@ -118,7 +181,7 @@ def generate_and_split_masks(base_path, variant_path, output_dir):
         bgra_mask[:, :, 2] = 255 # R
         bgra_mask[:, :, 3] = final_single_mask # A
         
-        # Calculate Oriented Bounding Box (Quad) for perspective
+        # Calculate Oriented Bounding Box (Quad)
         rect = cv2.minAreaRect(cnt)
         obb_points = cv2.boxPoints(rect)
         obb_points = np.int32(obb_points)
@@ -132,18 +195,35 @@ def generate_and_split_masks(base_path, variant_path, output_dir):
             [x, y + h_aabb]
         ])
         
-        # Calculate Areas
-        obb_area = rect[1][0] * rect[1][1]
-        aabb_area = w_aabb * h_aabb
+        # Determine Algorithm Mode
+        category = classify_context(context.get('tags', []), context.get('prompt', ''))
         
-        # Heuristic: Prefer AABB (Upright) if it's within 15% of OBB area
-        # This matches frontend `MaskEditor/Transformation.js` logic
-        ratio = aabb_area / (obb_area if obb_area > 0 else 1)
+        final_box = None
         
-        if ratio < 1.15:
-            final_box = aabb_points
-        else:
-            final_box = obb_points
+        # Mode: Screen (Perspective) -> Use Iterative Simplification
+        if category == 'screen':
+            # Simplify hull to finding "best 4 corners"
+            hull = cv2.convexHull(cnt)
+            simplified_quad = iterative_polygon_simplification(hull)
+            
+            if len(simplified_quad) == 4:
+                final_box = simplified_quad.reshape(4, 2)
+        
+        # Fallback / Apparel Mode: Use Bounding Box Heuristic
+        if final_box is None:
+            # Calculate Areas
+            obb_area = rect[1][0] * rect[1][1]
+            aabb_area = w_aabb * h_aabb
+            
+            # Heuristic: Prefer AABB (Upright) if it's within 15% of OBB area
+            ratio = aabb_area / (obb_area if obb_area > 0 else 1)
+            
+            if ratio < 1.15:
+                final_box = aabb_points
+            else:
+                final_box = obb_points
+
+        # Sort box points: TL, TR, BR, BL
 
         # Sort box points: TL, TR, BR, BL
         h, w = mask.shape[:2]
