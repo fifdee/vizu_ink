@@ -526,7 +526,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
             // C.1 ERODE (Choke) to prevent bleeding
             // Hard Cut (3px or as configured)
-            let pcErosion = 1
+            let pcErosion = 0
             if (fit === 'cover') {
                 pcErosion = 6
             }
@@ -536,7 +536,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             // This ensures the eroded edge gets softened/antialiased.
             const softness = (config.mask?.edgeSoftness !== undefined) ? config.mask.edgeSoftness : 1.1;
             if (softness > 0) {
-                await applySmartSmoothing(cCtx, imgWidth, imgHeight, softness, 1.1, 0.5)
+                await applySmartSmoothing(cCtx, imgWidth, imgHeight, softness, 2.1, 0.5)
             }
 
             // D. Blend Combined Layer with Base (Multiply)
@@ -606,7 +606,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
                         const softness = (config.mask?.edgeSoftness !== undefined) ? config.mask.edgeSoftness : 1.1;
                         if (softness > 0) {
-                            await applySmartSmoothing(mCtx, imgWidth, imgHeight, softness, 1.1, 0.5)
+                            //await applySmartSmoothing(mCtx, imgWidth, imgHeight, softness, 1.1, 0.5)
                         }
 
                         // Apply Smoothed Mask to Patch
