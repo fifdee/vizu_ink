@@ -48,30 +48,31 @@ api.interceptors.response.use(
 
             return api(originalRequest)
           } catch (refreshError) {
-            // Refresh failed (token expired/invalid) -> Force Logout
+            // Refresh failed (token expired/invalid) -> Fallback to Anonymous
             localStorage.removeItem('access_token')
             localStorage.removeItem('refresh_token')
             localStorage.removeItem('user')
             localStorage.removeItem('user_session_active')
-            window.location.href = '/login'
-            return Promise.reject(refreshError)
+
+            // Retry original request without token
+            delete originalRequest.headers.Authorization
+            return api(originalRequest)
           }
         } else {
-          // No refresh token available -> Force Logout
+          // No refresh token available -> Fallback to Anonymous
           localStorage.removeItem('access_token')
           localStorage.removeItem('refresh_token')
           localStorage.removeItem('user')
           localStorage.removeItem('user_session_active')
-          window.location.href = '/login'
-          return Promise.reject(error)
+
+          // Retry original request without token
+          delete originalRequest.headers.Authorization
+          return api(originalRequest)
         }
       } else {
-        // We already retried and got 401 again -> Force Logout
-        localStorage.removeItem('access_token')
-        localStorage.removeItem('refresh_token')
-        localStorage.removeItem('user')
-        localStorage.removeItem('user_session_active')
-        window.location.href = '/login'
+        // We already retried and got 401 again -> This endpoint REQUIRES auth
+        // Now we can reject or optional redirect, but for Generator we prefer to stay.
+        // Let's just reject and let the UI handle the error.
         return Promise.reject(error)
       }
     }

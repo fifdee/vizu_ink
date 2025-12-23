@@ -129,14 +129,162 @@ export async function renderMockup(mockup, productImg, options = {}) {
         window._debugLayers.background_drawn = dbgBg
     }
 
+    // --- OPTIMIZATION: Graphic Resize Start ---
+    // Calculate Target Output Resolution first
+    let targetWidth = imgWidth
+    let targetHeight = imgHeight
+    let isOutputResized = false
+
+    if (options.force512) {
+        const maxSize = 512
+        if (targetWidth > targetHeight) {
+            if (targetWidth > maxSize) {
+                targetHeight *= maxSize / targetWidth
+                targetWidth = maxSize
+            }
+        } else {
+            if (targetHeight > maxSize) {
+                targetWidth *= maxSize / targetHeight
+                targetHeight = maxSize
+            }
+        }
+        isOutputResized = true
+    } else if (options.overrides && options.overrides.resolution) {
+        let maxSize = 4096 // Default Max
+        const res = options.overrides.resolution.toLowerCase()
+
+        if (res.includes('4k')) maxSize = 4096
+        else if (res.includes('2k')) maxSize = 2048
+        else if (res.includes('1k')) maxSize = 1024
+        else if (res.includes('medium')) maxSize = 2048
+        else if (res.includes('high')) maxSize = 4096
+        else {
+            const parsed = parseInt(res)
+            if (!isNaN(parsed)) maxSize = parsed
+        }
+
+        if (targetWidth > maxSize || targetHeight > maxSize) {
+            if (targetWidth > targetHeight) {
+                targetHeight *= maxSize / targetWidth
+                targetWidth = maxSize
+            } else {
+                targetWidth *= maxSize / targetHeight
+                targetHeight = maxSize
+            }
+            isOutputResized = true
+        }
+    }
+
+    // Determine scale factor relative to Base Image
+    // (If we render at Base Resolution but output at 0.25x, we only need 0.25x details)
+    const scaleX = targetWidth / imgWidth
+    const scaleY = targetHeight / imgHeight
+    const baseScale = Math.min(scaleX, scaleY)
+
+    // Calculate Max Required Graphic Size per Layer
+    let maxReqW = 0
+    let maxReqH = 0
+
+    // If no layers defined or special case, assumption:
+    let checkLayers = layers.length > 0 ? layers : [{ config: {}, maskUrl: null }]
+
+    for (const layer of checkLayers) {
+        const conf = layer.config || {}
+        let layerReqW = 0
+        let layerReqH = 0
+
+        if (conf.mask && conf.mask.points && Array.isArray(conf.mask.points)) {
+            // Calculate Quad Bounding Box (Normalized)
+            const pts = conf.mask.points.flat().map((v, i) => ({ val: v, type: i % 2 === 0 ? 'x' : 'y' }))
+            const xs = pts.filter(p => p.type === 'x').map(p => p.val)
+            const ys = pts.filter(p => p.type === 'y').map(p => p.val)
+
+            const widthNorm = Math.max(...xs) - Math.min(...xs)
+            const heightNorm = Math.max(...ys) - Math.min(...ys)
+
+            // Convert to Target Pixels
+            // (BasePixels * Norm) * Scale = TargetPixels
+            layerReqW = (widthNorm * imgWidth) * baseScale
+            layerReqH = (heightNorm * imgHeight) * baseScale
+        } else {
+            // No mask points = Full Bleed / Full Canvas
+            layerReqW = targetWidth
+            layerReqH = targetHeight
+        }
+
+        // Account for Source Crop (if we zoom into 10% of graphic, we need 10x res)
+        // config.transform.sourcePoints [x0, y0, x1, y1, ...]
+        // Default [0,0, 1,0, 1,1, 0,1] -> Width=1, Height=1
+        let cropW = 1.0
+        let cropH = 1.0
+
+        if (conf.transform && conf.transform.sourcePoints) {
+            const sPts = conf.transform.sourcePoints
+            const sXs = sPts.filter((_, i) => i % 2 === 0)
+            const sYs = sPts.filter((_, i) => i % 2 === 1)
+            cropW = Math.max(...sXs) - Math.min(...sXs)
+            cropH = Math.max(...sYs) - Math.min(...sYs)
+        }
+
+        // Avoid divide by zero
+        cropW = Math.max(0.01, cropW)
+        cropH = Math.max(0.01, cropH)
+
+        layerReqW /= cropW
+        layerReqH /= cropH
+
+        if (layerReqW > maxReqW) maxReqW = layerReqW
+        if (layerReqH > maxReqH) maxReqH = layerReqH
+    }
+
+    // Safety: Ensure we don't request 0 size
+    if (maxReqW === 0) maxReqW = targetWidth
+    if (maxReqH === 0) maxReqH = targetHeight
+
+    // Optimization Check
+    // If Product Image is significantly larger (>20%) than required
+    // RESIZE IT DOWN.
+    let optimizedProductImg = productImg
+
+    // Don't upscale, only downscale
+    maxReqW = Math.min(maxReqW, productImg.width)
+    maxReqH = Math.min(maxReqH, productImg.height)
+
+    // Check if resize needed (if input is > 1.25x required)
+    if (productImg.width > maxReqW * 1.25 || productImg.height > maxReqH * 1.25) {
+        console.log(`[Optimization] Resizing Graphic from ${productImg.width}x${productImg.height} to fit max layer request approx ${Math.round(maxReqW)}x${Math.round(maxReqH)}`)
+
+        // Calculate aspect-ratio safe fit
+        const ratio = productImg.width / productImg.height
+        let newW = maxReqW
+        let newH = maxReqW / ratio
+
+        // Check against height constraint
+        if (newH < maxReqH) {
+            newH = maxReqH
+            newW = newH * ratio
+        }
+
+        // Create canvas
+        const optCanvas = document.createElement('canvas')
+        optCanvas.width = newW
+        optCanvas.height = newH
+        const optCtx = optCanvas.getContext('2d')
+        optCtx.drawImage(productImg, 0, 0, newW, newH)
+        optimizedProductImg = optCanvas
+    } else {
+        console.log('[Optimization] Graphic size is appropriate, no resize needed.')
+    }
+    // --- OPTIMIZATION End ---
+
     // Prepare Clean Product Canvas
     const cleanProductImgCanvas = document.createElement('canvas');
-    cleanProductImgCanvas.width = productImg.width;
-    cleanProductImgCanvas.height = productImg.height;
+    cleanProductImgCanvas.width = optimizedProductImg.width;
+    cleanProductImgCanvas.height = optimizedProductImg.height;
     const cleanCtx = cleanProductImgCanvas.getContext('2d');
     cleanCtx.imageSmoothingEnabled = true;
     cleanCtx.imageSmoothingQuality = 'high';
-    cleanCtx.drawImage(productImg, 0, 0);
+    cleanCtx.drawImage(optimizedProductImg, 0, 0);
     tock('Canvas Init')
 
     // Iterate Layers
@@ -643,10 +791,21 @@ async function getLightingLayers(lightingImg, maskImg, config, lightingWidth, li
     if (layerCache.has(key)) {
         // console.log('Using Cached Lighting Layers')
         const cached = layerCache.get(key)
+
+        // Refresh key position (LRU)
+        layerCache.delete(key)
+        layerCache.set(key, cached)
+
         if (cached instanceof Promise) {
             // console.log('Waiting for pending Lighting Layers...')
         }
         return cached
+    }
+
+    // Cache Eviction (Max 5 items to prevent OOM in batch)
+    if (layerCache.size > 5) {
+        const firstKey = layerCache.keys().next().value
+        layerCache.delete(firstKey)
     }
 
     const task = _computeLightingLayers(lightingImg, maskImg, config, lightingWidth, lightingHeight, outputWidth, outputHeight, baseImg)
@@ -1413,4 +1572,9 @@ async function erodeLayer(ctx, width, height, maskImg, config, erosion = 1.5) {
     drawMask(0, -erosion)
 
     ctx.restore()
+}
+
+export function clearLayerCache() {
+    layerCache.clear()
+    console.log('Layer Cache Cleared')
 }

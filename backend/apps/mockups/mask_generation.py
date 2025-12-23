@@ -79,38 +79,144 @@ def create_enhanced_diff_mask(white_img_path, green_img_path, threshold=75, mode
     return mask
 
 
-def iterative_polygon_simplification(hull):
-    """
-    Simplifies a polygon (hull) down to 4 vertices by iteratively removing 
-    the vertex that forms the smallest area triangle with its neighbors.
-    Visvalingam-Whyatt algorithm variant.
-    """
-    poly = hull.reshape(-1, 2).tolist()
+def fit_line_to_segment(points):
+    # points: list of [x, y]
+    if len(points) < 2:
+        return None
     
-    if len(poly) <= 4:
-        return hull
+    # Check verticality
+    pts = np.array(points)
+    min_x, max_x = np.min(pts[:, 0]), np.max(pts[:, 0])
+    min_y, max_y = np.min(pts[:, 1]), np.max(pts[:, 1])
+    
+    is_vertical = (max_y - min_y) > (max_x - min_x)
+    
+    xs = pts[:, 1] if is_vertical else pts[:, 0]
+    ys = pts[:, 0] if is_vertical else pts[:, 1]
+    
+    # Least squares: y = mx + b
+    # A = [x, 1]
+    A = np.vstack([xs, np.ones(len(xs))]).T
+    try:
+        m, b = np.linalg.lstsq(A, ys, rcond=None)[0]
+    except Exception:
+        return None
         
+    return {'m': m, 'b': b, 'is_vertical': is_vertical}
+
+def intersect_lines(l1, l2, fallback_point):
+    if not l1 or not l2: 
+        return fallback_point
+        
+    def get_abc(l):
+        # Ax + By = C
+        if l['is_vertical']:
+            return 1, -l['m'], l['b']
+        else:
+            return -l['m'], 1, l['b']
+            
+    A1, B1, C1 = get_abc(l1)
+    A2, B2, C2 = get_abc(l2)
+    
+    det = A1 * B2 - A2 * B1
+    if abs(det) < 1e-9:
+        return fallback_point
+        
+    x = (B2 * C1 - B1 * C2) / det
+    y = (A1 * C2 - A2 * C1) / det
+    return [x, y]
+
+def iterative_polygon_simplification_indices(hull):
+    # hull is (N, 1, 2) or (N, 2)
+    points = hull.reshape(-1, 2).tolist()
+    
+    # Store indices: (original_index, x, y)
+    poly = [{'idx': i, 'pt': p} for i, p in enumerate(points)]
+    
     def tri_area(p1, p2, p3):
-        return 0.5 * abs(p1[0]*(p2[1]-p3[1]) + p2[0]*(p3[1]-p1[1]) + p3[0]*(p1[1]-p2[1]))
-        
+         return 0.5 * abs(p1['pt'][0]*(p2['pt'][1]-p3['pt'][1]) + 
+                          p2['pt'][0]*(p3['pt'][1]-p1['pt'][1]) + 
+                          p3['pt'][0]*(p1['pt'][1]-p2['pt'][1]))
+
     while len(poly) > 4:
         min_area = float('inf')
         remove_idx = -1
-        
         n = len(poly)
+        
         for i in range(n):
             prev = poly[(i-1+n) % n]
             curr = poly[i]
             next = poly[(i+1) % n]
             area = tri_area(prev, curr, next)
-            
             if area < min_area:
                 min_area = area
                 remove_idx = i
-                
+        
         poly.pop(remove_idx)
         
-    return np.array(poly).reshape(-1, 1, 2)
+    return poly
+
+def expand_quad(quad, amount=10.0):
+    if len(quad) != 4: return quad
+    quad = np.array(quad)
+    cx = np.mean(quad[:, 0])
+    cy = np.mean(quad[:, 1])
+    
+    new_quad = []
+    for pt in quad:
+        dx = pt[0] - cx
+        dy = pt[1] - cy
+        length = np.sqrt(dx*dx + dy*dy)
+        if length == 0:
+            new_quad.append(pt)
+        else:
+            nx = pt[0] + (dx/length) * amount
+            ny = pt[1] + (dy/length) * amount
+            new_quad.append([nx, ny])
+            
+    return np.array(new_quad)
+
+def refine_perspective_fit(hull):
+    simplified = iterative_polygon_simplification_indices(hull)
+    if len(simplified) < 4:
+        # Fallback to just the simplified points if < 4 (unlikely)
+        return np.array([s['pt'] for s in simplified])
+        
+    simplified.sort(key=lambda x: x['idx'])
+    peaks = simplified 
+    hull_pts = hull.reshape(-1, 2)
+    n = len(hull_pts)
+    lines = []
+    
+    for i in range(4):
+        start_idx = peaks[i]['idx']
+        end_idx = peaks[(i+1)%4]['idx']
+        
+        segment = []
+        curr = start_idx
+        while curr != end_idx:
+            segment.append(hull_pts[curr])
+            curr = (curr + 1) % n
+        segment.append(hull_pts[end_idx])
+        
+        seg_len = len(segment)
+        trim_start = int(seg_len * 0.25)
+        trim_end = int(np.ceil(seg_len * 0.75))
+        flat_part = segment[trim_start:trim_end]
+        points_to_fit = flat_part if len(flat_part) > 2 else segment
+        
+        line = fit_line_to_segment(points_to_fit)
+        lines.append(line)
+        
+    if any(l is None for l in lines):
+        return np.array([s['pt'] for s in simplified])
+        
+    corners = []
+    for i in range(4):
+        pt = intersect_lines(lines[i], lines[(i+1)%4], peaks[(i+1)%4]['pt'])
+        corners.append(pt)
+        
+    return np.array(corners)
 
 def classify_context(tags, prompt):
     keywords_screen = ['screen', 'phone', 'laptop', 'monitor', 'display', 'iphone', 'android', 'ipad', 'tablet', 'macbook', 'device', 'smartphone']
@@ -204,10 +310,10 @@ def generate_and_split_masks(base_path, variant_path, output_dir, context={}):
         if category == 'screen':
             # Simplify hull to finding "best 4 corners"
             hull = cv2.convexHull(cnt)
-            simplified_quad = iterative_polygon_simplification(hull)
+            refined_quad = refine_perspective_fit(hull)
             
-            if len(simplified_quad) == 4:
-                final_box = simplified_quad.reshape(4, 2)
+            if refined_quad is not None and len(refined_quad) == 4:
+                final_box = expand_quad(refined_quad, amount=10.0)
         
         # Fallback / Apparel Mode: Use Bounding Box Heuristic
         if final_box is None:

@@ -1475,21 +1475,84 @@ export const MockupGenerator = () => {
   })
 
   async function startBatchGeneration(e) {
+    if (e) e.preventDefault()
     if (state.productFiles.length === 0 || state.mockups.length === 0) return
 
     generateBtn.disabled = true
     stopBtn.classList.remove('hidden')
     progressContainer.classList.remove('hidden')
 
+    // --- BATCH OPTIMIZATION START ---
+    // Pre-resize graphics to Target Resolution
+    const resMap = { '1k': 1024, '2k': 2048, '4k': 4096 }
+    const targetRes = resMap[outputResolutionSelect.value] || 2048
+
+    // Helper to resize
+    const resizeGraphic = async (file) => {
+      try {
+        const img = await loadImageFromFile(file) // Returns Image object
+        const maxDim = Math.max(img.width, img.height)
+
+        // If graphic is significantly larger than target (>20%), resize it
+        if (maxDim > targetRes * 1.2) {
+          const scale = targetRes / maxDim
+          const newW = Math.floor(img.width * scale)
+          const newH = Math.floor(img.height * scale)
+
+          const canvas = document.createElement('canvas')
+          canvas.width = newW
+          canvas.height = newH
+          const ctx = canvas.getContext('2d')
+          ctx.imageSmoothingEnabled = true
+          ctx.imageSmoothingQuality = 'high'
+          ctx.drawImage(img, 0, 0, newW, newH)
+
+
+          // Convert to Blob
+          const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+
+          // Cleanup
+          URL.revokeObjectURL(img.src)
+
+          return blob
+        }
+
+        // Cleanup if no resize needed
+        URL.revokeObjectURL(img.src)
+        return file // Return original if no resize needed
+      } catch (e) {
+        console.warn('Failed to optimize graphic, using original', e)
+        return file
+      }
+    }
+
+    progressText.textContent = 'Optimizing input graphics...'
+
+    // Optimize sequentially to avoid memory pressure/crashes
+    const optimizedFiles = []
+    for (const file of state.productFiles) {
+      optimizedFiles.push(await resizeGraphic(file))
+    }
+
+    progressText.textContent = 'Starting generation...'
+
     const queue = []
     state.mockups.forEach(m => {
       state.productFiles.forEach((f, i) => {
         const id = `${m.id}-${i}`
         if (!state.generatedMockups.has(id)) {
-          queue.push({ mockup: m, file: f, id: id, fileIndex: i })
+          // Pass the optimized file for rendering
+          queue.push({
+            mockup: m,
+            file: f, // Original file metadata
+            renderFile: optimizedFiles[i], // Optimized Content blob
+            id: id,
+            fileIndex: i
+          })
         }
       })
     })
+    // --- BATCH OPTIMIZATION END ---
 
     if (queue.length === 0) {
       showToast('All visible templates have already been generated for these images.', 'warning', 3000, { x: e.clientX, y: e.clientY })
@@ -1573,7 +1636,10 @@ export const MockupGenerator = () => {
 
       const overrides = getOverrides()
       try {
-        const res = await generateMockup(item.mockup, item.file, overrides)
+        // Use item.renderFile (optimized) instead of item.file (original)
+        // If renderFile is missing (fallback), use item.file
+        const fileToUse = item.renderFile || item.file
+        const res = await generateMockup(item.mockup, fileToUse, overrides)
         return res
       } catch (e) {
         if (card) setProcessingState(card, false)
@@ -1581,6 +1647,7 @@ export const MockupGenerator = () => {
       }
     }, 4)
   }
+
 
   downloadZipBtn.addEventListener('click', async (e) => {
     const generatedIds = Array.from(state.generatedMockups)
