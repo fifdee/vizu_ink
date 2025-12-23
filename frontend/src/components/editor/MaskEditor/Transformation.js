@@ -7,111 +7,54 @@ import { calculateAverageLuminance, generateShadingLayer, generateTextureLayer, 
 import { classifyTags } from './TagKeywords.js'
 
 export function fitTransformToMaskBlob(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset = false) {
-
     // Find bounding box of non-transparent pixels in maskCanvas
-
     const w = maskCanvas.width
-
     const h = maskCanvas.height
-
     const imgData = maskCtx.getImageData(0, 0, w, h).data
-
     // Algorithm: Hybrid "Smart Fit"
-
     // 1. Calculate Moments (for OBB) AND Manhattan Extremes (for Quad Fit) in one pass
-
-
-
     // Moments State
-
     let sumX = 0, sumY = 0, sumXX = 0, sumYY = 0, sumXY = 0
-
     let pixelCount = 0
-
-
-
     // Manhattan State
-
     let tl = { val: Number.MAX_VALUE, x: 0, y: 0 }
-
     let tr = { val: -Number.MAX_VALUE, x: 0, y: 0 }
-
     let br = { val: -Number.MAX_VALUE, x: 0, y: 0 }
-
     let bl = { val: Number.MAX_VALUE, x: 0, y: 0 }
 
-
-
     // Bounding Box State (for fast rejection)
-
     let minX = w, minY = h, maxX = 0, maxY = 0
-
-
-
     const step = 2 // Detailed sample for accuracy
 
-
-
     for (let y = 0; y < h; y += step) {
-
         for (let x = 0; x < w; x += step) {
-
             if (imgData[(y * w + x) * 4 + 3] > 20) {
-
                 // Common
-
                 pixelCount++
-
                 if (x < minX) minX = x
-
                 if (x > maxX) maxX = x
-
                 if (y < minY) minY = y
-
                 if (y > maxY) maxY = y
 
-
-
                 // OBB Moments
-
                 sumX += x; sumY += y
-
                 sumXX += x * x; sumYY += y * y
-
                 sumXY += x * y
 
-
-
                 // Manhattan Extremes
-
                 const sum = x + y
-
                 const diff = x - y
-
                 if (sum < tl.val) tl = { val: sum, x, y }
-
                 if (diff > tr.val) tr = { val: diff, x, y }
-
                 if (sum > br.val) br = { val: sum, x, y }
-
                 if (diff < bl.val) bl = { val: diff, x, y }
-
             }
-
         }
-
     }
 
-
-
     if (pixelCount < 10) return { quad: currentQuad, cps: currentCPs }
-
-
-
     // --- Candidate 1: Manhattan Quad (Best for Screens/Perspective) ---
-
     // Make copies of points to clean structure
-
     const mQuad = [
 
         { x: tl.x, y: tl.y },
@@ -653,7 +596,7 @@ function sortAndReturnQuad(corners) {
     return { quad: finalQuad, cps: [null, null, null, null], hullArea: 0 }
 }
 
-export function fitTransformToMask(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset = false, context = {}) {
+function fitTransformToMaskLogic(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset = false, context = {}) {
     const { tags } = context || {}
 
     // 1. Classification
@@ -786,6 +729,28 @@ export function fitTransformToMask(maskCanvas, maskCtx, currentQuad, currentCPs,
     }
 
     return perspectiveResult
+}
+
+export function fitTransformToMask(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset = false, context = {}) {
+    const result = fitTransformToMaskLogic(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset, context)
+
+    if (result && result.quad && result.quad.length === 4) {
+        const amount = 10
+        const cx = (result.quad[0].x + result.quad[1].x + result.quad[2].x + result.quad[3].x) / 4
+        const cy = (result.quad[0].y + result.quad[1].y + result.quad[2].y + result.quad[3].y) / 4
+
+        result.quad = result.quad.map(p => {
+            const dx = p.x - cx
+            const dy = p.y - cy
+            const len = Math.sqrt(dx * dx + dy * dy)
+            if (len === 0) return p
+            return {
+                x: p.x + (dx / len) * amount,
+                y: p.y + (dy / len) * amount
+            }
+        })
+    }
+    return result
 }
 
 export function fitPrintAreaToMask(maskCtx, width, height, quad, safetyMargin = 0.15) {
