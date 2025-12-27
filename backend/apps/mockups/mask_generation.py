@@ -6,77 +6,137 @@ CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_MODEL_PATH = os.path.join(CURRENT_DIR, 'ESPCN_x4.pb')
 
 
-def create_enhanced_diff_mask(white_img_path, green_img_path, threshold=75, model_path=DEFAULT_MODEL_PATH):
+def get_green_ratio(image):
     """
-    Tworzy maskę różnicową po uprzednim powiększeniu obrazów metodą FSRCNN (4x upscale).
-
-    :param white_img_path: Ścieżka do obrazu białego.
-    :param green_img_path: Ścieżka do obrazu zielonego.
-    :param output_path: Ścieżka zapisu wynikowej maski.
-    :param model_path: Ścieżka do pliku modelu FSRCNN_x4.pb.
-    :param threshold: Czułość wykrywania różnicy.
+    Calculates the normalized greenness of every pixel.
+    Formula: Green / (Red + Green + Blue)
+    Result: 0.0 to 1.0 (0% to 100% green contribution)
     """
+    # Convert to float to avoid overflow/underflow
+    img_float = image.astype("float")
+    B, G, R = cv2.split(img_float)
 
-    # 1. Weryfikacja plików
+    # Calculate total brightness (R+G+B)
+    # Add a tiny epsilon (1.0) to prevent division by zero in pitch black pixels
+    total = R + G + B + 1.0
+
+    # Normalized Green Ratio
+    return G / total
+
+
+def upscale_image(image_input, model_path=DEFAULT_MODEL_PATH):
+    """
+    Powiększa obraz 4x używając modelu ESPCN/FSRCNN.
+    Accepts: image_input (str path OR numpy array)
+    Returns: upscaled_image (numpy array) or None
+    """
     if not os.path.exists(model_path):
         print(f"Błąd: Nie znaleziono modelu pod ścieżką: {model_path}")
-        print("Pobierz go z: https://github.com/Saafke/FSRCNN_Tensorflow/tree/master/models")
+        return None
+
+    if isinstance(image_input, str):
+        img = cv2.imread(image_input)
+        if img is None:
+            print(f"Błąd: Nie można wczytać obrazu: {image_input}")
+            return None
+        img_name = os.path.basename(image_input)
+    else:
+        img = image_input
+        img_name = "in-memory image"
+
+    # Inicjalizacja Super Resolution (FSRCNN)
+    print(f"Upscaling obrazu {img_name} ({img.shape}) (to może chwilę potrwać)...")
+    sr = cv2.dnn_superres.DnnSuperResImpl_create()
+    sr.readModel(model_path)
+    sr.setModel("espcn", 4)
+    
+    upscaled = sr.upsample(img)
+    print(f"Upscaling zakończony. Nowy wymiar: {upscaled.shape}")
+    return upscaled
+
+
+def create_delta_green_mask(white_img_path, green_img_path, upscale_needed=False, 
+                            model_path=DEFAULT_MODEL_PATH,
+                            # SENSITIVITY PARAMETERS
+                            change_threshold=0.15,  # How much greener must it get? (0.15 = 15% increase)
+                            min_brightness=15):  # Ignore deep black noise
+
+    if not os.path.exists(model_path):
+        print(f"Model not found: {model_path}")
         return
 
+    # 1. Load Images
+    print("Loading images...")
     img_white = cv2.imread(white_img_path)
     img_green = cv2.imread(green_img_path)
 
     if img_white is None or img_green is None:
-        print("Błąd: Nie można wczytać obrazów wejściowych.")
+        print("Error: Could not load images.")
         return
 
-    # 2. Inicjalizacja Super Resolution (FSRCNN)
-    print("Inicjalizacja modelu...")
-    sr = cv2.dnn_superres.DnnSuperResImpl_create()
-    sr.readModel(model_path)
+    if upscale_needed:
+        upscaled_white = upscale_image(img_white, model_path)
+        upscaled_green = upscale_image(img_green, model_path)
+    else:
+        upscaled_white = img_white
+        upscaled_green = img_green
 
-    # "fsrcnn" to nazwa algorytmu, 4 to skala powiększenia
-    sr.setModel("espcn", 4)
-
-    # Opcjonalnie: Włącz akcelerację GPU (jeśli masz kartę NVIDIA i skonfigurowane CUDA)
-    # sr.setPreferableBackend(cv2.dnn.DNN_BACKEND_CUDA)
-    # sr.setPreferableTarget(cv2.dnn.DNN_TARGET_CUDA)
-
-    print(f"Upscaling obrazów (to może chwilę potrwać)...")
-
-    # 3. Upscaling (Powiększanie 4x)
-    # Uwaga: Obrazy będą 4x większe w szerokości i wysokości (16x więcej pikseli)
-    upscaled_white = sr.upsample(img_white)
-    upscaled_green = sr.upsample(img_green)
-
+    # Ensure dimensions match (in case of slight model weirdness)
     if upscaled_white.shape != upscaled_green.shape:
-        print("Błąd: Wymiary po upscalingu się różnią (mało prawdopodobne, ale możliwe przy różnych wejściach).")
-        return
+        upscaled_white = cv2.resize(upscaled_white, (upscaled_green.shape[1], upscaled_green.shape[0]))
 
-    # 4. Konwersja do LAB i dalsze przetwarzanie (identyczne jak w oryginale)
-    lab_white = cv2.cvtColor(upscaled_white, cv2.COLOR_BGR2LAB)
-    lab_green = cv2.cvtColor(upscaled_green, cv2.COLOR_BGR2LAB)
+    # 3. Blur (Crucial for alignment)
+    # If the camera moved even 1 pixel, subtracting sharp edges creates noise.
+    # Blurring smooths this out.
+    blur_amount = (7, 7)
+    white_blur = cv2.GaussianBlur(upscaled_white, blur_amount, 0)
+    green_blur = cv2.GaussianBlur(upscaled_green, blur_amount, 0)
 
-    _, a_w, b_w = cv2.split(lab_white)
-    _, a_g, b_g = cv2.split(lab_green)
+    # 4. Calculate "Greenness" of both images
+    print("Calculating Green Ratios...")
+    ratio_white = get_green_ratio(white_blur)
+    ratio_green = get_green_ratio(green_blur)
 
-    diff_a = cv2.absdiff(a_w, a_g)
-    diff_b = cv2.absdiff(b_w, b_g)
-    diff_color = cv2.add(diff_a, diff_b)
+    # 5. Calculate the CHANGE (Delta)
+    # We only care where Greenness INCREASED.
+    # If Wall was Green (0.6) and stays Green (0.6) -> Diff is 0.0
+    # If Canvas was White (0.33) and becomes Green (0.6) -> Diff is 0.27
+    delta_green = ratio_green - ratio_white
 
-    # 5. Progowanie
-    _, mask = cv2.threshold(diff_color, threshold, 255, cv2.THRESH_BINARY)
+    # 6. Thresholding
+    print("Creating Mask...")
+    # Select pixels where greenness increased significantly
+    mask_delta = (delta_green > change_threshold)
 
-    # 6. Czyszczenie szumów (Morfologia)
-    # Zwiększamy nieco rozmiar kernela, ponieważ obraz jest teraz 4x większy
-    kernel = np.ones((9, 9), np.uint8)
+    # Safety: Remove pitch black areas (shadow noise)
+    hsv = cv2.cvtColor(green_blur, cv2.COLOR_BGR2HSV)
+    _, _, v = cv2.split(hsv)
+    mask_bright = (v > min_brightness)
 
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=1)
+    # Combine
+    final_mask = np.logical_and(mask_delta, mask_bright).astype(np.uint8) * 255
 
-    mask = cv2.resize(mask, (img_white.shape[1], img_white.shape[0]), interpolation=cv2.INTER_AREA)
+    # 7. Morphology (Clean up)
+    # Close holes
+    kernel = np.ones((5, 5), np.uint8)
+    final_mask = cv2.morphologyEx(final_mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+    # Open to remove thin noise (misaligned edges)
+    final_mask = cv2.morphologyEx(final_mask, cv2.MORPH_OPEN, kernel, iterations=1)
 
-    return mask
+    # 8. Loop through contours to find all canvases
+    contours, _ = cv2.findContours(final_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    clean_mask = np.zeros_like(final_mask)
+
+    count = 0
+    for cnt in contours:
+        if cv2.contourArea(cnt) > 500:  # Filter tiny noise
+            count += 1
+            cv2.drawContours(clean_mask, [cnt], -1, 255, thickness=cv2.FILLED)
+
+    print(f"Detected {count} changed objects.")
+
+    return clean_mask
 
 
 def fit_line_to_segment(points):
@@ -231,12 +291,12 @@ def classify_context(tags, prompt):
     if apparel_score > screen_score: return 'apparel'
     return 'screen' # Default to screen/perspective if unsure, or create fallback logic
 
-def generate_and_split_masks(base_path, variant_path, output_dir, context={}):
+def generate_and_split_masks(base_path, variant_path, output_dir, context={}, upscale_needed=True):
     import os
     
     # Generate combined mask
     # passing None as output_path since we modified create_ultimate_hybrid_mask to return it
-    mask = create_enhanced_diff_mask(base_path, variant_path, threshold=75)
+    mask = create_delta_green_mask(base_path, variant_path, upscale_needed=upscale_needed)
     
     if mask is None:
         return []
@@ -254,7 +314,7 @@ def generate_and_split_masks(base_path, variant_path, output_dir, context={}):
     
     for i, cnt in enumerate(contours):
         area = cv2.contourArea(cnt)
-        if area < 5000: # Minimum area threshold to ignore noise
+        if area < 10000: # Minimum area threshold to ignore noise
             continue
             
         # Create individual mask for this contour

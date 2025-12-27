@@ -257,7 +257,7 @@ Rules for REWRITING the prompt:
    B. FOR MERCHANDISE (All other products):
       - Target the product material itself.
       - Example 1: If original is "white t-shirt", masking_prompt should be "change color of white t-shirt to neon green".
-      - Example 2: If original is "3 blank canvases", masking_prompt should be "change color of white canvases to neon green".
+      - Example 2: If original is "3 blank wall art", masking_prompt should be "change color of white canvases to neon green".
       - Example 3: If original is "mug in hand", masking prompt should be "change color of white mug to neon green".
 
    - CRITICAL: The prompt should NOT contain the full scene description. It should be a direct instruction ONLY.
@@ -607,34 +607,30 @@ class UpscaleMockupView(APIView):
         return Response({'status': 'processing', 'message': 'Upscaling started'})
 
 
-from .mask_generation import generate_and_split_masks
+from .mask_generation import generate_and_split_masks, upscale_image
 from apps.common.utils.r2 import upload_file_content
 
-class AutoMaskAPIView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
-
-    def post(self, request):
-        mockup_id = request.data.get('mockup_id')
-        masking_prompt = request.data.get('masking_prompt')
-        
-        if not mockup_id or not masking_prompt:
-             return Response({'error': 'Mockup ID and masking prompt are required.'}, status=status.HTTP_400_BAD_REQUEST)
-
-        try:
-             mockup = Mockup.objects.get(id=mockup_id)
-        except Mockup.DoesNotExist:
-             return Response({'error': 'Mockup not found.'}, status=status.HTTP_404_NOT_FOUND)
+def process_auto_mask_task(mockup_id, masking_prompt):
+    try:
+        # Since this runs in a thread, we must handle connections carefully if needed
+        # but Django usually handles thread connections fine.
+        mockup = Mockup.objects.get(id=mockup_id)
+        mockup.auto_mask_status = 'processing'
+        mockup.save()
 
         if not mockup.base_image_path:
-             return Response({'error': 'Mockup has no base image.'}, status=status.HTTP_400_BAD_REQUEST)
+             print(f"Błąd: Mockup {mockup_id} nie ma obrazu bazowego")
+             mockup.auto_mask_status = 'failed'
+             mockup.save()
+             return
 
-        # 1. Download Base Image (High Res)
-        # We need it locally
+        # 1. Download Base Image
         import tempfile
         import os
+        import cv2
         
         with tempfile.TemporaryDirectory() as temp_dir:
-            base_img_path = os.path.join(temp_dir, 'base.webp') # Assuming WebP as default per editor
+            base_img_path = os.path.join(temp_dir, 'base.webp')
             
             # Fetch from R2
             s3 = boto3.client(
@@ -646,22 +642,34 @@ class AutoMaskAPIView(APIView):
                 region_name='auto'
             )
             
-            # We need the signed URL for Runware too
-            # Or just use the URL if public? Mockups are not public usually.
-            # We can generate a temporary signed URL Use existing helper?
-            # Or just upload to a temp spot.
-            # Actually, `views.py` has access to `mockup.base_image_path`.
-            
-            # Download file
             s3.download_file(settings.R2_BUCKET_NAME, mockup.base_image_path, base_img_path)
+
+            # 1a. Upscale Base Image Locally (ESPCN x4)
+            print(f"DEBUG: Upscaling Base Image: {base_img_path}")
+            upscaled_base_img = upscale_image(base_img_path)
             
-            # Generate Signed URL for Runware to read
+            if upscaled_base_img is None:
+                 print("Failed to upscale base image locally")
+                 mockup.auto_mask_status = 'failed'
+                 mockup.save()
+                 return
+
+            upscaled_base_path = os.path.join(temp_dir, 'base_upscaled.webp')
+            cv2.imwrite(upscaled_base_path, upscaled_base_img, [cv2.IMWRITE_WEBP_QUALITY, 80])
+            
+            # 1b. Upload Upscaled Base to R2 (Temp) to get URL for Runware
+            temp_key = f"mockups/temp/{uuid.uuid4()}_upscaled.webp"
+            
+            with open(upscaled_base_path, 'rb') as f:
+                upload_file_content(temp_key, f.read(), 'image/webp')
+
+            # Generate Signed URL for Runware
             signed_url = s3.generate_presigned_url(
                 'get_object',
-                Params={'Bucket': settings.R2_BUCKET_NAME, 'Key': mockup.base_image_path},
+                Params={'Bucket': settings.R2_BUCKET_NAME, 'Key': temp_key},
                 ExpiresIn=3600
             )
-            
+
             # 2. Call Runware Image Edit
             runware_url = "https://api.runware.ai/v1"
             headers = {
@@ -671,7 +679,7 @@ class AutoMaskAPIView(APIView):
             
             print(f"DEBUG: Starting Auto-Mask for Mockup {mockup_id}")
             print(f"DEBUG: Masking Prompt: {masking_prompt}")
-            print(f"DEBUG: Base Image Signed URL: {signed_url}")
+            print(f"DEBUG: Base Image URL (Upscaled locally): {signed_url}")
 
             rw_body = [
                 {
@@ -679,8 +687,8 @@ class AutoMaskAPIView(APIView):
                     "taskUUID": str(uuid.uuid4()),
                     "modelId": "runware:108@22", # Qwen-Image-Edit
                     "positivePrompt": masking_prompt,
-                    "width": 1024, # Should match base image ideally or standard
-                    "height": 1024,                    
+                    "width": 1024,
+                    "height": 1024,
                     "CFGScale": 4,
                     "scheduler": "FlowMatchEulerDiscreteScheduler",
                     "outputFormat": "WEBP",
@@ -708,9 +716,21 @@ class AutoMaskAPIView(APIView):
                 r = requests.get(variant_url)
                 with open(variant_path, 'wb') as f:
                     f.write(r.content)
+                
+                # 2b. Upscale Variant Locally (to match Base)
+                print(f"DEBUG: Upscaling Variant Image")
+                upscaled_variant_img = upscale_image(variant_path)
+                
+                if upscaled_variant_img is None:
+                     print("Failed to upscale variant image locally")
+                     mockup.auto_mask_status = 'failed'
+                     mockup.save()
+                     return
+
+                upscaled_variant_path = os.path.join(temp_dir, 'variant_upscaled.webp')
+                cv2.imwrite(upscaled_variant_path, upscaled_variant_img)
                     
-                # 3. Generate Masks
-                # output_dir for split masks
+                # 3. Generate Masks (Using LOCAL Upscaled Images)
                 masks_dir = os.path.join(temp_dir, 'masks')
                 os.makedirs(masks_dir, exist_ok=True)
                 
@@ -719,16 +739,18 @@ class AutoMaskAPIView(APIView):
                     'prompt': masking_prompt
                 }
                 
-                mask_files = generate_and_split_masks(base_img_path, variant_path, masks_dir, context)
+                # PASS upscale_needed=False because we already upscaled both
+                mask_files = generate_and_split_masks(upscaled_base_path, upscaled_variant_path, masks_dir, context, upscale_needed=False)
                 
                 if not mask_files:
-                    return Response({'message': 'No masks detected'}, status=status.HTTP_200_OK)
+                    print("No masks detected")
+                    mockup.auto_mask_status = 'failed' # Or completed with warning?
+                    mockup.layers.all().delete() # Logic from synchronous version
+                    mockup.save()
+                    return
                 
-                # delete existing layers? Or append? User said "automatic template preparation". 
-                # Usually replaces.
+                # delete existing layers?
                 mockup.layers.all().delete()
-                
-                created_layers = []
                 
                 # 4. Upload Masks and Create Layers
                 for i, mask_data in enumerate(mask_files):
@@ -751,35 +773,58 @@ class AutoMaskAPIView(APIView):
                              "targetPoints": [val for p in quad for val in (p['x'], p['y'])]
                         },
                         "mask": {
-                             "edgeSoftness": 2,
+                             "edgeSoftness": 1.1,
                              "points": quad
                         }
                     }
                     
-                    layer = MockupLayer.objects.create(
+                    MockupLayer.objects.create(
                         mockup=mockup,
                         mask_image_path=key,
                         order=i,
                         config_json=default_config
                     )
-                    
-                    # Generate signed URL for frontend
-                    mask_url = s3.generate_presigned_url(
-                        'get_object',
-                        Params={'Bucket': settings.R2_BUCKET_NAME, 'Key': key},
-                        ExpiresIn=3600
-                    )
-                    
-                    created_layers.append({
-                        'id': layer.id,
-                        'mask_image_url': mask_url,
-                        'config': default_config
-                    })
                 
-                # Update mockup status if needed (it's already there)
-                
-                return Response({'layers': created_layers})
+                mockup.auto_mask_status = 'completed'
+                mockup.save()
                 
             except Exception as e:
-                print(f"Auto Mask Error: {e}")
-                return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                print(f"Auto Mask Inner Error: {e}")
+                mockup.auto_mask_status = 'failed'
+                mockup.save()
+
+    except Exception as e:
+        print(f"Process Auto Mask Task Error: {e}")
+        try:
+             mockup = Mockup.objects.get(id=mockup_id)
+             mockup.auto_mask_status = 'failed'
+             mockup.save()
+        except:
+             pass
+
+class AutoMaskAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        mockup_id = request.data.get('mockup_id')
+        masking_prompt = request.data.get('masking_prompt')
+        
+        if not mockup_id or not masking_prompt:
+             return Response({'error': 'Mockup ID and masking prompt are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+             mockup = Mockup.objects.get(id=mockup_id)
+        except Mockup.DoesNotExist:
+             return Response({'error': 'Mockup not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if not mockup.base_image_path:
+             return Response({'error': 'Mockup has no base image.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if mockup.auto_mask_status == 'processing':
+            return Response({'status': 'processing', 'message': 'Auto-masking is already in progress'}, status=status.HTTP_202_ACCEPTED)
+
+        # Start background thread
+        thread = threading.Thread(target=process_auto_mask_task, args=(mockup.id, masking_prompt))
+        thread.start()
+        
+        return Response({'status': 'processing', 'message': 'Auto-masking started'}, status=status.HTTP_202_ACCEPTED)

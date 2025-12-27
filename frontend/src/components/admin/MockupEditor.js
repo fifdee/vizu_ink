@@ -788,42 +788,84 @@ function renderEditor(card, mockup) {
             })
           })
 
-          if (autoMaskRes.ok) {
-            const amData = await autoMaskRes.json()
-            if (amData.layers && amData.layers.length > 0) {
-              // Update local mockup layers
-              mockup.layers = amData.layers
-              showMessage(`Auto-generated ${amData.layers.length} masks`, 'success')
-            }
+          if (autoMaskRes.ok || autoMaskRes.status === 202) {
+            // Start Polling
+            await pollAutoMaskStatus(mockup.id, transitionOverlay, async () => {
+              // Refresh Mockup Data
+              const updatedMockup = await getMockupDetail(mockup.id)
+              mockup.layers = updatedMockup.layers
+              mockup.auto_mask_status = updatedMockup.auto_mask_status
+
+              showMessage(`Auto-generated masks completed`, 'success')
+              transitionOverlay.classList.add('hidden')
+
+              // Open Mask Editor
+              openMaskEditor()
+            })
+
+            // If we rely on polling, we don't need to open mask editor immediately here
+            return
           } else {
             console.error("Auto mask failed but proceeding", await autoMaskRes.text())
+            transitionOverlay.classList.add('hidden')
+            openMaskEditor()
           }
-        } catch (amErr) {
-          console.error("Auto mask error", amErr)
+
+        } catch (e) {
+          console.error("Auto mask error", e)
+          transitionOverlay.classList.add('hidden')
+          openMaskEditor()
         }
+      } else {
+        transitionOverlay.classList.add('hidden')
+        openMaskEditor()
       }
 
-      // --- AUTO OPEN MASK EDITOR ---
-      // Open mask editor immediately
-      openMaskEditor()
-
-      // Hide transition overlay after a short delay to ensure MaskEditor is rendered
-      setTimeout(() => {
-        transitionOverlay.classList.add('hidden')
-      }, 500)
-
     } catch (error) {
-      console.error('Error saving AI image:', error)
-      transitionOverlay.classList.add('hidden')
-
-      // Ensure message is visible above modal
-      messageDiv.style.zIndex = '100'
-      showMessage('Failed to save image: ' + error.message, 'error')
-
+      console.error(error)
+      showMessage(error.message, 'error')
       aiAcceptBtn.disabled = false
       aiAcceptBtn.textContent = 'Use this Image'
+      transitionOverlay.classList.add('hidden')
     }
   }
+
+  // --- POLLING HELPER ---
+  async function pollAutoMaskStatus(mockupId, overlay, onComplete) {
+    const transitionText = overlay.querySelector('#transition-text')
+    let attempts = 0
+    const maxAttempts = 120 // 2 minutes (it involves upscaling and runware)
+
+    const poll = setInterval(async () => {
+      attempts++
+      try {
+        const res = await getMockupDetail(mockupId)
+        const status = res.auto_mask_status
+
+        if (status === 'completed') {
+          clearInterval(poll)
+          await onComplete()
+        } else if (status === 'failed') {
+          clearInterval(poll)
+          overlay.classList.add('hidden')
+          showMessage('Auto-masking failed. Please configure manually.', 'error')
+          openMaskEditor()
+        } else {
+          if (transitionText) transitionText.textContent = `Analyzing & creating masks...`
+        }
+
+        if (attempts >= maxAttempts) {
+          clearInterval(poll)
+          overlay.classList.add('hidden')
+          showMessage('Auto-masking timed out.', 'error')
+          openMaskEditor()
+        }
+      } catch (e) {
+        console.error("Polling error", e)
+      }
+    }, 1000)
+  }
+
 
 
 

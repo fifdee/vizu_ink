@@ -25,6 +25,13 @@ class Mockup(models.Model):
         ('failed', 'Failed'),
     ]
 
+    AUTO_MASK_STATUS_CHOICES = [
+        ('idle', 'Idle'),
+        ('processing', 'Processing'),
+        ('completed', 'Completed'),
+        ('failed', 'Failed'),
+    ]
+
     tags = models.JSONField(default=list, blank=True)
     base_image_path = models.CharField(max_length=1024, blank=True, null=True)
     upscaled_base_image_path = models.CharField(max_length=1024, blank=True, null=True)
@@ -34,6 +41,7 @@ class Mockup(models.Model):
     is_public = models.BooleanField(default=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending')
     upscale_status = models.CharField(max_length=20, choices=UPSCALE_STATUS_CHOICES, default='original')
+    auto_mask_status = models.CharField(max_length=20, choices=AUTO_MASK_STATUS_CHOICES, default='idle')
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
