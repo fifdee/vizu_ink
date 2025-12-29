@@ -342,12 +342,20 @@ function createMockupCard(mockup) {
 
     deleteBtn.onclick = async (e) => {
       if (await showConfirm('Are you sure you want to delete this template? This action cannot be undone.', 'Delete Template', 'Delete')) {
-        try {
-          await deleteMockup(mockup.id)
-          card.remove()
-        } catch (error) {
-          showToast('Deletion error: ' + error.message, 'error', 3000, { x: e.clientX, y: e.clientY })
-        }
+        // Optimistic UI: Hide immediately
+        card.style.display = 'none'
+
+        // Background delete
+        deleteMockup(mockup.id)
+          .then(() => {
+            // Success: Remove from DOM permanently
+            card.remove()
+          })
+          .catch((error) => {
+            // Failure: Restore UI
+            card.style.display = ''
+            showToast('Deletion error: ' + error.message, 'error', 3000, { x: e.clientX, y: e.clientY })
+          })
       }
     }
     actions.appendChild(editBtn)
