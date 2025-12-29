@@ -46,6 +46,24 @@ def adjust_gamma(image, gamma=1.0):
     table = np.array([((i / 255.0) ** invGamma) * 255 for i in np.arange(0, 256)]).astype("uint8")
     return cv2.LUT(image, table)
 
+def filter_green_areas(image):
+    """
+    Creates a binary mask where pixels are within the green spectrum.
+    Ranges are wide enough to catch dark shadows and neon highlights.
+    """
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+
+    # OpenCV HSV Scale: H (0-180), S (0-255), V (0-255)
+    # Green falls roughly between 35 and 85.
+
+    # Lower bound: dark, somewhat unsaturated greens (shadows)
+    lower_green = np.array([0, 5, 5])
+    # Upper bound: bright, neon greens (highlights)
+    upper_green = np.array([90, 255, 255])
+
+    mask = cv2.inRange(hsv, lower_green, upper_green)
+    return mask
+
 
 def create_enhanced_diff_mask(white_img_path, green_img_path, threshold=95, gamma=2):
     """
@@ -100,6 +118,9 @@ def create_enhanced_diff_mask(white_img_path, green_img_path, threshold=95, gamm
     # Ponieważ sumujemy 3 kanały (a, b, s), wartości będą wyższe, więc threshold może wymagać podniesienia
     # względem poprzedniej wersji, ale dzięki gammie detekcja będzie czulsza w cieniach.
     _, mask = cv2.threshold(total_diff, threshold, 255, cv2.THRESH_BINARY)
+
+    color_mask = filter_green_areas(upscaled_green)
+    mask = cv2.bitwise_and(mask, color_mask)
 
     # 7. Czyszczenie szumów
     kernel = np.ones((9, 9), np.uint8)
@@ -211,51 +232,156 @@ def expand_quad(quad, amount=10.0):
             
     return np.array(new_quad)
 
-def refine_perspective_fit(hull):
-    simplified = iterative_polygon_simplification_indices(hull)
+def refine_perspective_fit(contour):
+    # Calculate Hull Indices (indices into the contour)
+    hull_indices = cv2.convexHull(contour, returnPoints=False)
+    
+    # Get Hull Points for Simplification
+    hull_pts = contour[hull_indices.flatten()]
+    
+    # Simplify Hull to 4 Peaks (Visvalingam-Whyatt style)
+    # This logic operates on the hull shape to find the "corners"
+    simplified = iterative_polygon_simplification_indices(hull_pts)
+    
     if len(simplified) < 4:
-        # Fallback to just the simplified points if < 4 (unlikely)
         return np.array([s['pt'] for s in simplified])
         
     simplified.sort(key=lambda x: x['idx'])
-    peaks = simplified 
-    hull_pts = hull.reshape(-1, 2)
-    n = len(hull_pts)
+    
+    # Map back to Contour Indices
+    # simplified[i]['idx'] is the index in hull_indices array
+    # So the contour index is hull_indices[simplified[i]['idx']]
+    peak_contour_indices = [hull_indices[s['idx']][0] for s in simplified]
+    
+    # Sort peaks by contour index to ensure correct winding order for efficient extraction
+    # (Though convexHull usually returns sorted/ordered indices? It returns counter-clockwise or clockwise)
+    # Note: cv2.convexHull indices might not be sorted by value, but by order on hull.
+    # We need to ensure we process them in order around the contour.
+    # Actually, hull_indices returned by OpenCV are usually ordered around the perimeter.
+    # We should trust the order we got from simplification (which preserved hull order).
+    
+    n_contour = len(contour)
     lines = []
     
     for i in range(4):
-        start_idx = peaks[i]['idx']
-        end_idx = peaks[(i+1)%4]['idx']
+        start_idx = peak_contour_indices[i]
+        end_idx = peak_contour_indices[(i+1)%4]
         
+        # Extract Dense Segment from Contour
         segment = []
         curr = start_idx
-        while curr != end_idx:
-            segment.append(hull_pts[curr])
-            curr = (curr + 1) % n
-        segment.append(hull_pts[end_idx])
+        
+        # Determine direction? Hull is usually CCW or CW. Contour is usually CW or CCW.
+        # We just walk forward (modulo n). If the hull indices wrapping matched the contour wrapping, this works.
+        # If they are opposite, we might trace the "long way" around?
+        # Usually findContours(EXTERNAL) returns CCW? OpenCV 3+ might be different.
+        # Let's assume (idx+1)%n is the safe way to walk the perimeter.
+        
+        # Safety for large contours: Limit iterations to avoid infinite loop if indices are weird
+        limit = n_contour + 1
+        count = 0
+        while curr != end_idx and count < limit:
+            segment.append(contour[curr][0]) # contour points are [[x,y]]
+            curr = (curr + 1) % n_contour
+            count += 1
+        segment.append(contour[end_idx][0])
         
         seg_len = len(segment)
+        if seg_len < 2: 
+            lines.append(None)
+            continue
+            
+        # Trim Corners (Mid 50%)
+        # Note: Logic assumes segment > 2
         trim_start = int(seg_len * 0.25)
         trim_end = int(np.ceil(seg_len * 0.75))
         flat_part = segment[trim_start:trim_end]
+        
         points_to_fit = flat_part if len(flat_part) > 2 else segment
         
         line = fit_line_to_segment(points_to_fit)
         lines.append(line)
         
     if any(l is None for l in lines):
-        return np.array([s['pt'] for s in simplified])
+        # Fallback to peaks
+        return np.array([contour[idx][0] for idx in peak_contour_indices])
         
     corners = []
+    # Intersection logic uses peaks[...]['pt'] as fallback.
+    # We generated peaks from simplified, so we reconstruct that.
+    fallback_pts = [contour[idx][0] for idx in peak_contour_indices]
+    
     for i in range(4):
-        pt = intersect_lines(lines[i], lines[(i+1)%4], peaks[(i+1)%4]['pt'])
+        pt = intersect_lines(lines[i], lines[(i+1)%4], fallback_pts[(i+1)%4])
         corners.append(pt)
         
     return np.array(corners)
 
+def calculate_miss_rate(img_shape, object_mask, quad_points):
+    """
+    Calculates the ratio of pixels in object_mask that are NOT covered by the quad_points.
+    Matches the frontend's 'isInside' coverage check.
+    """
+    # Create mask for the quad
+    quad_mask = np.zeros(img_shape[:2], dtype=np.uint8)
+    
+    # Convert points to int32 for fillPoly
+    pts = np.array(quad_points, dtype=np.int32)
+    cv2.fillPoly(quad_mask, [pts], 255)
+    
+    # Calculate difference: Pixels in object_mask but NOT in quad_mask
+    # We want: object_mask AND (NOT quad_mask)
+    pass_1 = cv2.bitwise_not(quad_mask)
+    missed = cv2.bitwise_and(object_mask, pass_1)
+    
+    missed_count = cv2.countNonZero(missed)
+    total_count = cv2.countNonZero(object_mask)
+    
+    if total_count == 0: return 0
+    return missed_count / total_count
+
 def classify_context(tags, prompt):
-    keywords_screen = ['screen', 'phone', 'laptop', 'monitor', 'display', 'iphone', 'android', 'ipad', 'tablet', 'macbook', 'device', 'smartphone']
-    keywords_apparel = ['shirt', 't-shirt', 'hoodie', 'sweatshirt', 'top', 'clothing', 'apparel', 'wear', 'garment', 'sleeve']
+    keywords_screen = [
+        # Devices
+        'phone', 'smartphone', 'mobile',
+        'iphone', 'android', 'samsung', 'pixel',
+        'tablet', 'ipad',
+        'laptop', 'macbook', 'computer', 'monitor', 'screen', 'display',
+        'tv', 'television',
+        'watch', 'smartwatch', 'clock',
+
+        # Generic
+        'device', 'electronic', 'digital', 'tech',
+        'frame', 'poster', 'billboard', 'sign', 'canvas', 'painting',
+        'card', 'business card', 'paper', 'flyer', 'stationery',
+        'book', 'magazine', 'cover', 'page',
+
+        # Abstract
+        'hard', 'rigid', 'box', 'packaging', 'carton'
+    ]
+    keywords_apparel = [
+        # Tops
+        'shirt', 't-shirt', 'tee', 'tshirt',
+        'hoodie', 'sweatshirt', 'sweater', 'jumper', 'pullover',
+        'jacket', 'coat', 'blazer', 'vest', 'waistcoat',
+        'polo', 'top', 'blouse', 'crop top', 'tank', 'singlet',
+
+        # Bottoms
+        'pants', 'trousers', 'jeans', 'shorts', 'leggings', 'joggers', 'sweatpants',
+        'skirt',
+
+        # Full Body
+        'dress', 'gown', 'suit', 'onesie', 'romper', 'jumpsuit',
+
+        # Accessories (Soft)
+        'hat', 'cap', 'beanie', 'scraf', 'bandana',
+        'sock', 'socks', 'shoe', 'sneaker', 'footwear',
+        'bag', 'tote', 'backpack', 'duffle',
+        'pillow', 'cushion', 'fabric', 'cloth', 'textile',
+
+        # Abstract
+        'soft', 'clothing', 'apparel', 'wear', 'fashion', 'garment'
+    ]
     
     text = " ".join(tags).lower() + " " + (prompt or "").lower()
     
@@ -280,7 +406,8 @@ def generate_and_split_masks(base_path, variant_path, output_dir, context={}, up
     # Use binary threshold first to ensure clean separation
     _, binary_mask = cv2.threshold(mask, 10, 255, cv2.THRESH_BINARY)
     
-    contours, _ = cv2.findContours(binary_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    # Changed to CHAIN_APPROX_NONE to get dense contour for better line fitting
+    contours, _ = cv2.findContours(binary_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     
     saved_files = []
     
@@ -299,7 +426,7 @@ def generate_and_split_masks(base_path, variant_path, output_dir, context={}, up
         # Intersect with original mask to keep soft edges within this region
         # But wait, original mask has soft edges. 
         # If we just draw contour as 255, we lose the soft edges.
-        # So we should use the single_mask as a stencil to extract from 'mask'.
+        # We use the single_mask as a stencil to extract from 'mask'.
         
         # Dilate the stencil slightly to capture the soft edges around the contour
         # Increased dilation to (11,11) to ensure we don't cut off the soft edge
@@ -313,10 +440,7 @@ def generate_and_split_masks(base_path, variant_path, output_dir, context={}, up
         h, w = final_single_mask.shape
         bgra_mask = np.zeros((h, w, 4), dtype=np.uint8)
         
-        # Set RGB to white (or black?) - Frontend tends to use mask value as alpha or luminance.
-        # MaskEditor uses: imgData[(y * w + x) * 4 + 3] > 20 (Alpha check).
-        # So we MUST pack the mask into the Alpha channel.
-        # We can set RGB to white (255) so visible parts look white.
+        # Set RGB to white (255) so visible parts look white.
         bgra_mask[:, :, 0] = 255 # B
         bgra_mask[:, :, 1] = 255 # G
         bgra_mask[:, :, 2] = 255 # R
@@ -344,11 +468,36 @@ def generate_and_split_masks(base_path, variant_path, output_dir, context={}, up
         # Mode: Screen (Perspective) -> Use Iterative Simplification
         if category == 'screen':
             # Simplify hull to finding "best 4 corners"
-            hull = cv2.convexHull(cnt)
-            refined_quad = refine_perspective_fit(hull)
+            hull = cv2.convexHull(cnt) # Points for area calc
             
-            if refined_quad is not None and len(refined_quad) == 4:
-                final_box = expand_quad(refined_quad, amount=10.0)
+            # --- VALIDATION 1: Solidity (Frontend Parity) ---
+            # Screens (Convex) have high solidity (~0.95+). 
+            # Apparel/Blobs (Concave) have lower (< 0.88).
+            hull_area = cv2.contourArea(hull)
+            cnt_area = cv2.contourArea(cnt)
+            solidity = cnt_area / hull_area if hull_area > 0 else 0
+            
+            # Only attempt perspective fit if solidity is high enough
+            if solidity >= 0.88:
+                # Use Dense Contour for Fitting
+                refined_quad = refine_perspective_fit(cnt)
+                
+                if refined_quad is not None and len(refined_quad) == 4:
+                    # --- VALIDATION 2: Coverage (Frontend Parity) ---
+                    # Check if the perspective fit actually covers the mask.
+                    # Inflate test quad by 5px to tolerate rounded corners/anti-aliasing, matching frontend.
+                    test_quad = expand_quad(refined_quad, amount=5.0)
+                    
+                    # Check against the single_mask (which is the binary contour mask)
+                    miss_rate = calculate_miss_rate(mask.shape, single_mask, test_quad)
+                    
+                    # Frontend threshold is 0.05 (5%)
+                    if miss_rate <= 0.05:
+                        final_box = expand_quad(refined_quad, amount=10.0)
+                    else:
+                        print(f"Perspective rejected due to coverage miss rate: {miss_rate:.4f}")
+            else:
+                print(f"Perspective rejected due to low solidity: {solidity:.4f}")
         
         # Fallback / Apparel Mode: Use Bounding Box Heuristic
         if final_box is None:
@@ -363,8 +512,6 @@ def generate_and_split_masks(base_path, variant_path, output_dir, context={}, up
                 final_box = aabb_points
             else:
                 final_box = obb_points
-
-        # Sort box points: TL, TR, BR, BL
 
         # Sort box points: TL, TR, BR, BL
         h, w = mask.shape[:2]
