@@ -756,6 +756,7 @@ def process_auto_mask_task(mockup_id, masking_prompt):
                 for i, mask_data in enumerate(mask_files):
                     mask_path = mask_data['path']
                     quad = mask_data['quad']
+                    print_area = mask_data.get('print_area')
                     
                     # Upload
                     with open(mask_path, 'rb') as f:
@@ -770,7 +771,8 @@ def process_auto_mask_task(mockup_id, masking_prompt):
                              "placement": "auto",
                              "displacementScale": 60,
                              "productColor": "#c36dbe",
-                             "targetPoints": [val for p in quad for val in (p['x'], p['y'])]
+                             "targetPoints": [val for p in quad for val in (p['x'], p['y'])],
+                             "printArea": print_area
                         },
                         "mask": {
                              "edgeSoftness": 1.1,

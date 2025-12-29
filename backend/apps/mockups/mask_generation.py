@@ -317,6 +317,209 @@ def refine_perspective_fit(contour):
         
     return np.array(corners)
 
+def get_point_at_uv(u, v, quad):
+    # quad: list of [x, y]
+    # 0:TL, 1:TR, 2:BR, 3:BL
+    p0 = quad[0] # TL
+    p1 = quad[1] # TR
+    p2 = quad[2] # BR
+    p3 = quad[3] # BL
+    
+    p0x, p0y = p0[0], p0[1]
+    p1x, p1y = p1[0], p1[1]
+    p2x, p2y = p2[0], p2[1]
+    p3x, p3y = p3[0], p3[1]
+
+    top_x = p0x * (1 - u) + p1x * u
+    top_y = p0y * (1 - u) + p1y * u
+    
+    bottom_x = p3x * (1 - u) + p2x * u
+    bottom_y = p3y * (1 - u) + p2y * u
+    
+    x = top_x * (1 - v) + bottom_x * v
+    y = top_y * (1 - v) + bottom_y * v
+    
+    return [x, y]
+
+def fit_print_area_to_mask(mask, quad):
+    h, w = mask.shape[:2]
+    
+    def is_uv_inside(u, v):
+        pt = get_point_at_uv(u, v, quad)
+        px = int(pt[0])
+        py = int(pt[1])
+        if px < 0 or px >= w or py < 0 or py >= h:
+             return False
+        # mask is single channel uint8 (0-255)
+        return mask[py, px] > 20
+
+    # 1. Find Seed (Center 0.5)
+    seed_u, seed_v = 0.5, 0.5
+    if not is_uv_inside(seed_u, seed_v):
+        candidates = [
+            (0.5, 0.4), (0.5, 0.6),
+            (0.4, 0.5), (0.6, 0.5),
+            (0.5, 0.3), (0.5, 0.7)
+        ]
+        found = False
+        for c in candidates:
+            if is_uv_inside(c[0], c[1]):
+                seed_u, seed_v = c
+                found = True
+                break
+        if not found:
+            # Fallback
+            return {'x': 0.25, 'y': 0.25, 'w': 0.5, 'h': 0.5}
+
+    # Shared Helper: Check if a strip is valid WITH TOLERANCE
+    def is_strip_valid(u1, v1, u2, v2, side, val):
+        u_start = val if side in ['left', 'right'] else u1
+        u_end = val if side in ['left', 'right'] else u2
+        v_start = val if side in ['top', 'bottom'] else v1
+        v_end = val if side in ['top', 'bottom'] else v2
+        
+        checks = 20
+        failures = 0
+        for i in range(checks + 1):
+            t = i / checks
+            u = u_start + (u_end - u_start) * t
+            v = v_start + (v_end - v_start) * t
+            if not is_uv_inside(u, v):
+                failures += 1
+        return (failures / (checks + 1)) <= 0.1 # 10% tolerance
+
+    # CORE LOGIC: Run expansion with priority
+    def run_expansion(priority):
+        u1, v1 = seed_u, seed_v
+        u2, v2 = seed_u, seed_v
+        step = 0.005
+        max_iter = 200
+        
+        def expand_side(side):
+            nonlocal u1, u2, v1, v2
+            if side == 'left':
+                if u1 - step > 0 and is_strip_valid(u1, v1, u2, v2, 'left', u1 - step):
+                    u1 -= step
+                    return True
+            elif side == 'right':
+                if u2 + step < 1 and is_strip_valid(u1, v1, u2, v2, 'right', u2 + step):
+                    u2 += step
+                    return True
+            elif side == 'top':
+                if v1 - step > 0 and is_strip_valid(u1, v1, u2, v2, 'top', v1 - step):
+                    v1 -= step
+                    return True
+            elif side == 'bottom':
+                if v2 + step < 1 and is_strip_valid(u1, v1, u2, v2, 'bottom', v2 + step):
+                    v2 += step
+                    return True
+            return False
+
+        blocked_l = False
+        blocked_r = False
+        blocked_t = False
+        blocked_b = False
+
+        # Loop 1: Priority
+        for _ in range(max_iter):
+            expanded = False
+            if priority in ['vertical', 'balanced']:
+                if not blocked_t and expand_side('top'): expanded = True; 
+                else: blocked_t = True
+                if not blocked_b and expand_side('bottom'): expanded = True; 
+                else: blocked_b = True
+            
+            if priority in ['horizontal', 'balanced']:
+                if not blocked_l and expand_side('left'): expanded = True; 
+                else: blocked_l = True
+                if not blocked_r and expand_side('right'): expanded = True; 
+                else: blocked_r = True
+            
+            if not expanded and priority != 'balanced': break
+            if not expanded and priority == 'balanced': break
+            
+        # Loop 2: Remainder
+        if priority != 'balanced':
+            if priority == 'vertical': 
+                blocked_l = False; blocked_r = False
+            if priority == 'horizontal': 
+                blocked_t = False; blocked_b = False
+            
+            for _ in range(max_iter):
+                expanded = False
+                if priority == 'vertical':
+                    if not blocked_l and expand_side('left'): expanded = True; 
+                    else: blocked_l = True
+                    if not blocked_r and expand_side('right'): expanded = True; 
+                    else: blocked_r = True
+                elif priority == 'horizontal':
+                    if not blocked_t and expand_side('top'): expanded = True; 
+                    else: blocked_t = True
+                    if not blocked_b and expand_side('bottom'): expanded = True; 
+                    else: blocked_b = True
+                if not expanded: break
+                
+        return {'u1': u1, 'v1': v1, 'u2': u2, 'v2': v2, 'area': (u2 - u1) * (v2 - v1)}
+
+    # Run Strategies
+    r_v = run_expansion('vertical')
+    r_h = run_expansion('horizontal')
+    r_b = run_expansion('balanced')
+
+    # SELECT WINNER (Heuristic from JS)
+    best = r_v
+    if r_b['area'] > best['area'] * 1.1: best = r_b
+    if r_h['area'] > best['area'] * 1.25: best = r_h
+    
+    winner = best
+    
+    # Apply safety margin
+    rect_w = winner['u2'] - winner['u1']
+    rect_h = winner['v2'] - winner['v1']
+    
+    safety_margin_x = 0.15
+    safety_margin_y = 0.15
+    
+    pw = rect_w * (safety_margin_x / 2)
+    ph = rect_h * (safety_margin_y / 2)
+    
+    return {
+        'x': max(0, winner['u1'] + pw),
+        'y': max(0, winner['v1'] + ph),
+        'w': max(0.01, rect_w - pw * 2),
+        'h': max(0.01, rect_h - ph * 2)
+    }
+
+def fit_manhattan_quad(contour):
+    """
+    Fits a "Manhattan Quad" by finding the 4 points with extreme diagonal coordinates:
+    TL: min(x + y), TR: max(x - y), BR: max(x + y), BL: min(x - y)
+    Matches frontend's fitTransformToMaskBlob Manhattan logic.
+    """
+    if len(contour) < 4: return None
+    
+    # contour pts are [[x,y]]
+    pts = contour.reshape(-1, 2)
+    
+    # Initialize with first point
+    p0 = pts[0]
+    tl = {'val': p0[0] + p0[1], 'pt': p0}
+    tr = {'val': p0[0] - p0[1], 'pt': p0}
+    br = {'val': p0[0] + p0[1], 'pt': p0}
+    bl = {'val': p0[0] - p0[1], 'pt': p0}
+    
+    for p in pts:
+        s = p[0] + p[1]
+        d = p[0] - p[1]
+        
+        if s < tl['val']: tl = {'val': s, 'pt': p}
+        if d > tr['val']: tr = {'val': d, 'pt': p}
+        if s > br['val']: br = {'val': s, 'pt': p}
+        if d < bl['val']: bl = {'val': d, 'pt': p}
+        
+    quad = [tl['pt'], tr['pt'], br['pt'], bl['pt']]
+    return np.array(quad)
+
 def calculate_miss_rate(img_shape, object_mask, quad_points):
     """
     Calculates the ratio of pixels in object_mask that are NOT covered by the quad_points.
@@ -493,13 +696,28 @@ def generate_and_split_masks(base_path, variant_path, output_dir, context={}, up
                     
                     # Frontend threshold is 0.05 (5%)
                     if miss_rate <= 0.05:
-                        final_box = expand_quad(refined_quad, amount=10.0)
+                        final_box = refined_quad
                     else:
                         print(f"Perspective rejected due to coverage miss rate: {miss_rate:.4f}")
             else:
                 print(f"Perspective rejected due to low solidity: {solidity:.4f}")
         
-        # Fallback / Apparel Mode: Use Bounding Box Heuristic
+        # Fallback / Apparel Mode: Try Manhattan Quad (Smart Blob Fit)
+        if final_box is None:
+             # This is equivalent to frontend's fitTransformToMaskBlob which uses Manhattan Extremes
+             manhattan_quad = fit_manhattan_quad(cnt)
+             if manhattan_quad is not None:
+                  # Validation: Check Coverage (Relaxed to 5% to handle blobs/clothes)
+                  test_quad = expand_quad(manhattan_quad, amount=5.0)
+                  miss_rate = calculate_miss_rate(mask.shape, single_mask, test_quad)
+                  
+                  # Allow higher miss rate for apparel (e.g., T-shirt sleeves) - frontend says ~3% threshold
+                  if miss_rate <= 0.05:
+                       final_box = manhattan_quad
+                       print(f"Using Manhattan Quad fallback (Miss rate: {miss_rate:.4f})")
+                  else:
+                       print(f"Manhattan Quad rejected (Miss rate: {miss_rate:.4f})")
+                  
         if final_box is None:
             # Calculate Areas
             obb_area = rect[1][0] * rect[1][1]
@@ -513,6 +731,10 @@ def generate_and_split_masks(base_path, variant_path, output_dir, context={}, up
             else:
                 final_box = obb_points
 
+        # Apply dilation (expansion) to match frontend behavior (always expands by 10px)
+        if final_box is not None:
+             final_box = expand_quad(final_box, amount=10.0)
+
         # Sort box points: TL, TR, BR, BL
         h, w = mask.shape[:2]
         
@@ -523,6 +745,9 @@ def generate_and_split_masks(base_path, variant_path, output_dir, context={}, up
         bot = sorted(pts[2:], key=lambda x: x[0])
         ordered_box = [top[0], top[1], bot[1], bot[0]] # TL, TR, BR, BL
         
+        # Calculate Print Area (Fit to Mask Logic)
+        print_area = fit_print_area_to_mask(final_single_mask, ordered_box)
+        
         normalized_quad = [{"x": float(p[0])/w, "y": float(p[1])/h} for p in ordered_box]
 
         # Save
@@ -532,7 +757,8 @@ def generate_and_split_masks(base_path, variant_path, output_dir, context={}, up
         
         saved_files.append({
             'path': filepath,
-            'quad': normalized_quad
+            'quad': normalized_quad,
+            'print_area': print_area
         })
         
     return saved_files
