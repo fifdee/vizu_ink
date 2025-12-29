@@ -69,6 +69,8 @@ export async function ensureResolution(mockup, resolution) {
             canvas.width = w
             canvas.height = h
             const ctx = canvas.getContext('2d')
+            ctx.imageSmoothingEnabled = true
+            ctx.imageSmoothingQuality = 'high'
             ctx.drawImage(img, 0, 0, w, h)
 
             // 3. Export to Blob

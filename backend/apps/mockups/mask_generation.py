@@ -6,24 +6,6 @@ CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_MODEL_PATH = os.path.join(CURRENT_DIR, 'ESPCN_x4.pb')
 
 
-def get_green_ratio(image):
-    """
-    Calculates the normalized greenness of every pixel.
-    Formula: Green / (Red + Green + Blue)
-    Result: 0.0 to 1.0 (0% to 100% green contribution)
-    """
-    # Convert to float to avoid overflow/underflow
-    img_float = image.astype("float")
-    B, G, R = cv2.split(img_float)
-
-    # Calculate total brightness (R+G+B)
-    # Add a tiny epsilon (1.0) to prevent division by zero in pitch black pixels
-    total = R + G + B + 1.0
-
-    # Normalized Green Ratio
-    return G / total
-
-
 def upscale_image(image_input, model_path=DEFAULT_MODEL_PATH):
     """
     Powiększa obraz 4x używając modelu ESPCN/FSRCNN.
@@ -55,88 +37,81 @@ def upscale_image(image_input, model_path=DEFAULT_MODEL_PATH):
     return upscaled
 
 
-def create_delta_green_mask(white_img_path, green_img_path, upscale_needed=False, 
-                            model_path=DEFAULT_MODEL_PATH,
-                            # SENSITIVITY PARAMETERS
-                            change_threshold=0.15,  # How much greener must it get? (0.15 = 15% increase)
-                            min_brightness=15):  # Ignore deep black noise
+def adjust_gamma(image, gamma=1.0):
+    """
+    Zmienia gammę obrazu, aby rozjaśnić cienie bez przepalania jasnych miejsc.
+    Gamma > 1.0 rozjaśnia cienie.
+    """
+    invGamma = 1.0 / gamma
+    table = np.array([((i / 255.0) ** invGamma) * 255 for i in np.arange(0, 256)]).astype("uint8")
+    return cv2.LUT(image, table)
 
-    if not os.path.exists(model_path):
-        print(f"Model not found: {model_path}")
-        return
 
-    # 1. Load Images
-    print("Loading images...")
+def create_enhanced_diff_mask(white_img_path, green_img_path, threshold=95, gamma=2):
+    """
+    Tworzy maskę różnicową wykorzystując LAB, HSV (saturację) i korekcję Gamma dla lepszego wykrywania cieni.
+    """
+
     img_white = cv2.imread(white_img_path)
     img_green = cv2.imread(green_img_path)
 
     if img_white is None or img_green is None:
-        print("Error: Could not load images.")
+        print("Błąd: Nie można wczytać obrazów.")
         return
 
-    if upscale_needed:
-        upscaled_white = upscale_image(img_white, model_path)
-        upscaled_green = upscale_image(img_green, model_path)
-    else:
-        upscaled_white = img_white
-        upscaled_green = img_green
+    upscaled_white = img_white
+    upscaled_green = img_green
 
-    # Ensure dimensions match (in case of slight model weirdness)
-    if upscaled_white.shape != upscaled_green.shape:
-        upscaled_white = cv2.resize(upscaled_white, (upscaled_green.shape[1], upscaled_green.shape[0]))
+    # --- NOWOŚĆ: Korekcja Gamma ---
+    # Rozjaśniamy cienie na obu obrazach PRZED porównaniem.
+    # To sprawia, że ciemny zielony staje się jaśniejszym zielonym, a ciemny szary jaśniejszym szarym.
+    # Różnica matematyczna między nimi wzrasta.
+    print(f"Stosowanie korekcji Gamma (poziom {gamma})...")
+    proc_white = adjust_gamma(upscaled_white, gamma=gamma)
+    proc_green = adjust_gamma(upscaled_green, gamma=gamma)
 
-    # 3. Blur (Crucial for alignment)
-    # If the camera moved even 1 pixel, subtracting sharp edges creates noise.
-    # Blurring smooths this out.
-    blur_amount = (7, 7)
-    white_blur = cv2.GaussianBlur(upscaled_white, blur_amount, 0)
-    green_blur = cv2.GaussianBlur(upscaled_green, blur_amount, 0)
+    # 4. Obliczanie różnic (Metoda Hybrydowa)
 
-    # 4. Calculate "Greenness" of both images
-    print("Calculating Green Ratios...")
-    ratio_white = get_green_ratio(white_blur)
-    ratio_green = get_green_ratio(green_blur)
+    # A) Różnica w przestrzeni LAB (dobra dla ogólnego koloru)
+    lab_white = cv2.cvtColor(proc_white, cv2.COLOR_BGR2LAB)
+    lab_green = cv2.cvtColor(proc_green, cv2.COLOR_BGR2LAB)
+    _, a_w, b_w = cv2.split(lab_white)
+    _, a_g, b_g = cv2.split(lab_green)
 
-    # 5. Calculate the CHANGE (Delta)
-    # We only care where Greenness INCREASED.
-    # If Wall was Green (0.6) and stays Green (0.6) -> Diff is 0.0
-    # If Canvas was White (0.33) and becomes Green (0.6) -> Diff is 0.27
-    delta_green = ratio_green - ratio_white
+    diff_a = cv2.absdiff(a_w, a_g)
+    diff_b = cv2.absdiff(b_w, b_g)
 
-    # 6. Thresholding
-    print("Creating Mask...")
-    # Select pixels where greenness increased significantly
-    mask_delta = (delta_green > change_threshold)
+    # B) Różnica w przestrzeni HSV (Saturacja - kluczowa dla cieni!)
+    # Biały/Szary ma bardzo małą saturację. Zielony (nawet ciemny) ma większą.
+    hsv_white = cv2.cvtColor(proc_white, cv2.COLOR_BGR2HSV)
+    hsv_green = cv2.cvtColor(proc_green, cv2.COLOR_BGR2HSV)
+    _, s_w, _ = cv2.split(hsv_white)
+    _, s_g, _ = cv2.split(hsv_green)
 
-    # Safety: Remove pitch black areas (shadow noise)
-    hsv = cv2.cvtColor(green_blur, cv2.COLOR_BGR2HSV)
-    _, _, v = cv2.split(hsv)
-    mask_bright = (v > min_brightness)
+    diff_s = cv2.absdiff(s_w, s_g)
 
-    # Combine
-    final_mask = np.logical_and(mask_delta, mask_bright).astype(np.uint8) * 255
+    # 5. Łączenie różnic
+    # Sumujemy różnice z kanałów A, B oraz Saturacji.
+    # Saturacja często "ratuje" sytuację w cieniach.
+    total_diff = cv2.add(diff_a, diff_b)
+    total_diff = cv2.add(total_diff, diff_s)
 
-    # 7. Morphology (Clean up)
-    # Close holes
-    kernel = np.ones((5, 5), np.uint8)
-    final_mask = cv2.morphologyEx(final_mask, cv2.MORPH_CLOSE, kernel, iterations=2)
-    # Open to remove thin noise (misaligned edges)
-    final_mask = cv2.morphologyEx(final_mask, cv2.MORPH_OPEN, kernel, iterations=1)
+    # 6. Progowanie
+    # Ponieważ sumujemy 3 kanały (a, b, s), wartości będą wyższe, więc threshold może wymagać podniesienia
+    # względem poprzedniej wersji, ale dzięki gammie detekcja będzie czulsza w cieniach.
+    _, mask = cv2.threshold(total_diff, threshold, 255, cv2.THRESH_BINARY)
 
-    # 8. Loop through contours to find all canvases
-    contours, _ = cv2.findContours(final_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    # 7. Czyszczenie szumów
+    kernel = np.ones((9, 9), np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=1)  # Zamykanie dziur wewnątrz obiektów
 
-    clean_mask = np.zeros_like(final_mask)
+    aspect_ratio = img_white.shape[1] / img_white.shape[0]
+    for _ in range (3):
+        cv2.resize(mask, (int(768 * aspect_ratio), 768), interpolation=cv2.INTER_AREA)
+        cv2.resize(mask, (int(1024 * aspect_ratio), 1024), interpolation=cv2.INTER_LINEAR)
 
-    count = 0
-    for cnt in contours:
-        if cv2.contourArea(cnt) > 500:  # Filter tiny noise
-            count += 1
-            cv2.drawContours(clean_mask, [cnt], -1, 255, thickness=cv2.FILLED)
-
-    print(f"Detected {count} changed objects.")
-
-    return clean_mask
+    return mask
 
 
 def fit_line_to_segment(points):
@@ -296,7 +271,7 @@ def generate_and_split_masks(base_path, variant_path, output_dir, context={}, up
     
     # Generate combined mask
     # passing None as output_path since we modified create_ultimate_hybrid_mask to return it
-    mask = create_delta_green_mask(base_path, variant_path, upscale_needed=upscale_needed)
+    mask = create_enhanced_diff_mask(base_path, variant_path)
     
     if mask is None:
         return []

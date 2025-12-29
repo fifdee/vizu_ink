@@ -376,6 +376,8 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 mCanvas.width = imgWidth // Match generation width
                 mCanvas.height = imgHeight // Match generation height
                 const mCtx = mCanvas.getContext('2d')
+                mCtx.imageSmoothingEnabled = true
+                mCtx.imageSmoothingQuality = 'high'
                 mCtx.drawImage(maskImg, 0, 0, imgWidth, imgHeight) // Scale to fit
                 displacementMapMask = mCtx.getImageData(0, 0, mCanvas.width, mCanvas.height)
             }
@@ -468,6 +470,8 @@ export async function renderMockup(mockup, productImg, options = {}) {
             compositeCanvas.width = imgWidth
             compositeCanvas.height = imgHeight
             const cCtx = compositeCanvas.getContext('2d')
+            cCtx.imageSmoothingEnabled = true
+            cCtx.imageSmoothingQuality = 'high'
 
             // A. Fill Background (Product Color)
             if (config.transform && config.transform.productColor) {
@@ -536,7 +540,7 @@ export async function renderMockup(mockup, productImg, options = {}) {
             // This ensures the eroded edge gets softened/antialiased.
             const softness = (config.mask?.edgeSoftness !== undefined) ? config.mask.edgeSoftness : 1.1;
             if (softness > 0) {
-                await applySmartSmoothing(cCtx, imgWidth, imgHeight, softness, 2.1, 0.5)
+                await applySmartSmoothing(cCtx, imgWidth, imgHeight, softness, 4, 0.5)
             }
 
             // D. Blend Combined Layer with Base (Multiply)
@@ -602,11 +606,13 @@ export async function renderMockup(mockup, productImg, options = {}) {
                         mCanvas.width = imgWidth
                         mCanvas.height = imgHeight
                         const mCtx = mCanvas.getContext('2d')
+                        mCtx.imageSmoothingEnabled = true
+                        mCtx.imageSmoothingQuality = 'high'
                         mCtx.drawImage(maskImg, 0, 0, imgWidth, imgHeight)
 
                         const softness = (config.mask?.edgeSoftness !== undefined) ? config.mask.edgeSoftness : 1.1;
                         if (softness > 0) {
-                            //await applySmartSmoothing(mCtx, imgWidth, imgHeight, softness, 1.1, 0.5)
+                            await applySmartSmoothing(mCtx, imgWidth, imgHeight, softness, 4, 0.5)
                         }
 
                         // Apply Smoothed Mask to Patch
@@ -632,6 +638,8 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 colorCanvas.width = imgWidth
                 colorCanvas.height = imgHeight
                 const colorCtx = colorCanvas.getContext('2d')
+                colorCtx.imageSmoothingEnabled = true
+                colorCtx.imageSmoothingQuality = 'high'
                 colorCtx.fillStyle = config.transform.productColor
                 colorCtx.fillRect(0, 0, imgWidth, imgHeight)
                 colorCtx.fillRect(0, 0, imgWidth, imgHeight)
@@ -1019,6 +1027,8 @@ async function _computeLightingLayers(lightingImg, maskImg, config, lightingWidt
 
 async function maskLayer(layerCanvas, maskImg, config, opts = {}) {
     const ctx = layerCanvas.getContext('2d')
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
     ctx.globalCompositeOperation = 'destination-in'
     // Default to 1.0 (Standard), but allow override via opts
     const edgeSoftness = (opts.edgeSoftness !== undefined) ? opts.edgeSoftness : ((config.mask?.edgeSoftness !== undefined) ? config.mask.edgeSoftness : 1.1);
@@ -1039,6 +1049,8 @@ async function maskLayer(layerCanvas, maskImg, config, opts = {}) {
         maskCanvas.width = layerCanvas.width
         maskCanvas.height = layerCanvas.height
         const mCtx = maskCanvas.getContext('2d')
+        mCtx.imageSmoothingEnabled = true
+        mCtx.imageSmoothingQuality = 'high'
 
         if (maskImg) {
             mCtx.drawImage(maskImg, 0, 0, layerCanvas.width, layerCanvas.height)
@@ -1123,6 +1135,8 @@ function generateDisplacementMap(img, width, height, exclusionImg) {
     canvas.width = width
     canvas.height = height
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
     ctx.drawImage(img, 0, 0, width, height)
 
     if (exclusionImg) {
@@ -1131,6 +1145,8 @@ function generateDisplacementMap(img, width, height, exclusionImg) {
         eCanvas.width = width
         eCanvas.height = height
         const eCtx = eCanvas.getContext('2d')
+        eCtx.imageSmoothingEnabled = true
+        eCtx.imageSmoothingQuality = 'high'
         eCtx.drawImage(exclusionImg, 0, 0, width, height)
         const eData = eCtx.getImageData(0, 0, width, height).data
 
@@ -1158,6 +1174,8 @@ function refineEdge(canvas, erosion = 2, blur = 1) {
     maskCanvas.width = width
     maskCanvas.height = height
     const maskCtx = maskCanvas.getContext('2d')
+    maskCtx.imageSmoothingEnabled = true
+    maskCtx.imageSmoothingQuality = 'high'
     maskCtx.drawImage(canvas, 0, 0)
 
     // 2. Erode Alpha (Keep only intersection of offsets)
@@ -1183,6 +1201,8 @@ function refineEdge(canvas, erosion = 2, blur = 1) {
     resultCanvas.width = width
     resultCanvas.height = height
     const resultCtx = resultCanvas.getContext('2d')
+    resultCtx.imageSmoothingEnabled = true
+    resultCtx.imageSmoothingQuality = 'high'
     resultCtx.drawImage(canvas, 0, 0)
 
     resultCtx.globalCompositeOperation = 'destination-in'
@@ -1205,6 +1225,8 @@ export async function applySmartSmoothing(ctx, width, height, radius, contrast =
     tempCanvas.width = width
     tempCanvas.height = height
     const tempCtx = tempCanvas.getContext('2d')
+    tempCtx.imageSmoothingEnabled = true
+    tempCtx.imageSmoothingQuality = 'high'
     tempCtx.drawImage(ctx.canvas, 0, 0)
 
     ctx.clearRect(0, 0, width, height)
@@ -1450,6 +1472,8 @@ function padImageEdges(img, maskImg, config, padding, width, height) {
     maskCanvas.width = width
     maskCanvas.height = height
     const mCtx = maskCanvas.getContext('2d')
+    mCtx.imageSmoothingEnabled = true
+    mCtx.imageSmoothingQuality = 'high'
     if (maskImg) {
         mCtx.drawImage(maskImg, 0, 0, width, height)
     } else if (config.mask && config.mask.points) {
