@@ -477,7 +477,7 @@ function renderEditor(card, mockup) {
 
   let turnstileWidgetId = null
   let turnstileToken = null
-  let currentMaskingPrompt = null
+  let currentMaskingProducts = null
 
   const renderTurnstile = () => {
     const container = document.querySelector('#turnstile-container')
@@ -641,7 +641,7 @@ function renderEditor(card, mockup) {
             }
 
             // Capture masking prompt
-            currentMaskingPrompt = statusData.masking_prompt
+            currentMaskingProducts = statusData.masking_products
 
             aiGenerateSubmit.disabled = false
             aiGenerateSubmit.innerHTML = '<span>Generate Image</span>'
@@ -774,7 +774,7 @@ function renderEditor(card, mockup) {
       const transitionText = transitionOverlay.querySelector('#transition-text')
       if (transitionText) transitionText.textContent = "Analyzing & creating masks..."
 
-      if (currentMaskingPrompt) {
+      if (currentMaskingProducts) {
         try {
           const autoMaskRes = await fetch('/api/auto-mask/', {
             method: 'POST',
@@ -784,7 +784,7 @@ function renderEditor(card, mockup) {
             },
             body: JSON.stringify({
               mockup_id: mockup.id,
-              masking_prompt: currentMaskingPrompt
+              masking_products: currentMaskingProducts
             })
           })
 

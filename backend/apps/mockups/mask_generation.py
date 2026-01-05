@@ -37,102 +37,47 @@ def upscale_image(image_input, model_path=DEFAULT_MODEL_PATH):
     return upscaled
 
 
-def adjust_gamma(image, gamma=1.0):
-    """
-    Zmienia gammę obrazu, aby rozjaśnić cienie bez przepalania jasnych miejsc.
-    Gamma > 1.0 rozjaśnia cienie.
-    """
-    invGamma = 1.0 / gamma
-    table = np.array([((i / 255.0) ** invGamma) * 255 for i in np.arange(0, 256)]).astype("uint8")
-    return cv2.LUT(image, table)
+def mask_from_green(image_path, binary_threshold=128, return_soft=False, soft_min=50, soft_max=200):
+    img = cv2.imread(image_path)
+    if img is None:
+        raise ValueError(f"Could not load image: {image_path}")
 
-def filter_green_areas(image):
-    """
-    Creates a binary mask where pixels are within the green spectrum.
-    Ranges are wide enough to catch dark shadows and neon highlights.
-    """
-    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    # img = upscale_image(img)
 
-    # OpenCV HSV Scale: H (0-180), S (0-255), V (0-255)
-    # Green falls roughly between 35 and 85.
+    img_float = img.astype(np.float32) / 255.0
+    b_channel, g_channel, r_channel = cv2.split(img_float)
 
-    # Lower bound: dark, somewhat unsaturated greens (shadows)
-    lower_green = np.array([0, 5, 5])
-    # Upper bound: bright, neon greens (highlights)
-    upper_green = np.array([90, 255, 255])
+    max_rb = np.maximum(r_channel, b_channel)
+    raw_mask = g_channel - max_rb
 
-    mask = cv2.inRange(hsv, lower_green, upper_green)
-    return mask
+    raw_mask = np.clip(raw_mask, 0, None)
 
+    robust_max = np.percentile(raw_mask, 99)
+    if robust_max < 0.001: robust_max = 1.0  # Avoid div/0
 
-def create_enhanced_diff_mask(white_img_path, green_img_path, threshold=95, gamma=2):
-    """
-    Tworzy maskę różnicową wykorzystując LAB, HSV (saturację) i korekcję Gamma dla lepszego wykrywania cieni.
-    """
+    normalized_mask = raw_mask / robust_max
+    normalized_mask = np.clip(normalized_mask, 0.0, 1.0)
+    
+    soft_mask_base = normalized_mask * 255.0
 
-    img_white = cv2.imread(white_img_path)
-    img_green = cv2.imread(green_img_path)
+    if return_soft:
+        # Soft Thresholding (Linear Ramp)
+        # Values < soft_min -> 0
+        # Values > soft_max -> 255
+        # Values in between -> scaled linearly
+        
+        # (val - min) * (255 / (max - min))
+        scale = 255.0 / (max(1.0, soft_max - soft_min))
+        soft_mask_adjusted = (soft_mask_base - soft_min) * scale
+        
+        final_soft_mask = np.clip(soft_mask_adjusted, 0, 255).astype(np.uint8)
+        return final_soft_mask
 
-    if img_white is None or img_green is None:
-        print("Błąd: Nie można wczytać obrazów.")
-        return
+    # 5. Convert to 8-bit Soft Mask for Binary
+    soft_mask = soft_mask_base.astype(np.uint8)
+    _, binary_mask = cv2.threshold(soft_mask, binary_threshold, 255, cv2.THRESH_BINARY)
 
-    upscaled_white = img_white
-    upscaled_green = img_green
-
-    # --- NOWOŚĆ: Korekcja Gamma ---
-    # Rozjaśniamy cienie na obu obrazach PRZED porównaniem.
-    # To sprawia, że ciemny zielony staje się jaśniejszym zielonym, a ciemny szary jaśniejszym szarym.
-    # Różnica matematyczna między nimi wzrasta.
-    print(f"Stosowanie korekcji Gamma (poziom {gamma})...")
-    proc_white = adjust_gamma(upscaled_white, gamma=gamma)
-    proc_green = adjust_gamma(upscaled_green, gamma=gamma)
-
-    # 4. Obliczanie różnic (Metoda Hybrydowa)
-
-    # A) Różnica w przestrzeni LAB (dobra dla ogólnego koloru)
-    lab_white = cv2.cvtColor(proc_white, cv2.COLOR_BGR2LAB)
-    lab_green = cv2.cvtColor(proc_green, cv2.COLOR_BGR2LAB)
-    _, a_w, b_w = cv2.split(lab_white)
-    _, a_g, b_g = cv2.split(lab_green)
-
-    diff_a = cv2.absdiff(a_w, a_g)
-    diff_b = cv2.absdiff(b_w, b_g)
-
-    # B) Różnica w przestrzeni HSV (Saturacja - kluczowa dla cieni!)
-    # Biały/Szary ma bardzo małą saturację. Zielony (nawet ciemny) ma większą.
-    hsv_white = cv2.cvtColor(proc_white, cv2.COLOR_BGR2HSV)
-    hsv_green = cv2.cvtColor(proc_green, cv2.COLOR_BGR2HSV)
-    _, s_w, _ = cv2.split(hsv_white)
-    _, s_g, _ = cv2.split(hsv_green)
-
-    diff_s = cv2.absdiff(s_w, s_g)
-
-    # 5. Łączenie różnic
-    # Sumujemy różnice z kanałów A, B oraz Saturacji.
-    # Saturacja często "ratuje" sytuację w cieniach.
-    total_diff = cv2.add(diff_a, diff_b)
-    total_diff = cv2.add(total_diff, diff_s)
-
-    # 6. Progowanie
-    # Ponieważ sumujemy 3 kanały (a, b, s), wartości będą wyższe, więc threshold może wymagać podniesienia
-    # względem poprzedniej wersji, ale dzięki gammie detekcja będzie czulsza w cieniach.
-    _, mask = cv2.threshold(total_diff, threshold, 255, cv2.THRESH_BINARY)
-
-    color_mask = filter_green_areas(upscaled_green)
-    mask = cv2.bitwise_and(mask, color_mask)
-
-    # 7. Czyszczenie szumów
-    kernel = np.ones((9, 9), np.uint8)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=1)  # Zamykanie dziur wewnątrz obiektów
-
-    aspect_ratio = img_white.shape[1] / img_white.shape[0]
-    for _ in range (3):
-        cv2.resize(mask, (int(768 * aspect_ratio), 768), interpolation=cv2.INTER_AREA)
-        cv2.resize(mask, (int(1024 * aspect_ratio), 1024), interpolation=cv2.INTER_LINEAR)
-
-    return mask
+    return binary_mask
 
 
 def fit_line_to_segment(points):
@@ -543,7 +488,7 @@ def calculate_miss_rate(img_shape, object_mask, quad_points):
     if total_count == 0: return 0
     return missed_count / total_count
 
-def classify_context(tags, prompt):
+def classify_context(tags, products):
     keywords_screen = [
         # Devices
         'phone', 'smartphone', 'mobile',
@@ -586,7 +531,7 @@ def classify_context(tags, prompt):
         'soft', 'clothing', 'apparel', 'wear', 'fashion', 'garment'
     ]
     
-    text = " ".join(tags).lower() + " " + (prompt or "").lower()
+    text = " ".join(tags).lower() + " " + (products or "").lower()
     
     screen_score = sum(1 for k in keywords_screen if k in text)
     apparel_score = sum(1 for k in keywords_apparel if k in text)
@@ -598,16 +543,16 @@ def classify_context(tags, prompt):
 def generate_and_split_masks(base_path, variant_path, output_dir, context={}, upscale_needed=True):
     import os
     
-    # Generate combined mask
-    # passing None as output_path since we modified create_ultimate_hybrid_mask to return it
-    mask = create_enhanced_diff_mask(base_path, variant_path)
+    # Generate soft mask for final output (Anti-aliased edges)
+    # Using range 20-220 to ensure clean blacks and full whites while keeping edges soft
+    soft_mask = mask_from_green(variant_path, return_soft=True, soft_min=20, soft_max=220)
     
-    if mask is None:
+    if soft_mask is None:
         return []
 
-    # Find contours on the final mask to split unconnected regions
-    # Use binary threshold first to ensure clean separation
-    _, binary_mask = cv2.threshold(mask, 10, 255, cv2.THRESH_BINARY)
+    # Generate binary mask for contour detection
+    _, binary_mask = cv2.threshold(soft_mask, 128, 255, cv2.THRESH_BINARY)
+    mask = soft_mask
     
     # Changed to CHAIN_APPROX_NONE to get dense contour for better line fitting
     contours, _ = cv2.findContours(binary_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
@@ -626,17 +571,17 @@ def generate_and_split_masks(base_path, variant_path, output_dir, context={}, up
         single_mask = np.zeros_like(mask)
         cv2.drawContours(single_mask, [cnt], -1, 255, -1)
         
-        # Intersect with original mask to keep soft edges within this region
-        # But wait, original mask has soft edges. 
-        # If we just draw contour as 255, we lose the soft edges.
-        # We use the single_mask as a stencil to extract from 'mask'.
+        # Intersect with original soft mask to keep soft edges within this region
+        # We use the single_mask as a stencil to extract from 'soft_mask'.
         
-        # Dilate the stencil slightly to capture the soft edges around the contour
-        # Increased dilation to (11,11) to ensure we don't cut off the soft edge
-        kernel = np.ones((11,11), np.uint8)
+        # Dilate the stencil slightly to ensure we capture the full soft edge around the contour
+        # The contour is from the binary mask (cutoff at 128). 
+        # The soft mask extends further out (down to 20).
+        # We need to dilate enough to cover that falloff area.
+        kernel = np.ones((7,7), np.uint8) 
         stencil = cv2.dilate(single_mask, kernel, iterations=2)
         
-        final_single_mask = cv2.bitwise_and(mask, stencil)
+        final_single_mask = cv2.bitwise_and(soft_mask, stencil)
         
         # Convert to BGRA to ensure Alpha channel is correctly interpreted by frontend
         # Create 4-channel image
@@ -664,7 +609,7 @@ def generate_and_split_masks(base_path, variant_path, output_dir, context={}, up
         ])
         
         # Determine Algorithm Mode
-        category = classify_context(context.get('tags', []), context.get('prompt', ''))
+        category = classify_context(context.get('tags', []), context.get('products', ''))
         
         final_box = None
         

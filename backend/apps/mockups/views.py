@@ -224,8 +224,8 @@ Your goal is to REWRITE the user's prompt to ensure the generated image is suita
 
 Rules for REWRITING the prompt:
 1. The image MUST contain a product suitable for placing a design. Examples:
-   - Merchandise: t-shirt, mug, bottle, box, sign, wall art, poster, frame, tote bag.
-   - Electronics: laptop, smartphone, tablet, computer monitor, smartwatch.
+   - Merchandise: t-shirt, mug, bottle, box, sign, wall art, poster, frame, tote bag, etc.
+   - Electronics: laptop, smartphone, tablet, computer monitor, smartwatch, etc.
 2. People wearing or holding the product ARE allowed.
 3. Custom backgrounds ARE allowed.
 4. If the user's prompt is completely unrelated to a product mockup (e.g., "a cat in space" with no product), return JSON: {"refactored_prompt": "REJECT: <reason>"}.
@@ -240,33 +240,38 @@ Rules for REWRITING the prompt:
    
    C. GENERAL REQUIREMENTS (ADD THESE):
       - "Clean printable area, no existing text, logos, or graphics."
-      - "Professional studio lighting, soft shadows, high quality, photorealistic, 4k."
-      - "Avoid very dark shadows."
+      - "High quality, photorealistic, 4k."
 
-6. MASKING PROMPT (NEW):
-   - You must ALSO generate a "masking_prompt".
-   - This prompt will be used to generate a SECOND image where the product color is changed to GREEN.
-   - This allows us to auto-generate a mask by comparing the two images.
+6. MASKING PRODUCTS:
+   - You must ALSO generate a "masking_products" list.
+   - This list will be used to generate a SECOND image where the product(s) color is changed.
+   - This allows us to auto-generate a mask.
    
    A. FOR ELECTRONICS (Devices with screens):
-      - CRITICALLY IMPORTANT: The prompt MUST target ONLY the "white screen". NEVER target the "iPhone", "laptop" or "device" itself.
-      - WRONG: "change color of iPhone 16 to green" (This masks the whole phone)
-      - CORRECT: "change color of white screen to green" (This masks only the screen)
-      - Example: If original is "laptop on desk", masking_prompt should be "change color of white screen to green".
+      - CRITICALLY IMPORTANT: The masking_products MUST target ONLY the "screen". NEVER target the "iPhone", "laptop" or "device" itself.
+      - WRONG: "iPhone 16"
+      - CORRECT: "screen"
+      - Example: If original is "laptop on desk", masking_products should be "screen".
 
    B. FOR MERCHANDISE (All other products):
       - Target the product material itself.
-      - Example 1: If original is "white t-shirt", masking_prompt should be "change color of white t-shirt to green".
-      - Example 2: If original is "3 blank wall art", masking_prompt should be "change color of white canvases to green".
-      - Example 3: If original is "mug in hand", masking prompt should be "change color of white mug to green".
+      - Example 1: If original is "t-shirt", masking_products should be "t-shirt".
+      - Example 2: If original is "wall art", masking_products should be "canvas".
+      - Example 3: If original is "mug", masking_products should be "mug".
 
-   - CRITICAL: The prompt should NOT contain the full scene description. It should be a direct instruction ONLY.
-   - WRONG: "A smiling woman wearing a green t-shirt... Change color of white t-shirt to green"
-   - CORRECT: "change color of white t-shirt to green"
+   C. COMBINED (More than one product):
+      - Make a comma-separated list of used products.
+      - Example 1: If original is "t-shirt and mug", masking_products should be "t-shirt, mug".
+      - Example 2: If original is "wall art and mug", masking_products should be "canvas, mug".
+      - Example 3: If original is "skirt and t-shirt", masking_products should be "skirt, t-shirt".
+
+   - CRITICAL: The masking_products should NOT contain the full scene description. It should only contain the products.
+   - WRONG: "A smiling woman wearing a white t-shirt... T-shirt"
+   - CORRECT: "t-shirt"
 
 7. OUTPUT FORMAT:
    - You MUST return a VALID JSON object.
-   - Keys: "refactored_prompt", "masking_prompt".
+   - Keys: "refactored_prompt", "masking_products".
 """
 
             messages = [
@@ -301,14 +306,11 @@ Rules for REWRITING the prompt:
                 try:
                     data = json.loads(json_match.group(0))
                     refactored_prompt = data.get('refactored_prompt')
-                    masking_prompt = data.get('masking_prompt')
+                    masking_products = data.get('masking_products')
                 except:
-                    # Fallback to text parsing if JSON fails (legacy/safety)
-                    refactored_prompt = output_text
-                    masking_prompt = f"change color of product in {refactored_prompt} to green"
+                    print('JSON parsing failed')
             else:
-                 refactored_prompt = output_text
-                 masking_prompt = f"change color of product in {refactored_prompt} to green"
+                 print('No JSON found in response')
 
             if refactored_prompt.startswith("REJECT:"):
                 task.status = 'FAILED'
@@ -317,7 +319,7 @@ Rules for REWRITING the prompt:
                 return
             
             task.refactored_prompt = refactored_prompt
-            task.masking_prompt = masking_prompt
+            task.masking_products = masking_products
             task.save()
 
         except Exception as e:
@@ -413,7 +415,7 @@ class GetGenerationStatusAPIView(APIView):
                 'status': task.status,
                 'image_url': task.image_url,
                 'refactored_prompt': task.refactored_prompt,
-                'masking_prompt': task.masking_prompt,
+                'masking_products': task.masking_products,
                 'error': task.error_message
             })
         except GenerationTask.DoesNotExist:
@@ -610,7 +612,7 @@ class UpscaleMockupView(APIView):
 from .mask_generation import generate_and_split_masks, upscale_image
 from apps.common.utils.r2 import upload_file_content
 
-def process_auto_mask_task(mockup_id, masking_prompt):
+def process_auto_mask_task(mockup_id, masking_products):
     try:
         # Since this runs in a thread, we must handle connections carefully if needed
         # but Django usually handles thread connections fine.
@@ -678,26 +680,58 @@ def process_auto_mask_task(mockup_id, masking_prompt):
             }
             
             print(f"DEBUG: Starting Auto-Mask for Mockup {mockup_id}")
-            print(f"DEBUG: Masking Prompt: {masking_prompt}")
+            print(f"DEBUG: Masking Products: {masking_products}")
             print(f"DEBUG: Base Image URL (Upscaled locally): {signed_url}")
 
             rw_body = [
                 {
                     "taskType": "imageInference",
-                    "taskUUID": str(uuid.uuid4()),
-                    "modelId": "runware:108@22", # Qwen-Image-Edit
-                    "positivePrompt": masking_prompt,
+                    "numberResults": 1,
+                    "outputFormat": "WEBP",
                     "width": 1024,
                     "height": 1024,
-                    "CFGScale": 4,
-                    "scheduler": "FlowMatchEulerDiscreteScheduler",
-                    "outputFormat": "WEBP",
-                    "checkNSFW": True,
-                    "outputType": ["URL"],                    
+                    "includeCost": True,
+                    "outputType": [
+                    "URL"
+                    ],
+                    "inputs": {
                     "referenceImages": [signed_url],
-                    "numberResults": 1,
-                    "acceleration": "medium"
+                    },
+                    "safety": {
+                    "checkContent": False
+                    },
+                    "providerSettings": {
+                    "prunaai": {
+                        "turbo": True
+                    }
+                    },
+                    "model": "prunaai:2@1",
+                    "positivePrompt": f"Change color of white areas of {masking_products} to flat 2D silhouette, pure #00FF00 green, on pure #000000 black background.",
+                    "taskUUID": str(uuid.uuid4())
                 }
+
+                # {
+                #     "taskType": "imageInference",
+                #     "numberResults": 1,
+                #     "outputFormat": "WEBP",
+                #     "width": 1024,
+                #     "height": 1024,
+                #     "CFGScale": 3.5,
+                #     "scheduler": "FlowMatchEulerDiscreteScheduler",
+                #     "includeCost": True,
+                #     "outputType": [
+                #     "URL"
+                #     ],
+                #     "inputs": {
+                #     "referenceImages": [
+                #         signed_url
+                #     ]
+                #     },
+                #     "acceleration": "high",
+                #     "model": "runware:400@1",
+                #     "positivePrompt": f"{masking_prompt}, everything else pure white, no highlights, no glare, no shadows, white background",
+                #     "taskUUID": str(uuid.uuid4())
+                # }
             ]
             
             try:
@@ -736,7 +770,7 @@ def process_auto_mask_task(mockup_id, masking_prompt):
                 
                 context = {
                     'tags': mockup.tags,
-                    'prompt': masking_prompt
+                    'products': masking_products
                 }
                 
                 # PASS upscale_needed=False because we already upscaled both
@@ -809,10 +843,10 @@ class AutoMaskAPIView(APIView):
 
     def post(self, request):
         mockup_id = request.data.get('mockup_id')
-        masking_prompt = request.data.get('masking_prompt')
+        masking_products = request.data.get('masking_products')
         
-        if not mockup_id or not masking_prompt:
-             return Response({'error': 'Mockup ID and masking prompt are required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not mockup_id or not masking_products:
+             return Response({'error': 'Mockup ID and masking products are required.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
              mockup = Mockup.objects.get(id=mockup_id)
@@ -826,7 +860,7 @@ class AutoMaskAPIView(APIView):
             return Response({'status': 'processing', 'message': 'Auto-masking is already in progress'}, status=status.HTTP_202_ACCEPTED)
 
         # Start background thread
-        thread = threading.Thread(target=process_auto_mask_task, args=(mockup.id, masking_prompt))
+        thread = threading.Thread(target=process_auto_mask_task, args=(mockup.id, masking_products))
         thread.start()
         
         return Response({'status': 'processing', 'message': 'Auto-masking started'}, status=status.HTTP_202_ACCEPTED)
