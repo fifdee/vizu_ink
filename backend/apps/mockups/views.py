@@ -609,7 +609,7 @@ class UpscaleMockupView(APIView):
         return Response({'status': 'processing', 'message': 'Upscaling started'})
 
 
-from .mask_generation import generate_and_split_masks, upscale_image
+from .mask_generation import generate_and_split_masks
 from apps.common.utils.r2 import upload_file_content
 
 def process_auto_mask_task(mockup_id, masking_products):
@@ -646,29 +646,10 @@ def process_auto_mask_task(mockup_id, masking_products):
             
             s3.download_file(settings.R2_BUCKET_NAME, mockup.base_image_path, base_img_path)
 
-            # 1a. Upscale Base Image Locally (ESPCN x4)
-            print(f"DEBUG: Upscaling Base Image: {base_img_path}")
-            upscaled_base_img = upscale_image(base_img_path)
-            
-            if upscaled_base_img is None:
-                 print("Failed to upscale base image locally")
-                 mockup.auto_mask_status = 'failed'
-                 mockup.save()
-                 return
-
-            upscaled_base_path = os.path.join(temp_dir, 'base_upscaled.webp')
-            cv2.imwrite(upscaled_base_path, upscaled_base_img, [cv2.IMWRITE_WEBP_QUALITY, 80])
-            
-            # 1b. Upload Upscaled Base to R2 (Temp) to get URL for Runware
-            temp_key = f"mockups/temp/{uuid.uuid4()}_upscaled.webp"
-            
-            with open(upscaled_base_path, 'rb') as f:
-                upload_file_content(temp_key, f.read(), 'image/webp')
-
-            # Generate Signed URL for Runware
+            # Signed URL for Runware (using original base image)
             signed_url = s3.generate_presigned_url(
                 'get_object',
-                Params={'Bucket': settings.R2_BUCKET_NAME, 'Key': temp_key},
+                Params={'Bucket': settings.R2_BUCKET_NAME, 'Key': mockup.base_image_path},
                 ExpiresIn=3600
             )
 
@@ -751,20 +732,7 @@ def process_auto_mask_task(mockup_id, masking_products):
                 with open(variant_path, 'wb') as f:
                     f.write(r.content)
                 
-                # 2b. Upscale Variant Locally (to match Base)
-                print(f"DEBUG: Upscaling Variant Image")
-                upscaled_variant_img = upscale_image(variant_path)
-                
-                if upscaled_variant_img is None:
-                     print("Failed to upscale variant image locally")
-                     mockup.auto_mask_status = 'failed'
-                     mockup.save()
-                     return
-
-                upscaled_variant_path = os.path.join(temp_dir, 'variant_upscaled.webp')
-                cv2.imwrite(upscaled_variant_path, upscaled_variant_img)
-                    
-                # 3. Generate Masks (Using LOCAL Upscaled Images)
+                # 3. Generate Masks (Using ORIGINAL Images)
                 masks_dir = os.path.join(temp_dir, 'masks')
                 os.makedirs(masks_dir, exist_ok=True)
                 
@@ -773,8 +741,8 @@ def process_auto_mask_task(mockup_id, masking_products):
                     'products': masking_products
                 }
                 
-                # PASS upscale_needed=False because we already upscaled both
-                mask_files = generate_and_split_masks(upscaled_base_path, upscaled_variant_path, masks_dir, context, upscale_needed=False)
+                # Use original paths
+                mask_files = generate_and_split_masks(base_img_path, variant_path, masks_dir, context, upscale_needed=False)
                 
                 if not mask_files:
                     print("No masks detected")
