@@ -1678,6 +1678,26 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             state.polyPoints = []
             draw()
         }
+        // Arrow key panning
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+            e.preventDefault()
+            const panStep = 50 // Base pan step in pixels
+            switch (e.code) {
+                case 'ArrowUp':
+                    state.offset.y += panStep
+                    break
+                case 'ArrowDown':
+                    state.offset.y -= panStep
+                    break
+                case 'ArrowLeft':
+                    state.offset.x += panStep
+                    break
+                case 'ArrowRight':
+                    state.offset.x -= panStep
+                    break
+            }
+            draw()
+        }
     })
 
     window.addEventListener('keyup', (e) => {
