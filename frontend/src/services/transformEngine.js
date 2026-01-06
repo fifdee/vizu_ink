@@ -787,7 +787,7 @@ export const transformEngine = {
     texture.generateMipmaps = true;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    texture.flipY = false;
+    texture.flipY = true;
     texture.wrapS = THREE.ClampToEdgeWrapping;
     texture.wrapT = THREE.ClampToEdgeWrapping;
 
