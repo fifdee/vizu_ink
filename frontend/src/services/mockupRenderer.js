@@ -288,7 +288,8 @@ export async function renderMockup(mockup, productImg, options = {}) {
     tock('Canvas Init')
 
     // Iterate Layers
-    for (const layer of layers) {
+    for (let layerIndex = 0; layerIndex < layers.length; layerIndex++) {
+        const layer = layers[layerIndex]
         // Deep copy config to allow per-layer overrides without mutation issues
         const config = JSON.parse(JSON.stringify(layer.config))
 
@@ -313,14 +314,25 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
         // 1.5 Product Color - MOVED below to allow knockout by product graphic
 
-        // Copy clean product for this layer (to apply brightness/transform independently if needed)
-        // Note: Brightness correction is global-ish but heavily dependent on the mask area.
-        // We probably want to calculate brightness correction PER LAYER based on that layer's mask/lighting.
+        // Copy product for this layer
+        // Support Mix Mode: Use per-layer image if available, otherwise use shared product canvas
+        let layerSourceImg = cleanProductImgCanvas
+
+        // Check if we have per-layer images (Mix mode)
+        const layerImages = options.overrides?.layerImages
+        if (layerImages && Array.isArray(layerImages) && layerImages[layerIndex]) {
+            layerSourceImg = layerImages[layerIndex]
+        }
+
+        // Get dimensions - Canvas uses .width, Image uses .naturalWidth
+        const sourceWidth = layerSourceImg.width || layerSourceImg.naturalWidth || 1
+        const sourceHeight = layerSourceImg.height || layerSourceImg.naturalHeight || 1
+
         const layerProductCanvas = document.createElement('canvas')
-        layerProductCanvas.width = cleanProductImgCanvas.width
-        layerProductCanvas.height = cleanProductImgCanvas.height
+        layerProductCanvas.width = sourceWidth
+        layerProductCanvas.height = sourceHeight
         const layerProductCtx = layerProductCanvas.getContext('2d')
-        layerProductCtx.drawImage(cleanProductImgCanvas, 0, 0)
+        layerProductCtx.drawImage(layerSourceImg, 0, 0)
 
         // --- Brightness Optimization (Per Layer) ---
         // console.time(`Layer ${layers.indexOf(layer)} Brightness`)

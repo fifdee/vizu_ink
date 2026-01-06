@@ -172,6 +172,34 @@ export const MockupGenerator = () => {
               <option value="4k">4K (High)</option>
             </select>
           </div>
+
+          <!-- Multi-Layer Mode -->
+          <div>
+            <div class="flex items-center space-x-1 mb-1">
+              <label class="block text-xs font-medium text-gray-600">Multi-Layer Graphics</label>
+              <div class="relative group cursor-help">
+                <svg class="h-3 w-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                <div class="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 w-56 bg-gray-900 text-white text-[10px] rounded p-2 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
+                  For templates with multiple print areas. "Mix" creates variations using different graphics on each layer.
+                  <div class="absolute top-full left-1/2 transform -translate-x-1/2 border-4 border-transparent border-t-gray-900"></div>
+                </div>
+              </div>
+            </div>
+            <select id="multi-layer-mode" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
+              <option value="same">Same Image on All Layers</option>
+              <option value="mix">Mix Different Graphics</option>
+            </select>
+          </div>
+
+          <!-- Mix Limit (shown only when Mix mode selected) -->
+          <div id="mix-limit-section" class="hidden">
+            <div class="flex justify-between mb-1">
+              <label class="text-xs font-medium text-gray-600">Max Combinations</label>
+              <span class="text-xs text-gray-500" id="mix-limit-val">20</span>
+            </div>
+            <input type="range" id="mix-limit" min="5" max="60" value="20" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-primary-600">
+            <p class="text-[10px] text-gray-400 mt-1 italic">Limit permutations per template to avoid too many cards.</p>
+          </div>
         </div>
 
 
@@ -390,6 +418,10 @@ export const MockupGenerator = () => {
   const resetDefaultsBtn = sidebar.querySelector('#reset-defaults-btn')
   const outputFormatSelect = sidebar.querySelector('#output-format')
   const outputResolutionSelect = sidebar.querySelector('#output-resolution')
+  const multiLayerModeSelect = sidebar.querySelector('#multi-layer-mode')
+  const mixLimitSection = sidebar.querySelector('#mix-limit-section')
+  const mixLimitSlider = sidebar.querySelector('#mix-limit')
+  const mixLimitVal = sidebar.querySelector('#mix-limit-val')
 
 
   // -- PERSISTENCE LOGIC --
@@ -403,8 +435,9 @@ export const MockupGenerator = () => {
       vertical: overrideVertical.value,
       horizontal: overrideHorizontal.value,
       format: outputFormatSelect.value,
-      resolution: outputResolutionSelect.value || '2k'
-      // quality: 0.95 // Fixed
+      resolution: outputResolutionSelect.value || '2k',
+      multiLayerMode: multiLayerModeSelect.value || 'same',
+      mixLimit: parseInt(mixLimitSlider.value) || 20
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(options))
   }
@@ -426,6 +459,15 @@ export const MockupGenerator = () => {
       if (options.horizontal) overrideHorizontal.value = options.horizontal
       if (options.format) outputFormatSelect.value = options.format
       if (options.resolution) outputResolutionSelect.value = options.resolution
+      if (options.multiLayerMode) {
+        multiLayerModeSelect.value = options.multiLayerMode
+        // Show/hide limit section based on mode
+        mixLimitSection.classList.toggle('hidden', options.multiLayerMode !== 'mix')
+      }
+      if (options.mixLimit) {
+        mixLimitSlider.value = options.mixLimit
+        mixLimitVal.textContent = options.mixLimit
+      }
     } catch (e) {
       console.warn('Failed to load options', e)
     }
@@ -441,8 +483,10 @@ export const MockupGenerator = () => {
     overrideHorizontal.value = 'default'
     outputFormatSelect.value = 'jpeg'
     outputResolutionSelect.value = '2k'
-    outputResolutionSelect.value = '2k'
-    // outputQualitySelect.value = '0.9'
+    multiLayerModeSelect.value = 'same'
+    mixLimitSlider.value = 20
+    mixLimitVal.textContent = '20'
+    mixLimitSection.classList.add('hidden')
 
     // Update visuals
     colorInputContainer.classList.remove('opacity-50')
@@ -501,9 +545,22 @@ export const MockupGenerator = () => {
 
   outputFormatSelect.addEventListener('change', saveOnChange)
   outputResolutionSelect.addEventListener('change', saveOnChange)
-  overridePlacement.addEventListener('change', saveOnChange) // Was existing, replacing below logic
+  overridePlacement.addEventListener('change', saveOnChange)
   overrideVertical.addEventListener('change', saveOnChange)
   overrideHorizontal.addEventListener('change', saveOnChange)
+
+  // Multi-layer mode toggle
+  multiLayerModeSelect.addEventListener('change', (e) => {
+    const isMix = e.target.value === 'mix'
+    mixLimitSection.classList.toggle('hidden', !isMix)
+    saveOnChange()
+  })
+
+  // Mix limit slider
+  mixLimitSlider.addEventListener('input', (e) => {
+    mixLimitVal.textContent = e.target.value
+  })
+  mixLimitSlider.addEventListener('change', saveOnChange)
 
   // Auto-enable on interaction
   function autoEnableColor() {
@@ -550,8 +607,68 @@ export const MockupGenerator = () => {
     // Add format and quality
     overrides.format = outputFormatSelect.value || 'jpeg'
     overrides.resolution = outputResolutionSelect.value || '2k'
-    overrides.quality = 0.95 // Hardcoded 95%
+    overrides.quality = 0.95
+    // Multi-layer settings
+    overrides.multiLayerMode = multiLayerModeSelect.value || 'same'
+    overrides.mixLimit = parseInt(mixLimitSlider.value) || 20
     return overrides
+  }
+
+  /**
+   * Generate permutations of files for multi-layer mix mode
+   * @param {File[]} files - Array of uploaded files
+   * @param {number} numLayers - Number of layers in template
+   * @param {number} limit - Maximum permutations to generate
+   * @returns {Array<{files: File[], indices: number[]}>} Array of file combinations with their original indices
+   */
+  function generateLayerPermutations(files, numLayers, limit = 20) {
+    if (files.length < 2 || numLayers < 2) {
+      return files.map((f, i) => ({ files: [f], indices: [i] }))
+    }
+
+    const result = []
+
+    // Determine the length of the base permutation
+    // If we have more files than layers, we pick 'numLayers' unique files.
+    // If we have fewer files than layers, we use all 'files.length' files and then cycle.
+    const baseLen = Math.min(files.length, numLayers)
+
+    function permute(current, remaining) {
+      if (result.length >= limit) return
+
+      if (current.length === baseLen) {
+        // We have a base permutation. Now verify if we need to extend it (cycle)
+        let finalFiles = current.map(c => c.file)
+        let finalIndices = current.map(c => c.index)
+
+        if (numLayers > baseLen) {
+          // Cycle strategy: Repeat the sequence until we fill numLayers
+          // Example: [A, B] -> [A, B, A] for 3 layers
+          for (let k = baseLen; k < numLayers; k++) {
+            const srcIdx = k % baseLen
+            finalFiles.push(finalFiles[srcIdx])
+            finalIndices.push(finalIndices[srcIdx])
+          }
+        }
+
+        result.push({
+          files: finalFiles,
+          indices: finalIndices
+        })
+        return
+      }
+
+      for (let i = 0; i < remaining.length; i++) {
+        const next = remaining[i]
+        const newRemaining = [...remaining.slice(0, i), ...remaining.slice(i + 1)]
+        permute([...current, next], newRemaining)
+      }
+    }
+
+    const indexed = files.map((file, index) => ({ file, index }))
+    permute([], indexed)
+
+    return result
   }
 
   // --- HELPER FUNCTIONS ---
@@ -619,20 +736,33 @@ export const MockupGenerator = () => {
     const baseImgUrl = await ensureResolution(mockup, resolution)
 
     // Use the same high-res base image for Lighting/Shading as well
-    // User confirmed upscaled image is now sharp and should be used for all layers.
     const lightingImgUrl = baseImgUrl
 
-    // Load resources
-    const [baseImg, lightingImg, img] = await Promise.all([
+    // Load base images
+    const [baseImg, lightingImg] = await Promise.all([
       loadImage(baseImgUrl),
-      loadImage(lightingImgUrl),
-      loadImageFromFile(file)
+      loadImage(lightingImgUrl)
     ])
+
+    // Load graphic image(s)
+    // If layerFiles provided (mix mode), load each file for its respective layer
+    let img
+    if (overrides.layerFiles && overrides.layerFiles.length > 1) {
+      // Mix mode: load all layer images
+      const layerImages = await Promise.all(
+        overrides.layerFiles.map(f => loadImageFromFile(f))
+      )
+      overrides.layerImages = layerImages
+      img = layerImages[0] // Primary image for compatibility
+    } else {
+      // Normal mode: single file for all layers
+      img = await loadImageFromFile(file)
+    }
 
     return await renderMockup(mockup, img, {
       overrides,
-      baseImg // Pass high-res base for Texture detail if needed
-    }, lightingImg) // Pass high-res lighting source
+      baseImg
+    }, lightingImg)
   }
 
   // --- SIMPLIFIED EDITOR ---
@@ -1284,17 +1414,57 @@ export const MockupGenerator = () => {
   // 4. Render Mockups
   function renderMockups(mockups) {
     grid.innerHTML = ''
+    const overrides = getOverrides()
+    const multiLayerMode = overrides.multiLayerMode
+    const mixLimit = overrides.mixLimit
 
     mockups.forEach(mockup => {
-      const filesToRender = state.productFiles.length > 0 ? state.productFiles : [null]
+      const numLayers = mockup.layers?.length || 1
+      const hasFiles = state.productFiles.length > 0
+      const canMix = multiLayerMode === 'mix' && numLayers > 1 && state.productFiles.length > 1
 
-      filesToRender.forEach((file, index) => {
-        const cardId = file ? `${mockup.id}-${index}` : mockup.id
+      // Build list of card configurations to render
+      let cardConfigs = []
+
+      if (canMix) {
+        // Mix mode: Generate permutations of files across layers
+        const permutations = generateLayerPermutations(state.productFiles, numLayers, mixLimit)
+        permutations.forEach((perm, permIndex) => {
+          cardConfigs.push({
+            cardId: `${mockup.id}-mix-${permIndex}`,
+            files: perm.files,  // Array of files, one per layer
+            indices: perm.indices,
+            isMix: true,
+            layerLabels: perm.indices.map((idx, li) => `L${li + 1}:${idx + 1}`).join(' ')
+          })
+        })
+      } else {
+        // Same mode: One card per file (all layers use same file)
+        const filesToRender = hasFiles ? state.productFiles : [null]
+        filesToRender.forEach((file, index) => {
+          cardConfigs.push({
+            cardId: file ? `${mockup.id}-${index}` : mockup.id,
+            files: file ? [file] : [null],  // Single file for all layers
+            indices: [index],
+            isMix: false,
+            layerLabels: hasFiles && state.productFiles.length > 1 ? `Img ${index + 1}` : ''
+          })
+        })
+      }
+
+      // Render each card
+      cardConfigs.forEach(cfg => {
+        const { cardId, files, indices, isMix, layerLabels } = cfg
         const isGenerated = state.generatedMockups.has(cardId)
 
         const card = document.createElement('div')
         card.className = 'bg-white rounded-lg border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col animate-fade-in'
         card.dataset.id = cardId
+        card.dataset.isMix = isMix
+        card.dataset.fileIndices = JSON.stringify(indices)
+
+        const badgeLabel = isMix ? layerLabels : (layerLabels || '')
+        const showBadge = badgeLabel && files[0] !== null
 
         card.innerHTML = `
   <div class="relative bg-gray-100 overflow-hidden group w-full pt-[100%]">
@@ -1342,9 +1512,8 @@ export const MockupGenerator = () => {
                     ${isGenerated ? `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>` : ''}
                 </div>
                 
-                ${state.productFiles.length > 1 ? `<div class="absolute top-2 left-2 z-30"><span class="px-2 py-1 text-xs font-medium rounded-full bg-gray-100 text-gray-600">Img ${index + 1}</span></div>` : ''}
-            </div >
-
+                ${showBadge ? `<div class="absolute top-2 left-2 z-30"><span class="px-2 py-1 text-xs font-medium rounded-full ${isMix ? 'bg-indigo-100 text-indigo-700' : 'bg-gray-100 text-gray-600'}">${badgeLabel}</span></div>` : ''}
+            </div>
   `
 
         const favoriteBtn = card.querySelector('.favorite-btn')
@@ -1375,13 +1544,15 @@ export const MockupGenerator = () => {
         const generateSingleBtn = card.querySelector('.generate-single-btn')
         generateSingleBtn.addEventListener('click', async (e) => {
           e.stopPropagation()
-          if (!file) {
+
+          // Get files from card config - files[0] is null if no graphic uploaded
+          const primaryFile = files[0]
+          if (!primaryFile) {
             showToast('Please upload a graphic first (Step 1)', 'warning', 3000, { x: e.clientX, y: e.clientY })
             return
           }
 
           setProcessingState(card, true)
-
 
           try {
             // Clear any previous manual edits when regenerating
@@ -1390,7 +1561,9 @@ export const MockupGenerator = () => {
             }
 
             const overrides = getOverrides()
-            const result = await generateMockup(mockup, file, overrides)
+            // Pass files array - for mix mode this contains different files per layer
+            overrides.layerFiles = files
+            const result = await generateMockup(mockup, primaryFile, overrides)
             const img = card.querySelector(`#preview-${cardId}`)
             img.src = result.url
 
@@ -1404,7 +1577,7 @@ export const MockupGenerator = () => {
             const badge = card.querySelector('.status-badge')
             badge.innerHTML = `<span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Done</span>`
 
-            const signature = `${file.name}-${file.size}-${file.lastModified}`
+            const signature = `${primaryFile.name}-${primaryFile.size}-${primaryFile.lastModified}`
             await generationHistory.save(mockup, result.blob, signature)
 
             state.generatedMockups.add(cardId)
@@ -1427,7 +1600,11 @@ export const MockupGenerator = () => {
           const img = card.querySelector(`#preview-${cardId}`)
           const link = document.createElement('a')
           const ext = outputFormatSelect.value === 'jpeg' ? 'jpg' : outputFormatSelect.value
-          link.download = `mockup_${mockup.id}_${index + 1}.${ext}`
+          // Use cardId for unique filename
+          const filename = isMix
+            ? `mockup_${mockup.id}_mix_${indices.map(i => i + 1).join('-')}.${ext}`
+            : `mockup_${mockup.id}_${indices[0] + 1}.${ext}`
+          link.download = filename
           link.href = img.src
           link.click()
         })
@@ -1435,8 +1612,10 @@ export const MockupGenerator = () => {
         const configBtn = card.querySelector('.config-btn')
         configBtn.addEventListener('click', (e) => {
           e.stopPropagation()
-          if (!file) return
-          openSimplifiedEditor(mockup, file, cardId)
+          const primaryFile = files[0]
+          if (!primaryFile) return
+          // For now, config editor uses primary file - mix mode support can be added later
+          openSimplifiedEditor(mockup, primaryFile, cardId)
         })
 
         const approveBtn = card.querySelector('.approve-btn')
@@ -1537,20 +1716,57 @@ export const MockupGenerator = () => {
     progressText.textContent = 'Starting generation...'
 
     const queue = []
+
+    // Get Mix Mode settings
+    const isMixMode = multiLayerModeSelect.value === 'mix'
+    const limit = parseInt(mixLimitSlider.value) || 20
+
     state.mockups.forEach(m => {
-      state.productFiles.forEach((f, i) => {
-        const id = `${m.id}-${i}`
-        if (!state.generatedMockups.has(id)) {
-          // Pass the optimized file for rendering
-          queue.push({
-            mockup: m,
-            file: f, // Original file metadata
-            renderFile: optimizedFiles[i], // Optimized Content blob
-            id: id,
-            fileIndex: i
-          })
-        }
-      })
+      // Logic from renderMockups to determine functionality
+      const numLayers = (m.layers && m.layers.length > 0) ? m.layers.length : 1
+      const isMix = isMixMode && numLayers > 1 && state.productFiles.length > 1
+
+      if (isMix) {
+        // Mix Mode: Generate permutations
+        const perms = generateLayerPermutations(state.productFiles, numLayers, limit)
+
+        perms.forEach((perm, permIndex) => {
+          // Use permIndex to match renderMockups execution order
+          const id = `${m.id}-mix-${permIndex}`
+
+          if (!state.generatedMockups.has(id)) {
+            // Map indices to optimized files
+            const layerRenderFiles = perm.indices.map(idx => optimizedFiles[idx])
+
+            queue.push({
+              mockup: m,
+              file: perm.files[0], // Primary file for metadata
+              renderFile: layerRenderFiles[0], // Primary render file
+              layerRenderFiles: layerRenderFiles, // All layer files (Optimized)
+              id: id,
+              indices: perm.indices,
+              isMix: true
+            })
+          }
+        })
+
+      } else {
+        // Standard Mode: One card per file
+        state.productFiles.forEach((f, i) => {
+          const id = `${m.id}-${i}`
+          if (!state.generatedMockups.has(id)) {
+            // Pass the optimized file for rendering
+            queue.push({
+              mockup: m,
+              file: f, // Original file metadata
+              renderFile: optimizedFiles[i], // Optimized Content blob
+              id: id,
+              fileIndex: i,
+              isMix: false
+            })
+          }
+        })
+      }
     })
     // --- BATCH OPTIMIZATION END ---
 
@@ -1639,6 +1855,12 @@ export const MockupGenerator = () => {
         // Use item.renderFile (optimized) instead of item.file (original)
         // If renderFile is missing (fallback), use item.file
         const fileToUse = item.renderFile || item.file
+
+        // MIX MODE: Pass all layer files if available
+        if (item.layerRenderFiles) {
+          overrides.layerFiles = item.layerRenderFiles
+        }
+
         const res = await generateMockup(item.mockup, fileToUse, overrides)
         return res
       } catch (e) {
