@@ -256,7 +256,7 @@ Rules for REWRITING the prompt:
    B. FOR MERCHANDISE (All other products):
       - Target the product material itself.
       - Example 1: If original is "t-shirt", masking_products should be "t-shirt".
-      - Example 2: If original is "wall art", masking_products should be "canvas".
+      - Example 2: If original is "wall art", "frame" or "poster", masking_products should be "canvas".
       - Example 3: If original is "mug", masking_products should be "mug".
 
    C. COMBINED (More than one product):

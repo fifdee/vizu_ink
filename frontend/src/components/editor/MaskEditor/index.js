@@ -1194,6 +1194,25 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         requestAnimationFrame(updateTransform)
     }
 
+    // AABB (Rectangular Box) button - forces simple non-rotated bounding box
+    elements.aabbTransformBtn.onclick = () => {
+        const res = fitTransformToMask(
+            maskCanvas,
+            maskCtx,
+            state.maskQuadrilateral,
+            state.maskControlPoints,
+            true,
+            { mode: 'aabb' }
+        )
+        state.maskQuadrilateral = res.quad
+        state.maskControlPoints = res.cps
+        state.isCollisionActive = false
+        showConstraintWarning(false)
+        draw()
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+    }
+
     elements.resetEdgesBtn.onclick = () => {
         state.maskControlPoints = [null, null, null, null]
         draw()

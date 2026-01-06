@@ -173,10 +173,25 @@ export function createEditorUI(callbacks) {
   const perspectiveTools = document.createElement('div')
   perspectiveTools.id = 'perspective-tools'
   perspectiveTools.className = 'hidden space-y-2'
+
+  // Button container for fit tools
+  const fitButtonsRow = document.createElement('div')
+  fitButtonsRow.className = 'flex gap-2'
+
   const resetTransformBtn = document.createElement('button')
-  resetTransformBtn.className = 'w-full py-1.5 text-xs text-gray-600 bg-gray-100 hover:bg-gray-200 rounded border border-gray-200'
+  resetTransformBtn.className = 'flex-1 py-1.5 text-xs text-gray-600 bg-gray-100 hover:bg-gray-200 rounded border border-gray-200'
   resetTransformBtn.textContent = 'Fit to Mask'
-  perspectiveTools.appendChild(resetTransformBtn)
+  resetTransformBtn.title = 'Auto-detect perspective quadrangle'
+  fitButtonsRow.appendChild(resetTransformBtn)
+
+  const aabbTransformBtn = document.createElement('button')
+  aabbTransformBtn.id = 'aabb-transform-btn'
+  aabbTransformBtn.className = 'flex-1 py-1.5 text-xs text-gray-600 bg-gray-100 hover:bg-gray-200 rounded border border-gray-200'
+  aabbTransformBtn.textContent = 'Rectangular Box'
+  aabbTransformBtn.title = 'Simple non-rotated bounding box'
+  fitButtonsRow.appendChild(aabbTransformBtn)
+
+  perspectiveTools.appendChild(fitButtonsRow)
   perspectiveSection.appendChild(perspectiveTools)
   transformControls.appendChild(perspectiveSection)
 
@@ -496,6 +511,7 @@ export function createEditorUI(callbacks) {
       perspectiveBtn,
       perspectiveTools,
       resetTransformBtn,
+      aabbTransformBtn,
       warpingBtn,
       warpingTools,
       resetEdgesBtn,

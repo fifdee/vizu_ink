@@ -6,6 +6,227 @@ import { calculateAverageLuminance, generateShadingLayer, generateTextureLayer, 
 
 import { classifyTags } from './TagKeywords.js'
 
+// --- Helper Functions for Quadrangle Fitting ---
+
+/**
+ * Finds the intersection point of two infinite lines defined by (p1, p2) and (p3, p4).
+ * Returns null if lines are parallel.
+ */
+function getLineIntersection(p1, p2, p3, p4) {
+    const x1 = p1.x, y1 = p1.y
+    const x2 = p2.x, y2 = p2.y
+    const x3 = p3.x, y3 = p3.y
+    const x4 = p4.x, y4 = p4.y
+
+    const denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
+    if (Math.abs(denom) < 1e-9) return null // Lines are parallel
+
+    const intersectX = ((x1 * y2 - y1 * x2) * (x3 - x4) - (x1 - x2) * (x3 * y4 - y3 * x4)) / denom
+    const intersectY = ((x1 * y2 - y1 * x2) * (y3 - y4) - (y1 - y2) * (x3 * y4 - y3 * x4)) / denom
+    return { x: intersectX, y: intersectY }
+}
+
+/**
+ * Calculates area of a triangle given 3 vertices.
+ */
+function triangleArea(p1, p2, p3) {
+    return 0.5 * Math.abs(p1.x * (p2.y - p3.y) + p2.x * (p3.y - p1.y) + p3.x * (p1.y - p2.y))
+}
+
+/**
+ * Expands a quad by moving each point away from the centroid.
+ */
+function expandQuad(quad, amount = 10) {
+    if (quad.length !== 4) return quad
+    const cx = (quad[0].x + quad[1].x + quad[2].x + quad[3].x) / 4
+    const cy = (quad[0].y + quad[1].y + quad[2].y + quad[3].y) / 4
+
+    return quad.map(p => {
+        const dx = p.x - cx
+        const dy = p.y - cy
+        const len = Math.sqrt(dx * dx + dy * dy)
+        if (len === 0) return p
+        return {
+            x: p.x + (dx / len) * amount,
+            y: p.y + (dy / len) * amount
+        }
+    })
+}
+
+/**
+ * Finds a tight enclosing general quadrangle for mask pixels using
+ * iterative convex hull reduction (Visvalingam-Whyatt style).
+ * Used for screens, wall art, canvases, etc.
+ */
+function findEnclosingQuad(maskCanvas, maskCtx) {
+    const w = maskCanvas.width
+    const h = maskCanvas.height
+    const imgData = maskCtx.getImageData(0, 0, w, h).data
+
+    // 1. Collect hull points (boundary pixels)
+    const points = []
+    const step = 4 // Sample rate for performance
+    for (let y = 0; y < h; y += step) {
+        for (let x = 0; x < w; x += step) {
+            if (imgData[(y * w + x) * 4 + 3] > 20) {
+                points.push({ x, y })
+            }
+        }
+    }
+
+    if (points.length < 4) return null
+
+    // 2. Calculate Convex Hull (Monotone Chain)
+    points.sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x)
+    const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+    const lower = [], upper = []
+    for (let p of points) {
+        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop()
+        lower.push(p)
+    }
+    for (let i = points.length - 1; i >= 0; i--) {
+        const p = points[i]
+        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop()
+        upper.push(p)
+    }
+    lower.pop(); upper.pop()
+    let poly = lower.concat(upper)
+
+    if (poly.length <= 4) {
+        // Already 4 or fewer points, just use them
+        while (poly.length < 4) poly.push(poly[0]) // Pad if needed
+        return poly.slice(0, 4)
+    }
+
+    // 3. Iteratively reduce sides until 4 remain
+    while (poly.length > 4) {
+        let minAddedArea = Infinity
+        let bestReductionIdx = -1
+        let bestNewVertex = null
+        const n = poly.length
+
+        // Try removing edge connecting poly[i] and poly[i+1]
+        for (let i = 0; i < n; i++) {
+            // Identify vertices involved in extending neighbors
+            const pPrev = poly[(i - 1 + n) % n]      // Point before current edge
+            const pCurr = poly[i]                     // Start of current edge
+            const pNext = poly[(i + 1) % n]           // End of current edge
+            const pNextNext = poly[(i + 2) % n]       // Point after current edge
+
+            // Find intersection of line(pPrev, pCurr) and line(pNext, pNextNext)
+            const intersect = getLineIntersection(pPrev, pCurr, pNext, pNextNext)
+            if (!intersect) continue  // Parallel neighboring sides, skip
+
+            // The area added by this reduction is the triangle formed by the
+            // removed edge and the new intersection point.
+            const addedArea = triangleArea(pCurr, pNext, intersect)
+            if (addedArea < minAddedArea) {
+                minAddedArea = addedArea
+                bestReductionIdx = i
+                bestNewVertex = intersect
+            }
+        }
+
+        if (bestReductionIdx === -1) break
+
+        // Apply the best reduction found in this pass
+        const idx1 = bestReductionIdx
+        const idx2 = (bestReductionIdx + 1) % poly.length
+
+        // Remove higher index first to avoid shifting issues (matching Python's pop logic)
+        if (idx2 > idx1) {
+            poly.splice(idx2, 1)  // Remove idx2 first (higher)
+            poly.splice(idx1, 1)  // Then remove idx1
+            // Insert new vertex at the position of the first removed point
+            poly.splice(idx1, 0, bestNewVertex)
+        } else {
+            // idx2 is 0 and idx1 is the last element (wrap-around case)
+            poly.splice(idx1, 1)  // Remove last element first
+            poly.splice(idx2, 1)  // Then remove index 0
+            // Insert at index 0
+            poly.splice(0, 0, bestNewVertex)
+        }
+    }
+
+    return poly.slice(0, 4)
+}
+
+/**
+ * Simple Axis-Aligned Bounding Box (AABB) - non-rotated rectangle.
+ * Used for apparel and irregular shapes.
+ */
+export function fitTransformToMaskAABB(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset = false) {
+    const w = maskCanvas.width
+    const h = maskCanvas.height
+    const imgData = maskCtx.getImageData(0, 0, w, h).data
+
+    // Find bounding box
+    let minX = w, minY = h, maxX = 0, maxY = 0
+    const step = 2
+
+    for (let y = 0; y < h; y += step) {
+        for (let x = 0; x < w; x += step) {
+            if (imgData[(y * w + x) * 4 + 3] > 20) {
+                if (x < minX) minX = x
+                if (x > maxX) maxX = x
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+            }
+        }
+    }
+
+    if (maxX <= minX || maxY <= minY) {
+        return { quad: currentQuad, cps: currentCPs }
+    }
+
+    // Create AABB quad [TL, TR, BR, BL]
+    const quad = [
+        { x: minX, y: minY }, // TL
+        { x: maxX, y: minY }, // TR
+        { x: maxX, y: maxY }, // BR
+        { x: minX, y: maxY }  // BL
+    ]
+
+    return { quad, cps: [null, null, null, null] }
+}
+
+/**
+ * Enclosing Quadrangle using iterative convex hull reduction.
+ * Used for screens, wall art, canvases, etc.
+ */
+export function fitTransformToMaskQuadrangle(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset = false) {
+    const quad = findEnclosingQuad(maskCanvas, maskCtx)
+
+    if (!quad || quad.length < 4) {
+        return { quad: currentQuad, cps: currentCPs }
+    }
+
+    // Sort clockwise starting from top-left
+    const center = {
+        x: (quad[0].x + quad[1].x + quad[2].x + quad[3].x) / 4,
+        y: (quad[0].y + quad[1].y + quad[2].y + quad[3].y) / 4
+    }
+
+    quad.sort((a, b) => Math.atan2(a.y - center.y, a.x - center.x) - Math.atan2(b.y - center.y, b.x - center.x))
+
+    // Find top-left (closest to origin)
+    let bestIdx = 0
+    let minD = Infinity
+    for (let i = 0; i < 4; i++) {
+        const d = quad[i].x ** 2 + quad[i].y ** 2
+        if (d < minD) { minD = d; bestIdx = i }
+    }
+
+    const sortedQuad = [
+        quad[bestIdx],
+        quad[(bestIdx + 1) % 4],
+        quad[(bestIdx + 2) % 4],
+        quad[(bestIdx + 3) % 4]
+    ]
+
+    return { quad: sortedQuad, cps: [null, null, null, null] }
+}
+
 export function fitTransformToMaskBlob(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset = false) {
     // Find bounding box of non-transparent pixels in maskCanvas
     const w = maskCanvas.width
@@ -605,18 +826,19 @@ function fitTransformToMaskLogic(maskCanvas, maskCtx, currentQuad, currentCPs, f
 
     // 2. Dispatch
     if (category === 'screen') {
-        return fitTransformToMaskPerspective(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset)
+        // Use the new enclosing quadrangle algorithm (matches Python script)
+        return fitTransformToMaskQuadrangle(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset)
     } else if (category === 'apparel') {
-        return fitTransformToMaskBlob(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset)
+        // Use simple AABB for apparel
+        return fitTransformToMaskAABB(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset)
     }
 
     // 3. Fallback / Heuristic
-    // Try Perspective first. If it fits well (coverage > 95%), use it.
-    // If it leaves too much mask uncovered (like a T-shirt), fall back to Blob.
+    // Try Quadrangle first. If it fits well (coverage > 95%), use it.
+    // If it leaves too much mask uncovered (like a T-shirt), fall back to AABB.
 
-    // 3. Fallback / Heuristic
-    // Try Perspective first.
-    const perspectiveResult = fitTransformToMaskPerspective(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset)
+    // Try Quadrangle first (for screens, canvases, etc.)
+    const quadrangleResult = fitTransformToMaskQuadrangle(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset)
 
     // Calculate Solidity
     // We need pixel count of the mask.
@@ -635,7 +857,7 @@ function fitTransformToMaskLogic(maskCanvas, maskCtx, currentQuad, currentCPs, f
     }
     // Estimated real pixel count (since we stepped)
     const estPixels = pixelCount * (step * step)
-    const hullArea = perspectiveResult.hullArea || estPixels // Fallback if missing
+    const hullArea = quadrangleResult.hullArea || estPixels // Fallback if missing
 
     const solidity = estPixels / (hullArea || 1)
     console.log('[UniversalFit] Solidity Check:', { estPixels, hullArea, solidity })
@@ -646,17 +868,17 @@ function fitTransformToMaskLogic(maskCanvas, maskCtx, currentQuad, currentCPs, f
     // If Solidity is low, it's likely Apparel.
 
     if (solidity < 0.88) {
-        console.log('[UniversalFit] Low Solidity -> Fallback to Blob')
-        return fitTransformToMaskBlob(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset)
+        console.log('[UniversalFit] Low Solidity -> Fallback to AABB')
+        return fitTransformToMaskAABB(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset)
     }
 
     // Check coverage of perspective result
     // We reuse check logic? Or implement simple check here.
     // To respect performance, we do a quick check.
 
-    const quad = perspectiveResult.quad
+    const quad = quadrangleResult.quad
     if (!quad || quad.length < 4) {
-        return fitTransformToMaskBlob(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset)
+        return fitTransformToMaskAABB(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset)
     }
 
     // Quick Polygon Test
@@ -724,16 +946,37 @@ function fitTransformToMaskLogic(maskCanvas, maskCtx, currentQuad, currentCPs, f
     // With inflation, rounded corners should now PASS this check (low miss rate).
     console.log('[UniversalFit] Heuristic Check:', { total, missed, rate: missed / total, threshold: 0.05 })
     if (total > 0 && (missed / total) > 0.05) {
-        // Fallback to Blob
-        return fitTransformToMaskBlob(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset)
+        // Fallback to AABB
+        return fitTransformToMaskAABB(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset)
     }
 
-    return perspectiveResult
+    return quadrangleResult
 }
 
+/**
+ * Main fitting function with mode support.
+ * @param {string} mode - 'auto' (default), 'aabb', or 'quadrangle'
+ */
 export function fitTransformToMask(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset = false, context = {}) {
-    const result = fitTransformToMaskLogic(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset, context)
+    const { mode = 'auto', tags } = context
 
+    let result
+
+    if (mode === 'aabb') {
+        // Force simple rectangular bounding box
+        result = fitTransformToMaskAABB(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset)
+    } else if (mode === 'quadrangle') {
+        // Force enclosing quadrangle algorithm
+        result = fitTransformToMaskQuadrangle(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset)
+    } else {
+        // Auto mode: use tag classification
+        result = fitTransformToMaskLogic(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset, context)
+
+        // The logic function already handles its own selection, but doesn't apply dilation
+        // We apply dilation below for consistency
+    }
+
+    // Apply uniform 10px dilation to all results
     if (result && result.quad && result.quad.length === 4) {
         const amount = 10
         const cx = (result.quad[0].x + result.quad[1].x + result.quad[2].x + result.quad[3].x) / 4

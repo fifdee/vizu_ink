@@ -177,90 +177,121 @@ def expand_quad(quad, amount=10.0):
             
     return np.array(new_quad)
 
-def refine_perspective_fit(contour):
-    # Calculate Hull Indices (indices into the contour)
-    hull_indices = cv2.convexHull(contour, returnPoints=False)
+def fit_simple_aabb(contour):
+    """
+    Fits a simple Axis-Aligned Bounding Box (AABB) to the contour.
+    Returns: [TL, TR, BR, BL] as numpy array
+    Used for apparel and irregular shapes.
+    """
+    x, y, w, h = cv2.boundingRect(contour)
+    quad = np.array([
+        [x, y],           # TL
+        [x + w, y],       # TR
+        [x + w, y + h],   # BR
+        [x, y + h]        # BL
+    ], dtype=np.float32)
+    return quad
+
+
+def get_line_intersection(p1, p2, p3, p4):
+    """
+    Finds the intersection point of two infinite lines defined by (p1, p2) and (p3, p4).
+    Returns None if lines are parallel.
+    """
+    x1, y1 = p1[0], p1[1]
+    x2, y2 = p2[0], p2[1]
+    x3, y3 = p3[0], p3[1]
+    x4, y4 = p4[0], p4[1]
     
-    # Get Hull Points for Simplification
-    hull_pts = contour[hull_indices.flatten()]
+    denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
+    if abs(denom) < 1e-9:
+        return None  # Lines are parallel
     
-    # Simplify Hull to 4 Peaks (Visvalingam-Whyatt style)
-    # This logic operates on the hull shape to find the "corners"
-    simplified = iterative_polygon_simplification_indices(hull_pts)
+    intersect_x = ((x1 * y2 - y1 * x2) * (x3 - x4) - (x1 - x2) * (x3 * y4 - y3 * x4)) / denom
+    intersect_y = ((x1 * y2 - y1 * x2) * (y3 - y4) - (y1 - y2) * (x3 * y4 - y3 * x4)) / denom
+    return np.array([intersect_x, intersect_y], dtype=np.float32)
+
+
+def triangle_area(p1, p2, p3):
+    """Calculates area of a triangle given 3 vertices."""
+    return 0.5 * np.abs(p1[0] * (p2[1] - p3[1]) + p2[0] * (p3[1] - p1[1]) + p3[0] * (p1[1] - p2[1]))
+
+
+def find_enclosing_quad(contour):
+    """
+    Finds a tight enclosing general quadrangle for a contour using
+    iterative convex hull reduction (Visvalingam-Whyatt style).
+    Used for screens, wall art, canvases, etc.
+    """
+    # 1. Start with the Convex Hull
+    hull = cv2.convexHull(contour)
+    # Convert to list of float points for calculation
+    poly = [pt[0].astype(np.float32) for pt in hull]
     
-    if len(simplified) < 4:
-        return np.array([s['pt'] for s in simplified])
+    # Handle degenerate cases where hull is already <= 4 points
+    if len(poly) <= 4:
+        return np.array(poly, dtype=np.float32)
+    
+    # 2. Iteratively reduce sides until 4 remain
+    while len(poly) > 4:
+        min_added_area = float('inf')
+        best_reduction_idx = -1
+        best_new_vertex = None
+        n = len(poly)
         
-    simplified.sort(key=lambda x: x['idx'])
-    
-    # Map back to Contour Indices
-    # simplified[i]['idx'] is the index in hull_indices array
-    # So the contour index is hull_indices[simplified[i]['idx']]
-    peak_contour_indices = [hull_indices[s['idx']][0] for s in simplified]
-    
-    # Sort peaks by contour index to ensure correct winding order for efficient extraction
-    # (Though convexHull usually returns sorted/ordered indices? It returns counter-clockwise or clockwise)
-    # Note: cv2.convexHull indices might not be sorted by value, but by order on hull.
-    # We need to ensure we process them in order around the contour.
-    # Actually, hull_indices returned by OpenCV are usually ordered around the perimeter.
-    # We should trust the order we got from simplification (which preserved hull order).
-    
-    n_contour = len(contour)
-    lines = []
-    
-    for i in range(4):
-        start_idx = peak_contour_indices[i]
-        end_idx = peak_contour_indices[(i+1)%4]
-        
-        # Extract Dense Segment from Contour
-        segment = []
-        curr = start_idx
-        
-        # Determine direction? Hull is usually CCW or CW. Contour is usually CW or CCW.
-        # We just walk forward (modulo n). If the hull indices wrapping matched the contour wrapping, this works.
-        # If they are opposite, we might trace the "long way" around?
-        # Usually findContours(EXTERNAL) returns CCW? OpenCV 3+ might be different.
-        # Let's assume (idx+1)%n is the safe way to walk the perimeter.
-        
-        # Safety for large contours: Limit iterations to avoid infinite loop if indices are weird
-        limit = n_contour + 1
-        count = 0
-        while curr != end_idx and count < limit:
-            segment.append(contour[curr][0]) # contour points are [[x,y]]
-            curr = (curr + 1) % n_contour
-            count += 1
-        segment.append(contour[end_idx][0])
-        
-        seg_len = len(segment)
-        if seg_len < 2: 
-            lines.append(None)
-            continue
+        # Try removing edge connecting poly[i] and poly[i+1]
+        for i in range(n):
+            # Identify vertices involved in extending neighbors
+            p_prev = poly[(i - 1 + n) % n]  # Point before current edge
+            p_curr = poly[i]                 # Start of current edge
+            p_next = poly[(i + 1) % n]       # End of current edge
+            p_next_next = poly[(i + 2) % n]  # Point after current edge
             
-        # Trim Corners (Mid 50%)
-        # Note: Logic assumes segment > 2
-        trim_start = int(seg_len * 0.25)
-        trim_end = int(np.ceil(seg_len * 0.75))
-        flat_part = segment[trim_start:trim_end]
+            # Find intersection of line(p_prev, p_curr) and line(p_next, p_next_next)
+            intersect = get_line_intersection(p_prev, p_curr, p_next, p_next_next)
+            
+            if intersect is None:
+                continue  # Parallel neighboring sides, skip
+            
+            # The area added by this reduction is the triangle formed by the
+            # removed edge and the new intersection point.
+            added_area = triangle_area(p_curr, p_next, intersect)
+            
+            if added_area < min_added_area:
+                min_added_area = added_area
+                best_reduction_idx = i
+                best_new_vertex = intersect
         
-        points_to_fit = flat_part if len(flat_part) > 2 else segment
-        
-        line = fit_line_to_segment(points_to_fit)
-        lines.append(line)
-        
-    if any(l is None for l in lines):
-        # Fallback to peaks
-        return np.array([contour[idx][0] for idx in peak_contour_indices])
-        
-    corners = []
-    # Intersection logic uses peaks[...]['pt'] as fallback.
-    # We generated peaks from simplified, so we reconstruct that.
-    fallback_pts = [contour[idx][0] for idx in peak_contour_indices]
+        # Apply the best reduction found in this pass
+        if best_reduction_idx != -1:
+            # Indices to remove
+            idx1 = best_reduction_idx
+            idx2 = (best_reduction_idx + 1) % n
+            
+            # Remove higher index first to avoid shifting issues
+            if idx2 > idx1:
+                poly.pop(idx2)
+                poly.pop(idx1)
+            else:
+                poly.pop(idx1)  # idx1 is last element
+                poly.pop(idx2)  # idx2 is index 0
+            
+            # Insert new vertex at the position of the first removed point
+            poly.insert(idx1 if idx2 > idx1 else 0, best_new_vertex)
+        else:
+            # Should not happen for standard shapes, but break for safety
+            break
     
-    for i in range(4):
-        pt = intersect_lines(lines[i], lines[(i+1)%4], fallback_pts[(i+1)%4])
-        corners.append(pt)
-        
-    return np.array(corners)
+    # Convert final 4 points back to float32 for consistency
+    return np.array(poly, dtype=np.float32)
+
+
+def refine_perspective_fit(contour):
+    """
+    Legacy function - now uses find_enclosing_quad internally.
+    Kept for backwards compatibility.
+    """
+    return find_enclosing_quad(contour)
 
 def get_point_at_uv(u, v, quad):
     # quad: list of [x, y]
@@ -647,34 +678,30 @@ def generate_and_split_masks(base_path, variant_path, output_dir, context={}, up
             else:
                 print(f"Perspective rejected due to low solidity: {solidity:.4f}")
         
-        # Fallback / Apparel Mode: Try Manhattan Quad (Smart Blob Fit)
+        # Mode: Apparel -> Use Simple AABB (Axis-Aligned Bounding Box)
         if final_box is None:
-             # This is equivalent to frontend's fitTransformToMaskBlob which uses Manhattan Extremes
-             manhattan_quad = fit_manhattan_quad(cnt)
-             if manhattan_quad is not None:
-                  # Validation: Check Coverage (Relaxed to 5% to handle blobs/clothes)
-                  test_quad = expand_quad(manhattan_quad, amount=5.0)
-                  miss_rate = calculate_miss_rate(mask.shape, single_mask, test_quad)
-                  
-                  # Allow higher miss rate for apparel (e.g., T-shirt sleeves) - frontend says ~3% threshold
-                  if miss_rate <= 0.05:
-                       final_box = manhattan_quad
-                       print(f"Using Manhattan Quad fallback (Miss rate: {miss_rate:.4f})")
-                  else:
-                       print(f"Manhattan Quad rejected (Miss rate: {miss_rate:.4f})")
-                  
-        if final_box is None:
-            # Calculate Areas
-            obb_area = rect[1][0] * rect[1][1]
-            aabb_area = w_aabb * h_aabb
-            
-            # Heuristic: Prefer AABB (Upright) if it's within 15% of OBB area
-            ratio = aabb_area / (obb_area if obb_area > 0 else 1)
-            
-            if ratio < 1.15:
-                final_box = aabb_points
+            if category == 'apparel':
+                # Use simple rectangular bounding box for apparel
+                final_box = fit_simple_aabb(cnt)
+                print(f"Using Simple AABB for apparel")
             else:
-                final_box = obb_points
+                # Fallback for screen mode failures: try Manhattan quad
+                manhattan_quad = fit_manhattan_quad(cnt)
+                if manhattan_quad is not None:
+                    # Validation: Check Coverage
+                    test_quad = expand_quad(manhattan_quad, amount=5.0)
+                    miss_rate = calculate_miss_rate(mask.shape, single_mask, test_quad)
+                    
+                    if miss_rate <= 0.05:
+                        final_box = manhattan_quad
+                        print(f"Using Manhattan Quad fallback (Miss rate: {miss_rate:.4f})")
+                    else:
+                        print(f"Manhattan Quad rejected (Miss rate: {miss_rate:.4f})")
+        
+        # Final fallback: Use simple AABB
+        if final_box is None:
+            final_box = fit_simple_aabb(cnt)
+            print(f"Using Simple AABB as final fallback")
 
         # Apply dilation (expansion) to match frontend behavior (always expands by 10px)
         if final_box is not None:
