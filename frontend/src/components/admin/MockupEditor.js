@@ -9,7 +9,7 @@ import { renderMockup } from '../../services/mockupRenderer.js'
 import { aiService } from '../../services/aiService.js'
 import { getUserRole, isAdmin } from '../../services/auth.js'
 
-export const MockupEditor = ({ mockupId }) => {
+export const MockupEditor = ({ mockupId, searchParams }) => {
   const container = document.createElement('div')
   container.className = 'w-full px-4 sm:px-6 lg:px-8 py-8 h-full overflow-y-auto' // Wider layout
 
@@ -48,16 +48,16 @@ export const MockupEditor = ({ mockupId }) => {
   loadingDiv.innerHTML = '<div class="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-600"></div>'
   card.appendChild(loadingDiv)
 
-  loadMockup(mockupId, card)
+  loadMockup(mockupId, card, searchParams)
 
   container.appendChild(card)
   return container
 }
 
-async function loadMockup(mockupId, card) {
+async function loadMockup(mockupId, card, searchParams) {
   try {
     const mockup = await getMockupDetail(mockupId)
-    renderEditor(card, mockup)
+    renderEditor(card, mockup, searchParams)
   } catch (error) {
     card.innerHTML = ''
     const errorDiv = document.createElement('div')
@@ -67,7 +67,7 @@ async function loadMockup(mockupId, card) {
   }
 }
 
-function renderEditor(card, mockup) {
+function renderEditor(card, mockup, searchParams) {
   card.innerHTML = ''
 
   const form = document.createElement('div') // Changed to div as we don't submit
@@ -276,7 +276,7 @@ function renderEditor(card, mockup) {
     <div class="absolute inset-0 bg-black bg-opacity-75 backdrop-blur-sm flex items-center justify-center p-4">
         <div id="ai-modal-content" class="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden transition-all duration-300">
             <div class="p-6 border-b border-gray-100 flex justify-between items-center">
-                <h3 class="text-lg font-bold text-gray-900">Generate Base Image</h3>
+                <h3 class="text-lg font-bold text-gray-900">Generate Base Image for Mockup Template</h3>
                 <button id="close-ai-gen" class="text-gray-400 hover:text-gray-600">
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
@@ -1255,6 +1255,13 @@ function renderEditor(card, mockup) {
         ctx.arc(mapX(p.x), mapY(p.y), 4, 0, Math.PI * 2)
         ctx.fill()
       })
+    }
+  }
+  // Auto-trigger AI if requested
+  if (searchParams && searchParams.get('action') === 'generate-ai') {
+    if (generateAiBtn) {
+      // Short delay to ensure transition overlay is gone (if any) and UI is stable
+      setTimeout(() => generateAiBtn.click(), 500)
     }
   }
 }

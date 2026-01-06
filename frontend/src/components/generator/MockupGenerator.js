@@ -2,7 +2,7 @@
 /*
  * Mockup Generator - Bulk Generation Version
  */
-import { getPublicMockups, getAllMockups, getMockupDetail, toggleFavorite, approveMockup } from '../../services/mockupApi.js'
+import { getPublicMockups, getAllMockups, getMockupDetail, toggleFavorite, approveMockup, createTemplate } from '../../services/mockupApi.js'
 import { isAuthenticated, getUserRole } from '../../services/auth.js'
 import { BatchProcessor } from '../../services/BatchProcessor.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
@@ -1637,6 +1637,49 @@ export const MockupGenerator = () => {
         grid.appendChild(card)
       })
     })
+
+    // Add "Create Template" card for logged-in users to encourage custom creation
+    if (isAuthenticated()) {
+      const createCard = document.createElement('div')
+      createCard.className = 'bg-white rounded-lg border-2 border-dashed border-gray-300 hover:border-primary-500 hover:bg-gray-50 flex flex-col items-center justify-center p-8 cursor-pointer transition-all min-h-[300px] group animate-fade-in'
+      createCard.innerHTML = `
+        <div class="h-16 w-16 bg-primary-100 text-primary-600 rounded-full flex items-center justify-center mb-4 group-hover:bg-primary-600 group-hover:text-white transition-colors duration-300">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+          </svg>
+        </div>
+        <h3 class="text-lg font-medium text-gray-900 mb-1">Create Custom Template</h3>
+        <p class="text-sm text-gray-500 text-center">Design your own mockup template from scratch.</p>
+      `
+      createCard.addEventListener('click', async () => {
+        // Full screen loading overlay
+        const overlay = document.createElement('div')
+        overlay.className = 'fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center backdrop-blur-sm transition-opacity'
+        overlay.innerHTML = `
+          <div class="bg-white p-6 rounded-lg shadow-xl flex flex-col items-center animate-bounce-small">
+             <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-600 mb-4"></div>
+             <p class="text-gray-700 font-medium">Initializing Template Editor...</p>
+          </div>
+        `
+        document.body.appendChild(overlay)
+
+        try {
+          const response = await createTemplate({
+            tags: [],
+            config_json: '{}',
+            is_public: true
+          })
+          // Use window.location directly to ensure redirect works even if router listener is quirky (though hash change should generally work)
+          window.location.hash = `#mockup-templates/edit/${response.id}?action=generate-ai`
+          overlay.remove()
+        } catch (e) {
+          console.error(e)
+          overlay.remove()
+          showToast('Failed to start template creator', 'error')
+        }
+      })
+      grid.appendChild(createCard)
+    }
   }
 
   // 5. Batch Generation

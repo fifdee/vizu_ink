@@ -107,7 +107,8 @@ export default function App() {
       } else if (hash.startsWith('#mockup-templates/edit/')) {
         const mockupId = hash.split('/')[2]
         if (mockupId) {
-          pageContent = MockupEditor({ mockupId })
+          const searchParams = new URLSearchParams(search)
+          pageContent = MockupEditor({ mockupId, searchParams })
         } else {
           window.location.hash = '#mockup-templates'
           return
