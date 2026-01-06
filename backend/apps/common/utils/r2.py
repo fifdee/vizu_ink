@@ -81,6 +81,30 @@ def delete_object(key):
     except Exception as e:
         print(f"Error deleting object from R2: {e}")
 
+def delete_objects_async(keys):
+    """
+    Delete multiple objects from R2 in a background thread.
+    This allows the calling code to return immediately without waiting for R2 operations.
+    """
+    import threading
+    
+    # Filter out None/empty keys
+    keys_to_delete = [k for k in keys if k]
+    
+    if not keys_to_delete:
+        return
+    
+    def _delete_in_background():
+        client = get_r2_client()
+        for key in keys_to_delete:
+            try:
+                client.delete_object(Bucket=settings.R2_BUCKET_NAME, Key=key)
+            except Exception as e:
+                print(f"Error deleting object {key} from R2: {e}")
+    
+    thread = threading.Thread(target=_delete_in_background, daemon=True)
+    thread.start()
+
 def upload_file_content(key, content, content_type):
     """
     Upload bytes content directly to R2.

@@ -92,22 +92,32 @@ class GenerationTask(models.Model):
 # SIGNALS for File Cleanup
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
-from apps.common.utils.r2 import delete_object
+from apps.common.utils.r2 import delete_objects_async
 
 @receiver(post_delete, sender=Mockup)
 def cleanup_mockup_files(sender, instance, **kwargs):
-    if instance.base_image_path:
-        delete_object(instance.base_image_path)
-    if instance.medium_base_image_path:
-        delete_object(instance.medium_base_image_path)
-    if instance.thumbnail_path:
-        delete_object(instance.thumbnail_path)
-    if instance.preview_thumbnail_path:
-        delete_object(instance.preview_thumbnail_path)
+    """
+    Cleanup R2 files when a Mockup is deleted.
+    Uses async deletion to avoid blocking the HTTP response.
+    """
+    keys_to_delete = [
+        instance.base_image_path,
+        instance.medium_base_image_path,
+        instance.thumbnail_path,
+        instance.preview_thumbnail_path,
+        instance.upscaled_base_image_path,  # Was missing before!
+    ]
+    delete_objects_async(keys_to_delete)
 
 @receiver(post_delete, sender=MockupLayer)
 def cleanup_layer_files(sender, instance, **kwargs):
-    if instance.mask_image_path:
-        delete_object(instance.mask_image_path)
-    if instance.displacement_map_path:
-        delete_object(instance.displacement_map_path)
+    """
+    Cleanup R2 files when a MockupLayer is deleted.
+    Uses async deletion to avoid blocking the HTTP response.
+    """
+    keys_to_delete = [
+        instance.mask_image_path,
+        instance.displacement_map_path,
+    ]
+    delete_objects_async(keys_to_delete)
+
