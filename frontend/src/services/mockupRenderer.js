@@ -1,5 +1,8 @@
 import { transformEngine } from './transformEngine.js'
 
+// Helper to yield to main thread, keeping UI responsive during heavy operations
+const yieldToMain = () => new Promise(r => setTimeout(r, 0))
+
 /**
  * Renders a mockup with the given configuration and product image.
  * Applies masking, shading, texture, and highlights.
@@ -13,7 +16,8 @@ import { transformEngine } from './transformEngine.js'
  */
 export async function renderMockup(mockup, productImg, options = {}) {
     const tStart = performance.now()
-    const renderId = `[${mockup.id}]`
+    const renderSuffix = Math.random().toString(36).substring(2, 6)
+    const renderId = `[${mockup.id}-${renderSuffix}]`
     console.log(`--- Start Render Mockup ${renderId} ---`)
     console.time(`Total Render ${renderId}`)
 
@@ -90,6 +94,9 @@ export async function renderMockup(mockup, productImg, options = {}) {
         }
     }))
     tock('Resource Loading')
+
+    // Yield to keep UI responsive
+    await yieldToMain()
 
 
     tick('Canvas Init')
@@ -289,6 +296,9 @@ export async function renderMockup(mockup, productImg, options = {}) {
 
     // Iterate Layers
     for (let layerIndex = 0; layerIndex < layers.length; layerIndex++) {
+        // Yield before each layer to keep UI responsive
+        await yieldToMain()
+
         const layer = layers[layerIndex]
         // Deep copy config to allow per-layer overrides without mutation issues
         const config = JSON.parse(JSON.stringify(layer.config))
@@ -467,6 +477,9 @@ export async function renderMockup(mockup, productImg, options = {}) {
                     offsets: config.transform.offsets
                 })
                 console.timeEnd(`Layer ${layers.indexOf(layer)} WebGL Transform`)
+
+                // Yield after heavy transform
+                await yieldToMain()
             }
 
         } else if (config.mask && config.mask.points) {

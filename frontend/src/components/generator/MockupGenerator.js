@@ -1910,7 +1910,7 @@ export const MockupGenerator = () => {
         if (card) setProcessingState(card, false)
         throw e
       }
-    }, 4)
+    }, 1) // Sequential processing to prevent resource contention
   }
 
 

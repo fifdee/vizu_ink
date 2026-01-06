@@ -30,9 +30,19 @@ class RendererPool {
       return this.createRenderer(width, height);
     }
 
-    // Wait in queue
-    return new Promise(resolve => {
-      this.queue.push({ width, height, resolve });
+    // Wait in queue with timeout
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        // Remove from queue
+        const idx = this.queue.findIndex(q => q.resolve === resolve);
+        if (idx >= 0) this.queue.splice(idx, 1);
+        // Force create a new renderer (exceed pool limit temporarily)
+        console.warn('RendererPool: Timeout waiting for renderer, creating emergency renderer');
+        this.active++;
+        resolve(this.createRenderer(width, height));
+      }, 30000); // 30 second timeout
+
+      this.queue.push({ width, height, resolve, timeout });
     });
   }
 
@@ -40,6 +50,7 @@ class RendererPool {
     if (this.queue.length > 0) {
       // Hand over to next in queue
       const next = this.queue.shift();
+      if (next.timeout) clearTimeout(next.timeout);
       renderer.setSize(next.width, next.height, false);
       renderer.clear();
       next.resolve(renderer);
