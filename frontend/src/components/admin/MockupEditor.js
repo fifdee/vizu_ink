@@ -246,8 +246,15 @@ function renderEditor(card, mockup, searchParams) {
   `
   document.body.appendChild(modal)
 
+  // --- CLEANUP OLD AI MODALS/OVERLAYS ---
+  // Remove any stale modals from previous editor instances to prevent duplicate elements
+  document.querySelectorAll('#ai-loading-overlay').forEach(el => el.remove())
+  document.querySelectorAll('#ai-generation-modal').forEach(el => el.remove())
+  document.querySelectorAll('#ai-transition-overlay').forEach(el => el.remove())
+
   // --- AI LOADING OVERLAY ---
   const aiOverlay = document.createElement('div')
+  aiOverlay.id = 'ai-loading-overlay'
   aiOverlay.className = 'fixed inset-0 z-[60] hidden'
   aiOverlay.innerHTML = `
     <div class="absolute inset-0 bg-black bg-opacity-80 backdrop-blur-sm flex flex-col items-center justify-center p-4">
@@ -271,6 +278,7 @@ function renderEditor(card, mockup, searchParams) {
 
   // --- AI GENERATION MODAL ---
   const aiGenModal = document.createElement('div')
+  aiGenModal.id = 'ai-generation-modal'
   aiGenModal.className = 'fixed inset-0 z-[70] hidden'
   aiGenModal.innerHTML = `
     <div class="absolute inset-0 bg-black bg-opacity-75 backdrop-blur-sm flex items-center justify-center p-4">
@@ -288,7 +296,7 @@ function renderEditor(card, mockup, searchParams) {
                     <p class="text-xs text-gray-500 mt-1">The AI will automatically optimize your prompt for the best mockup results.</p>
                 </div>
                 
-                <div id="turnstile-container" class="flex justify-center"></div>
+                <div id="turnstile-container" class="flex justify-center items-center" style="min-height: 70px;"></div>
                 
                 <div id="ai-gen-error" class="text-red-600 text-sm hidden"></div>
 
@@ -478,10 +486,15 @@ function renderEditor(card, mockup, searchParams) {
   let turnstileWidgetId = null
   let turnstileToken = null
   let currentMaskingProducts = null
+  let renderTurnstileRetries = 0
+  const MAX_TURNSTILE_RETRIES = 25 // 5 seconds max wait
 
   const renderTurnstile = () => {
     const container = document.querySelector('#turnstile-container')
-    if (!container) return
+    if (!container) {
+      console.warn('Turnstile container not found')
+      return
+    }
 
     // Clear previous if exists
     if (turnstileWidgetId && window.turnstile) {
@@ -491,30 +504,46 @@ function renderEditor(card, mockup, searchParams) {
 
     // Check if script is loaded
     if (!window.turnstile) {
+      renderTurnstileRetries++
+      if (renderTurnstileRetries > MAX_TURNSTILE_RETRIES) {
+        console.error('Turnstile script failed to load after max retries')
+        container.innerHTML = '<div class="text-xs text-red-500 py-2">Security check failed to load. Please refresh the page.</div>'
+        return
+      }
       container.innerHTML = '<div class="text-xs text-gray-500 animate-pulse py-2">Loading security check...</div>'
       setTimeout(renderTurnstile, 200) // Poll again
       return
     }
 
+    // Reset retry counter
+    renderTurnstileRetries = 0
     container.innerHTML = '' // Clear loading text
+
+    // Ensure container has minimum height for widget
+    container.style.minHeight = '70px'
 
     // Save focus to restore it after render if needed
     const lastActiveElement = document.activeElement
 
     try {
+      console.log('Rendering Turnstile widget...')
       turnstileWidgetId = window.turnstile.render('#turnstile-container', {
         sitekey: '0x4AAAAAACDxrdQst8bynrFy',
         callback: function (token) {
+          console.log('Turnstile token received')
           turnstileToken = token
           aiGenError.classList.add('hidden')
         },
         'expired-callback': function () {
+          console.log('Turnstile token expired')
           turnstileToken = null
         },
-        'error-callback': function () {
+        'error-callback': function (err) {
+          console.error('Turnstile error:', err)
           turnstileToken = null
         },
       })
+      console.log('Turnstile widget ID:', turnstileWidgetId)
 
       // Restore focus if we were typing
       if (lastActiveElement && (lastActiveElement.id === 'ai-prompt' || lastActiveElement.tagName === 'TEXTAREA' || lastActiveElement.tagName === 'INPUT')) {
@@ -525,7 +554,7 @@ function renderEditor(card, mockup, searchParams) {
 
     } catch (e) {
       console.error('Turnstile render error:', e)
-      container.innerHTML = '<div class="text-xs text-red-500">Security check failed to load. Please refresh.</div>'
+      container.innerHTML = '<div class="text-xs text-red-500 py-2">Security check failed to load. Please refresh.</div>'
     }
   }
 
@@ -560,6 +589,15 @@ function renderEditor(card, mockup, searchParams) {
     // Reset size
     aiModalContent.classList.remove('max-w-5xl')
     aiModalContent.classList.add('max-w-lg')
+
+    // Clean up Turnstile widget to ensure fresh render on reopen
+    if (turnstileWidgetId && window.turnstile) {
+      try { window.turnstile.remove(turnstileWidgetId) } catch (e) { }
+      turnstileWidgetId = null
+    }
+    turnstileToken = null
+    const container = document.querySelector('#turnstile-container')
+    if (container) container.innerHTML = ''
   }
 
   aiGenerateSubmit.onclick = async () => {
