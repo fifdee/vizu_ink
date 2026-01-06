@@ -6,10 +6,9 @@ Refactored into smaller modules.
 */
 import { transformEngine } from '../../../services/transformEngine.js'
 import { showConfirm } from '../../../utils/confirm.js'
-import { segmentationService } from '../../../services/segmentationService.js'
 import { createEditorUI } from './UI.js'
 import { HistoryManager, captureState, restoreState } from './History.js'
-import { drawOnMask, handleMagicWand, drawPoly, drawShape, handleFloodFill } from './ClippingMask.js'
+import { drawOnMask, drawPoly, drawShape, handleFloodFill } from './ClippingMask.js'
 import { fitTransformToMask, generatePreview, fitPrintAreaToMask } from './Transformation.js'
 import { getPointAtUV, getShapeBoundingBox, checkMaskCoverage, drawSmoothPath, getUVAtPoint, calculateBoundaryPoints } from './Shared.js'
 import { upscaleMockup, getMockupDetail } from '../../../services/mockupApi.js'
@@ -30,7 +29,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
 
         // Mask State
         drawMode: 'draw',
-        drawingTool: 'magic',
+        drawingTool: 'brush',
         brushSize: 20,
         threshold: 50,
         edgeSoftness: 1.1,
@@ -1110,7 +1109,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                 b.className = `flex flex-col items-center justify-center p-2 rounded-lg border transition-all ${active ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 hover:border-gray-300 text-gray-600'}`
             })
             sidebar.querySelector('#brush-size-section').classList.toggle('hidden', state.drawingTool !== 'brush')
-            sidebar.querySelector('#threshold-section').classList.toggle('hidden', state.drawingTool !== 'magic' && state.drawingTool !== 'fill')
+            sidebar.querySelector('#threshold-section').classList.toggle('hidden', state.drawingTool !== 'fill')
         }
     })
 
@@ -1346,15 +1345,6 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                 }
                 state.polyPoints.push({ x, y })
                 draw()
-            } else if (state.drawingTool === 'magic') {
-                const textEl = loadingOverlay.querySelector('#loading-text')
-                const subEl = loadingOverlay.querySelector('#loading-subtext')
-                if (textEl) textEl.textContent = 'Analyzing Image...'
-                if (subEl) subEl.textContent = 'This only happens once per image'
-
-                handleMagicWand(x, y, state.img, maskCtx, maskCanvas, { threshold: state.threshold, drawMode: state.drawMode }, { loadingOverlay, magicBtn: elements.magicBtn, canvas, showToast: ui.showToast }, { saveState: saveEditorState, draw, screenCoords: { x: e.clientX, y: e.clientY } })
-
-                // Reset text after (handled by handleMagicWand hiding overlay, but good to reset for next time if needed, though onSave will use default or set its own if we add logic there)
             } else if (state.drawingTool === 'fill') {
                 handleFloodFill(x, y, state.img, maskCtx, maskCanvas, { threshold: state.threshold, drawMode: state.drawMode }, { saveState: saveEditorState, draw })
             } else {

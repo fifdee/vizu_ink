@@ -87,20 +87,19 @@ export function createEditorUI(callbacks) {
   const toolsGrid = document.createElement('div')
   toolsGrid.className = 'grid grid-cols-3 gap-2'
 
-  const magicBtn = createToolBtn('magic', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>', 'Magic', true)
-  const fillBtn = createToolBtn('fill', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>', 'Fill')
-  // Use a bucket icon for fill
-  fillBtn.innerHTML = `<div class="flex flex-col items-center"><svg class="w-5 h-5 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" /></svg><span class="text-xs">Fill</span></div>`
+  // Brush tool with paintbrush icon - default tool
+  const brushBtn = createToolBtn('brush', '<svg class="w-5 h-5" viewBox="0 0 70 70" fill="currentColor"><path d="M53.162,31.943c-0.391-0.391-1.023-0.391-1.414,0s-0.391,1.023,0,1.414l2.122,2.122c0.195,0.195,0.451,0.293,0.707,0.293s0.512-0.098,0.707-0.293c0.391-0.391,0.391-1.023,0-1.414L53.162,31.943z"/><path d="M44.678,23.458c-0.391-0.391-1.023-0.391-1.414,0s-0.391,1.023,0,1.414l4.242,4.242c0.195,0.195,0.451,0.293,0.707,0.293s0.512-0.098,0.707-0.293c0.391-0.391,0.391-1.023,0-1.414L44.678,23.458z"/><path d="M66.598,22.751c-0.781-0.781-2.047-0.781-2.828,0l-3.486,3.486L44.02,9.975l3.486-3.487c0.781-0.781,0.781-2.047,0-2.828s-2.047-0.781-2.828,0l-3.528,3.528c-1.496-1.194-3.339-1.847-5.285-1.847c-2.288,0-4.44,0.894-6.062,2.515c-1.611,1.608-2.505,3.748-2.516,6.021c-0.012,2.287,0.871,4.435,2.484,6.048l0.589,0.589c-4.339,1.313-8.606,4.052-11.65,7.576c-3.338,3.864-4.676,8.805-6.093,14.036c-1.752,6.472-3.564,13.164-9.266,19.29c-0.445,0.479-0.629,1.144-0.491,1.782c0.137,0.639,0.577,1.17,1.18,1.424c3.793,1.597,8.087,2.306,12.497,2.305c12.375,0,25.655-5.585,31.29-12.819c2.511-3.224,4.328-7.482,5.068-11.635c1.187,0.609,2.507,0.938,3.881,0.938c2.287,0,4.44-0.893,6.063-2.514c3.255-3.254,3.339-8.481,0.26-11.819l3.498-3.498C67.379,24.798,67.379,23.533,66.598,22.751z M44.672,51.65C38.534,59.53,20.651,65.297,8.239,61.85c4.862-6.205,6.646-12.791,8.24-18.678c1.351-4.986,2.517-9.292,5.259-12.466c3.086-3.574,7.636-6.167,11.956-6.857l15.557,15.557C49.039,43.545,47.247,48.342,44.672,51.65z M60.012,38.067c-0.896,0.895-2.066,1.343-3.234,1.343c-1.152,0-2.302-0.438-3.178-1.313l-21-21c-1.763-1.763-1.749-4.635,0.031-6.413c0.895-0.895,2.065-1.343,3.233-1.343c1.153,0,2.303,0.438,3.179,1.313l21,20.999C61.805,33.417,61.791,36.289,60.012,38.067z"/><path d="M28.73,57.016c0.16,0.385,0.532,0.617,0.924,0.617c0.128,0,0.258-0.024,0.383-0.076c5.465-2.267,10.056-5.483,12.281-8.604c2.341-3.283,3.346-7.339,2.756-11.127c-0.085-0.545-0.584-0.916-1.143-0.834c-0.545,0.085-0.919,0.597-0.834,1.143c0.511,3.276-0.367,6.795-2.408,9.658c-1.987,2.787-6.362,5.821-11.418,7.918C28.761,55.921,28.519,56.506,28.73,57.016z"/><path d="M25.537,57.039c-0.697,0.209-1.413,0.398-2.125,0.563c-0.538,0.125-0.874,0.661-0.75,1.199c0.107,0.463,0.519,0.775,0.974,0.775c0.074,0,0.15-0.008,0.226-0.025c0.754-0.175,1.511-0.375,2.25-0.596c0.528-0.158,0.829-0.716,0.671-1.245C26.624,57.182,26.066,56.882,25.537,57.039z"/></svg>', 'Brush', true)
+  // Fill tool with classic paint bucket icon
+  const fillBtn = createToolBtn('fill', '<svg class="w-5 h-5" viewBox="0 0 32 32" fill="currentColor"><path d="m22.8134874 9.36880578c4.4910294 4.49102932 6.6764277 9.84225252 4.7238062 11.79487402-.1787611.1787611-.3860068.3228404-.6184694.4336437l-14.5761222 9.8281526-11.30760366-11.3076036 9.72126696-14.82064481c.1052268-.19413453.2349175-.36967331.3898602-.52461599 1.9526215-1.95262145 7.1762326.10516473 11.6672619 4.59619408zm5.1872476 12.83119422 2.6132495 3.9198743c.9621719 1.4432578.5721747 3.3932439-.8710831 4.3554158-.5159208.3439472-1.1221068.5274855-1.7421664.5274855-1.73458 0-3.140735-1.4061549-3.140735-3.140735 0-.6200596.1835384-1.2262456.5274855-1.7421663zm0 3.6057756-.9491489 1.4234991c-.099939.1499085-.1625907.3207994-.1836538.4984668l-.0079323.1342991c0 .6300106.5107245 1.140735 1.140735 1.140735.2252096 0 .4453803-.0666623.632766-.1915861.5242005-.349467.6658499-1.0577144.316383-1.5819148zm-17.2311689-16.87817569-7.16348832 10.93236179 8.97601352 8.9760135 10.8625671-7.3115451c-2.3250236-.7279494-5.1522872-2.5346049-7.7022388-5.0845565-2.50805-2.50805-4.2572322-5.2445739-4.9728535-7.51227369zm1.790873-2.74077464c-.2550497.2550497-.2683428 1.21983152.3283312 2.73446538.7494529 1.90245745 2.2660792 4.10258565 4.2678629 6.10436935 3.8126715 3.8126716 8.1356078 5.5546453 8.9664468 4.7238062.8308391-.8308391-.9111346-5.1537753-4.7238062-8.9664469-2.0017836-2.00178364-4.2019119-3.51840989-6.1043693-4.26786283-1.5146339-.59667394-2.4794157-.58338091-2.7344654-.3283312z" fill-rule="nonzero"/></svg>', 'Fill')
 
-  const polyBtn = createToolBtn('poly', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>', 'Polygon')
-  const brushBtn = createToolBtn('brush', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>', 'Brush')
+  // Polygon tool with irregular pentagon icon
+  const polyBtn = createToolBtn('poly', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2l8 6-3 10H7L4 8l8-6z" /></svg>', 'Polygon')
   const rectBtn = createToolBtn('rect', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2z" /></svg>', 'Rect')
   const circleBtn = createToolBtn('circle', '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>', 'Circle')
 
-  toolsGrid.appendChild(magicBtn)
+  toolsGrid.appendChild(brushBtn)
   toolsGrid.appendChild(fillBtn)
   toolsGrid.appendChild(polyBtn)
-  toolsGrid.appendChild(brushBtn)
   toolsGrid.appendChild(rectBtn)
   toolsGrid.appendChild(circleBtn)
   toolsSection.appendChild(toolsGrid)
@@ -109,7 +108,7 @@ export function createEditorUI(callbacks) {
   // Brush Size
   const sizeSection = document.createElement('div')
   sizeSection.id = 'brush-size-section'
-  sizeSection.className = 'hidden'
+  sizeSection.className = ''
   sizeSection.innerHTML = `
     <div class="flex justify-between mb-2">
       <label class="text-sm font-medium text-gray-700">Size</label>
@@ -122,6 +121,7 @@ export function createEditorUI(callbacks) {
   // Threshold
   const thresholdSection = document.createElement('div')
   thresholdSection.id = 'threshold-section'
+  thresholdSection.className = 'hidden'
   thresholdSection.innerHTML = `
     <div class="flex justify-between mb-2">
       <label class="text-sm font-medium text-gray-700">Threshold</label>
@@ -491,7 +491,7 @@ export function createEditorUI(callbacks) {
       transformTab,
       clippingControls,
       transformControls,
-      magicBtn,
+
       clearBtn,
       perspectiveBtn,
       perspectiveTools,

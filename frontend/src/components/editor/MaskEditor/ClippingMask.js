@@ -1,5 +1,5 @@
 
-import { segmentationService } from '../../../services/segmentationService.js'
+
 
 export function drawOnMask(x, y, maskCtx, settings) {
     const { drawMode, brushSize } = settings
@@ -10,48 +10,7 @@ export function drawOnMask(x, y, maskCtx, settings) {
     maskCtx.fill()
 }
 
-export async function handleMagicWand(x, y, img, maskCtx, maskCanvas, settings, ui, callbacks) {
-    const { threshold, drawMode } = settings
-    const { loadingOverlay, magicBtn, canvas, showToast } = ui
-    const { saveState, draw, screenCoords } = callbacks
 
-    const isCached = segmentationService.isCached(img)
-
-    canvas.style.cursor = 'wait'
-    const originalText = magicBtn.innerHTML
-
-    if (!isCached) {
-        loadingOverlay.classList.remove('hidden')
-    } else {
-        magicBtn.innerHTML = `<div class="animate-spin rounded-full h-5 w-5 border-b-2 border-primary-600"></div>`
-    }
-
-    try {
-        const maskCanvasResult = await segmentationService.segment(img, [x, y], threshold)
-
-        if (drawMode === 'erase') {
-            maskCtx.globalCompositeOperation = 'destination-out'
-        } else {
-            maskCtx.globalCompositeOperation = 'source-over'
-        }
-        maskCtx.drawImage(maskCanvasResult, 0, 0, maskCanvas.width, maskCanvas.height)
-
-        saveState()
-        draw()
-
-    } catch (error) {
-        console.error('Magic Wand error:', error)
-        if (showToast) {
-            showToast('Failed to generate mask. Please try again.', 'error', 3000, screenCoords || {})
-        } else {
-            alert('Failed to generate mask. Please try again.')
-        }
-    } finally {
-        canvas.style.cursor = 'crosshair'
-        magicBtn.innerHTML = originalText
-        loadingOverlay.classList.add('hidden')
-    }
-}
 
 export function drawPoly(points, isCurve, maskCtx, settings) {
     const { drawMode } = settings
