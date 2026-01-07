@@ -1377,7 +1377,7 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
             horizontalAlign,
             printArea,
             debug: false,
-            showGrid: isWarpingActive,
+            showGrid: false,
             displacementMap,
             displacementMapMask, // Pass the mask
             displacementScale
@@ -1395,7 +1395,7 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
             horizontalAlign,
             printArea,
             debug: false,
-            showGrid: isWarpingActive,
+            showGrid: false,
             displacementMap,
             displacementMapMask, // Pass the mask
             displacementScale

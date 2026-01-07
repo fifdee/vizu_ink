@@ -218,7 +218,7 @@ export function createEditorUI(callbacks) {
 
   // Fold Eraser Tools
   const foldToolsGrid = document.createElement('div')
-  foldToolsGrid.className = 'flex space-x-2'
+  foldToolsGrid.className = 'flex space-x-2 hidden' // Hiding as requested
   const foldEraserBtn = createWarpToolBtn('eraser', 'Fold Eraser')
   const resetFoldBtn = createWarpToolBtn('reset_fold', 'Reset Fold')
   foldToolsGrid.appendChild(foldEraserBtn)
@@ -239,13 +239,13 @@ export function createEditorUI(callbacks) {
   warpingTools.appendChild(eraserSizeSection)
 
   const displacementSection = document.createElement('div')
-  displacementSection.className = 'mt-3 pt-3 border-t border-gray-100'
+  displacementSection.className = 'mt-3 pt-3 border-t border-gray-100 hidden' // Hiding as requested
   displacementSection.innerHTML = `
     <div class="flex justify-between mb-1">
       <label class="text-xs font-medium text-gray-700">Fold Strength</label>
-      <span class="text-xs text-gray-500" id="displacement-val">0</span>
+      <span class="text-xs text-gray-500" id="displacement-val">60</span>
     </div>
-    <input type="range" id="displacement-strength" min="0" max="100" value="0" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-primary-600">
+    <input type="range" id="displacement-strength" min="0" max="100" value="60" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-primary-600">
   `
   warpingTools.appendChild(displacementSection)
 
@@ -257,6 +257,47 @@ export function createEditorUI(callbacks) {
 
   warpingSection.appendChild(warpingTools)
   transformControls.appendChild(warpingSection)
+
+  // Print Area
+  const printAreaSection = document.createElement('div')
+  printAreaSection.className = 'pb-4 border-b border-gray-200'
+  printAreaSection.appendChild(createSectionHeader("Fit Area"))
+  const printAreaBtn = document.createElement('button')
+  printAreaBtn.id = 'toggle-print-area'
+  printAreaBtn.className = 'w-full py-2 px-3 mb-2 text-sm font-medium rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-700 transition-colors'
+  printAreaBtn.textContent = 'Define Area'
+  printAreaSection.appendChild(printAreaBtn)
+
+  const printAreaTools = document.createElement('div')
+  printAreaTools.id = 'print-area-tools'
+  printAreaTools.className = 'hidden space-y-2'
+  const resetPrintAreaBtn = document.createElement('button')
+  resetPrintAreaBtn.id = 'reset-print-area'
+  resetPrintAreaBtn.className = 'w-full py-1.5 text-xs text-gray-600 bg-gray-100 hover:bg-gray-200 rounded border border-gray-200'
+  resetPrintAreaBtn.textContent = 'Fit to Mask'
+  printAreaTools.appendChild(resetPrintAreaBtn)
+  printAreaSection.appendChild(printAreaTools)
+  transformControls.appendChild(printAreaSection)
+
+  // More Settings Accordion
+  const moreSettingsDetails = document.createElement('details')
+  moreSettingsDetails.className = 'mt-2'
+  const summary = document.createElement('summary')
+  summary.className = 'list-none flex items-center justify-between cursor-pointer py-3 text-sm font-medium text-gray-700 hover:text-gray-900 select-none'
+  summary.innerHTML = `
+    <span>More settings</span>
+    <svg class="w-4 h-4 transition-transform text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+  `
+  moreSettingsDetails.appendChild(summary)
+
+  moreSettingsDetails.ontoggle = () => {
+    const arrow = summary.querySelector('svg')
+    if (arrow) arrow.style.transform = moreSettingsDetails.open ? 'rotate(180deg)' : ''
+  }
+  const moreSettingsContent = document.createElement('div')
+  moreSettingsContent.className = 'space-y-6 pt-2 pb-2'
+  moreSettingsDetails.appendChild(moreSettingsContent)
+  transformControls.appendChild(moreSettingsDetails)
 
   // Product Color
   const colorSection = document.createElement('div')
@@ -280,7 +321,7 @@ export function createEditorUI(callbacks) {
   colorControlDiv.appendChild(colorInput)
   colorControlDiv.appendChild(resetColorBtn)
   colorSection.appendChild(colorControlDiv)
-  transformControls.appendChild(colorSection)
+  moreSettingsContent.appendChild(colorSection)
 
   // Placement Mode
   const placementSection = document.createElement('div')
@@ -306,7 +347,7 @@ export function createEditorUI(callbacks) {
   placementModeDiv.appendChild(coverRadio)
   placementModeDiv.appendChild(fitRadio)
   placementSection.appendChild(placementModeDiv)
-  transformControls.appendChild(placementSection)
+  moreSettingsContent.appendChild(placementSection)
 
   // Vertical Alignment
   const vAlignSection = document.createElement('div')
@@ -319,7 +360,7 @@ export function createEditorUI(callbacks) {
     vAlignModeDiv.appendChild(createVAlignRadio(opt, opt, opt === 'center'))
   })
   vAlignSection.appendChild(vAlignModeDiv)
-  transformControls.appendChild(vAlignSection)
+  moreSettingsContent.appendChild(vAlignSection)
 
   // Horizontal Alignment
   const hAlignSection = document.createElement('div')
@@ -332,28 +373,9 @@ export function createEditorUI(callbacks) {
     hAlignModeDiv.appendChild(createHAlignRadio(opt, opt, opt === 'center'))
   })
   hAlignSection.appendChild(hAlignModeDiv)
-  transformControls.appendChild(hAlignSection)
+  moreSettingsContent.appendChild(hAlignSection)
 
-  // Print Area
-  const printAreaSection = document.createElement('div')
-  printAreaSection.className = 'pb-4 border-b border-gray-200'
-  printAreaSection.appendChild(createSectionHeader("Fit Area"))
-  const printAreaBtn = document.createElement('button')
-  printAreaBtn.id = 'toggle-print-area'
-  printAreaBtn.className = 'w-full py-2 px-3 mb-2 text-sm font-medium rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-700 transition-colors'
-  printAreaBtn.textContent = 'Define Area'
-  printAreaSection.appendChild(printAreaBtn)
 
-  const printAreaTools = document.createElement('div')
-  printAreaTools.id = 'print-area-tools'
-  printAreaTools.className = 'hidden space-y-2'
-  const resetPrintAreaBtn = document.createElement('button')
-  resetPrintAreaBtn.id = 'reset-print-area'
-  resetPrintAreaBtn.className = 'w-full py-1.5 text-xs text-gray-600 bg-gray-100 hover:bg-gray-200 rounded border border-gray-200'
-  resetPrintAreaBtn.textContent = 'Fit to Mask'
-  printAreaTools.appendChild(resetPrintAreaBtn)
-  printAreaSection.appendChild(printAreaTools)
-  transformControls.appendChild(printAreaSection)
 
   // Sample Image
   const sampleSection = document.createElement('div')
@@ -384,7 +406,7 @@ export function createEditorUI(callbacks) {
     </div>
   `
   sampleSection.appendChild(sampleControls)
-  transformControls.appendChild(sampleSection)
+  moreSettingsContent.appendChild(sampleSection)
 
   const enableSampleCheckbox = sampleSection.querySelector('#enable_sample_image')
   const sampleUploadInput = sampleControls.querySelector('#sample_image')

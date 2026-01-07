@@ -31,6 +31,7 @@ const HELP_TIPS = {
         <li><strong>Perspective:</strong> Drag the 4 corners to match the product's surface plane. It shouldn't be smaller than Clipping Mask area.</li>
         <li><strong>Warping (optional):</strong> Drag edge points to curve the design (useful for cylinders like mugs or tumblers).</li>
         <li><strong>Fit Area:</strong> Define the "safe zone" for designs using "Fit" placement mode.</li>
+        <li><strong>Next step:</strong> Check other layers (if applicable) or save configuration.</li>
       </ul>`
     }
 }
@@ -423,7 +424,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             setRadio('horizontal_alignment', l.horizontalAlign || 'center')
 
             const dispInput = sidebar.querySelector('#displacement-strength')
-            if (dispInput) dispInput.value = l.displacementScale || 0
+            if (dispInput) dispInput.value = l.displacementScale !== undefined ? l.displacementScale : 60
 
             const sampleInput = sidebar.querySelector('#enable_sample_image')
             if (sampleInput) sampleInput.checked = !!l.enableSampleImage
@@ -433,7 +434,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         if (elements.productColorInput) elements.productColorInput.value = state.productColor
         if (elements.softnessInput) elements.softnessInput.value = state.edgeSoftness
         if (elements.softnessVal) elements.softnessVal.textContent = `${state.edgeSoftness}px`
-        if (elements.displacementVal) elements.displacementVal.textContent = String(l.displacementScale || 0)
+        if (elements.displacementVal) elements.displacementVal.textContent = String(l.displacementScale !== undefined ? l.displacementScale : 60)
         if (elements.sampleControls) elements.sampleControls.classList.toggle('hidden', !l.enableSampleImage)
 
         // Load mask image if canvas is empty and we have a url (first load)
@@ -742,20 +743,20 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         showConstraintWarning(false)
 
         // Update UI Buttons
-        const updateBtn = (btn, active) => {
+        const updateBtn = (btn, active, defaultLabel) => {
             btn.className = active
                 ? 'w-full py-2 px-3 mb-2 text-sm font-medium rounded-lg border border-primary-500 bg-primary-50 text-primary-700 transition-colors'
                 : 'w-full py-2 px-3 mb-2 text-sm font-medium rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-700 transition-colors'
-            btn.textContent = active ? 'Done' : btn.textContent.replace('Done', '').trim() || (newMode === 'perspective' ? 'Edit Perspective' : newMode === 'warping' ? 'Edit Warping' : 'Define Area')
+            btn.textContent = active ? 'Done' : defaultLabel
         }
 
-        updateBtn(elements.perspectiveBtn, state.activeTransformMode === 'perspective')
+        updateBtn(elements.perspectiveBtn, state.activeTransformMode === 'perspective', 'Edit Perspective')
         elements.perspectiveTools.classList.toggle('hidden', state.activeTransformMode !== 'perspective')
 
-        updateBtn(elements.warpingBtn, state.activeTransformMode === 'warping')
+        updateBtn(elements.warpingBtn, state.activeTransformMode === 'warping', 'Edit Warping')
         elements.warpingTools.classList.toggle('hidden', state.activeTransformMode !== 'warping')
 
-        updateBtn(elements.printAreaBtn, state.activeTransformMode === 'printArea')
+        updateBtn(elements.printAreaBtn, state.activeTransformMode === 'printArea', 'Define Area')
         elements.printAreaTools.classList.toggle('hidden', state.activeTransformMode !== 'printArea')
 
         if (state.activeTransformMode === 'printArea') {
@@ -939,15 +940,15 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                     ctx.restore()
 
                     ctx.beginPath()
-                    ctx.fillStyle = '#10B981'
-                    ctx.arc(cp.x, cp.y, 6 / state.scale, 0, Math.PI * 2)
+                    ctx.fillStyle = '#F59E0B' // Orange
+                    ctx.arc(cp.x, cp.y, 8 / state.scale, 0, Math.PI * 2)
                     ctx.fill()
                 } else {
                     const midX = (p1.x + p2.x) / 2
                     const midY = (p1.y + p2.y) / 2
                     ctx.beginPath()
-                    ctx.fillStyle = 'rgba(16, 185, 129, 0.5)'
-                    ctx.arc(midX, midY, 5 / state.scale, 0, Math.PI * 2)
+                    ctx.fillStyle = 'rgba(245, 158, 11, 0.6)' // Orange transparent
+                    ctx.arc(midX, midY, 6 / state.scale, 0, Math.PI * 2)
                     ctx.fill()
                 }
             }
