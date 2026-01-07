@@ -337,7 +337,7 @@ export function createEditorUI(callbacks) {
   // Print Area
   const printAreaSection = document.createElement('div')
   printAreaSection.className = 'pb-4 border-b border-gray-200'
-  printAreaSection.appendChild(createSectionHeader("Area for 'fit' placement"))
+  printAreaSection.appendChild(createSectionHeader("Fit Area"))
   const printAreaBtn = document.createElement('button')
   printAreaBtn.id = 'toggle-print-area'
   printAreaBtn.className = 'w-full py-2 px-3 mb-2 text-sm font-medium rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-700 transition-colors'
@@ -422,7 +422,22 @@ export function createEditorUI(callbacks) {
       <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 10h-10a8 8 0 00-8 8v2M21 10l-6 6m6-6l-6-6" /></svg>
     </button>
   `
-  footer.appendChild(historyControls)
+
+  // Help Button
+  const helpBtn = document.createElement('button')
+  helpBtn.className = 'p-2 bg-white text-gray-500 hover:text-primary-600 rounded-lg border border-gray-200 hover:bg-primary-50 transition-colors'
+  helpBtn.title = 'Show Help Tips'
+  helpBtn.innerHTML = `<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`
+  helpBtn.onclick = () => helpBar.toggle()
+
+  // Container for History + Help
+  const toolsRow = document.createElement('div')
+  toolsRow.className = 'flex justify-between space-x-2'
+  toolsRow.appendChild(historyControls)
+  toolsRow.appendChild(helpBtn)
+
+  footer.appendChild(toolsRow)
+
   historyControls.querySelector('#undo-btn').onclick = onUndo
   historyControls.querySelector('#redo-btn').onclick = onRedo
 
@@ -455,6 +470,11 @@ export function createEditorUI(callbacks) {
   const canvas = document.createElement('canvas')
   canvas.className = 'shadow-lg bg-white'
   mainArea.appendChild(canvas)
+
+  // Help Tips Bar
+  const helpBar = createHelpBar()
+  mainArea.appendChild(helpBar.element)
+
   container.appendChild(mainArea)
 
   // Loading Overlay
@@ -536,7 +556,77 @@ export function createEditorUI(callbacks) {
       resetColorBtn,
       addLayerBtn,
       removeLayerBtn,
-      layerList
+      layerList,
+      helpBar
+    }
+  }
+
+}
+
+
+function createHelpBar() {
+  const bar = document.createElement('div')
+  bar.className = 'absolute top-0 left-0 right-0 bg-gray-900/90 text-white p-3 z-20 flex items-start justify-between shadow-lg backdrop-blur-sm transition-transform duration-300'
+  bar.style.transform = 'translateY(0)'
+
+  const contentDiv = document.createElement('div')
+  contentDiv.className = 'flex-1 mr-4'
+
+  const title = document.createElement('h4')
+  title.className = 'text-sm font-bold mb-1 text-primary-300'
+
+  const textBody = document.createElement('div')
+  textBody.className = 'text-xs text-gray-200 space-y-1 leading-relaxed'
+
+  contentDiv.appendChild(title)
+  contentDiv.appendChild(textBody)
+  bar.appendChild(contentDiv)
+
+  // Close Button
+  const closeBtn = document.createElement('button')
+  closeBtn.className = 'p-1 hover:bg-white/10 rounded-full text-gray-400 hover:text-white transition-colors'
+  closeBtn.innerHTML = `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>`
+
+  closeBtn.onclick = () => {
+    // Determine which mode we are dismissing for? Or just global dismissal?
+    // User asked for "dismissible". Let's use session storage to persist across reloads if desired,
+    // or just local state. For now, local state (DOM removal/hiding).
+    bar.style.transform = 'translateY(-100%)'
+    // Optional: set a flag in sessionStorage
+    sessionStorage.setItem('maskEditorHelpDismissed', 'true')
+  }
+
+  // Check if previously dismissed
+  if (sessionStorage.getItem('maskEditorHelpDismissed') === 'true') {
+    bar.style.display = 'none' // Start hidden
+  }
+
+  bar.appendChild(closeBtn)
+
+  return {
+    element: bar,
+    toggle: () => {
+      const isHidden = bar.style.transform === 'translateY(-100%)' || bar.style.display === 'none'
+      if (isHidden) {
+        bar.style.transform = 'translateY(0)'
+        bar.style.display = 'flex'
+        sessionStorage.removeItem('maskEditorHelpDismissed')
+      } else {
+        bar.style.transform = 'translateY(-100%)'
+        sessionStorage.setItem('maskEditorHelpDismissed', 'true')
+      }
+    },
+    updateContent: (titleText, bodyHtml) => {
+      // Always update content in DOM so it's ready if user restores it.
+      // Visibility is handled by style.display/transform.
+      title.textContent = titleText
+      // Allow HTML for bullet points
+      textBody.innerHTML = bodyHtml
+
+      // Ensure visible if it was hidden via style but not dismissed permanently
+      if (bar.style.transform === 'translateY(-100%)') {
+        // Do we bring it back on tab switch? Usually no if dismissed.
+      }
     }
   }
 }

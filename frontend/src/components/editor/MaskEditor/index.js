@@ -13,6 +13,28 @@ import { fitTransformToMask, generatePreview, fitPrintAreaToMask } from './Trans
 import { getPointAtUV, getShapeBoundingBox, checkMaskCoverage, drawSmoothPath, getUVAtPoint, calculateBoundaryPoints } from './Shared.js'
 import { upscaleMockup, getMockupDetail } from '../../../services/mockupApi.js'
 
+const HELP_TIPS = {
+    clipping: {
+        title: 'Clipping Mask & Layers',
+        content: `
+      <ul class="list-disc pl-3 text-xs opacity-90">
+        <li><strong>Auto-Gen:</strong> Review auto-generated layers & masks to ensure no background is included.</li>
+        <li><strong>Layers:</strong> Separate masks & transformations for different products (e.g. Wall art #1, Wall art #2).</li>
+        <li><strong>Clipping Mask:</strong> Define exactly where the design should appear (or where the product color can be changed). Use Shape Tools to define the mask.</li>
+        <li><strong>Next step:</strong> Open Transformation tab.</li>
+      </ul>`
+    },
+    transform: {
+        title: 'Transformation & Warping',
+        content: `
+      <ul class="list-disc pl-3 text-xs opacity-90">
+        <li><strong>Perspective:</strong> Drag the 4 corners to match the product's surface plane. It shouldn't be smaller than Clipping Mask area.</li>
+        <li><strong>Warping (optional):</strong> Drag edge points to curve the design (useful for cylinders like mugs or tumblers).</li>
+        <li><strong>Fit Area:</strong> Define the "safe zone" for designs using "Fit" placement mode.</li>
+      </ul>`
+    }
+}
+
 export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: initialLayers, onConfigChange, onSave, onCancel, mockup }) => {
     // --- State ---
     const state = {
@@ -706,6 +728,12 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         }
         draw()
         saveEditorState()
+
+        // Update Help Bar
+        const tip = HELP_TIPS[state.mode]
+        if (tip && elements.helpBar) {
+            elements.helpBar.updateContent(tip.title, tip.content)
+        }
     }
 
     function setActiveTransformMode(newMode) {
@@ -1843,6 +1871,11 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         }
     })
     resizeObserver.observe(ui.mainArea)
+
+    // Init Help Content
+    if (ui.elements && ui.elements.helpBar && HELP_TIPS['clipping']) {
+        ui.elements.helpBar.updateContent(HELP_TIPS['clipping'].title, HELP_TIPS['clipping'].content)
+    }
 
     return container
 }
