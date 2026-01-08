@@ -366,6 +366,9 @@ Rules for REWRITING the prompt:
       - "Clean printable area, no existing text, logos, graphics or watermarks."
       - "High quality, photorealistic, 4k."
       - CRITICAL: Scanning for conflicting color descriptions. If the prompt contains "cream", "beige", "off-white", "grey" or similar descriptions for the PRODUCT, YOU MUST REMOVE THEM and replace with "white".
+      - CRITICAL: REMOVE ALL DESCRIPTIONS OF ARTWORK, PRINTS, OR CONTENT ON THE PRODUCT.
+      - Example 1: Remove "featuring a bouquet of flowers", "depicts a minimalist line drawing", "with a logo".
+      - Example 2: The result must simply be "white canvas", "white t-shirt", "blank white mug".
       - Example: Change "cream-colored sweatshirt" to "white sweatshirt". Change "beige hoodie" to "white hoodie".
 
 6. MASKING PRODUCTS:
@@ -381,8 +384,9 @@ Rules for REWRITING the prompt:
 
    B. FOR MERCHANDISE (All other products):
       - Target the product material itself.
+      - CRITICAL FOR WALL ART: If the product is a frame, poster, or wall art, the masking_products MUST BE "canvas" only. DO NOT include "frame".
       - Example 1: If original is "t-shirt", masking_products should be "t-shirt".
-      - Example 2: If original is "wall art", "frame" or "poster", masking_products should be "canvas".
+      - Example 2: If original is "framed poster", masking_products should be "canvas". (NEVER "frame, canvas")
       - Example 3: If original is "mug", masking_products should be "mug".
 
    C. COMBINED (More than one product):
