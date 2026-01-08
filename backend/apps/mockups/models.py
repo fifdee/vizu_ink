@@ -63,6 +63,7 @@ class Mockup(models.Model):
 class MockupLayer(models.Model):
     mockup = models.ForeignKey(Mockup, on_delete=models.CASCADE, related_name='layers')
     mask_image_path = models.CharField(max_length=1024, blank=True, null=True)
+    original_mask_image_path = models.CharField(max_length=1024, blank=True, null=True)
     displacement_map_path = models.CharField(max_length=1024, blank=True, null=True)
     config_json = models.JSONField(default=dict, blank=True)
     order = models.PositiveIntegerField(default=0)
@@ -117,6 +118,7 @@ def cleanup_layer_files(sender, instance, **kwargs):
     """
     keys_to_delete = [
         instance.mask_image_path,
+        instance.original_mask_image_path,
         instance.displacement_map_path,
     ]
     delete_objects_async(keys_to_delete)

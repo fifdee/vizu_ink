@@ -136,6 +136,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             name: `Layer ${index + 1}`,
             config: l.config || {},
             maskImageUrl: l.maskImageUrl,
+            originalMaskImageUrl: l.originalMaskImageUrl,
             maskCanvas: document.createElement('canvas'), // Each layer has its own canvas
             maskBlob: null, // To store new blob
             // Saved state properties
@@ -436,6 +437,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         if (elements.softnessVal) elements.softnessVal.textContent = `${state.edgeSoftness}px`
         if (elements.displacementVal) elements.displacementVal.textContent = String(l.displacementScale !== undefined ? l.displacementScale : 60)
         if (elements.sampleControls) elements.sampleControls.classList.toggle('hidden', !l.enableSampleImage)
+        if (elements.restoreDefaultBtn) elements.restoreDefaultBtn.classList.toggle('hidden', !l.originalMaskImageUrl)
 
         // Load mask image if canvas is empty and we have a url (first load)
         if (l.maskImageUrl && !l.imageLoaded) {
@@ -1166,6 +1168,29 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             draw()
             needsPerspectiveUpdate = true
             requestAnimationFrame(updateTransform)
+        }
+    }
+
+    elements.restoreDefaultBtn.onclick = async () => {
+        const currentLayer = state.layers[state.activeLayerIndex]
+        if (!currentLayer || !currentLayer.originalMaskImageUrl) return
+
+        if (await showConfirm('Restore the auto-generated mask? This will replace your current mask.', 'Restore Default', 'Restore')) {
+            const img = new Image()
+            img.crossOrigin = 'anonymous'
+            img.onload = () => {
+                maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height)
+                maskCtx.drawImage(img, 0, 0, maskCanvas.width, maskCanvas.height)
+                saveEditorState()
+                draw()
+                needsPerspectiveUpdate = true
+                requestAnimationFrame(updateTransform)
+            }
+            img.onerror = () => {
+                console.error('Failed to load original mask image')
+                ui.showToast('Failed to load original mask', 'error')
+            }
+            img.src = currentLayer.originalMaskImageUrl
         }
     }
 

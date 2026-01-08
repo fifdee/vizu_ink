@@ -144,9 +144,16 @@ export function createEditorUI(callbacks) {
   `
   clippingControls.appendChild(softnessSection)
 
-  // Clear Action
+  // Actions
   const clipActions = document.createElement('div')
-  clipActions.className = 'pt-4 border-t border-gray-100'
+  clipActions.className = 'pt-4 border-t border-gray-100 space-y-2'
+
+  const restoreDefaultBtn = document.createElement('button')
+  restoreDefaultBtn.id = 'restore-default-mask'
+  restoreDefaultBtn.className = 'btn-secondary w-full justify-center text-primary-600 hover:bg-primary-50 hover:border-primary-200 hidden'
+  restoreDefaultBtn.textContent = 'Restore to Default'
+  clipActions.appendChild(restoreDefaultBtn)
+
   const clearBtn = document.createElement('button')
   clearBtn.className = 'btn-secondary w-full justify-center text-red-600 hover:bg-red-50 hover:border-red-200'
   clearBtn.textContent = 'Clear Mask'
@@ -550,6 +557,7 @@ export function createEditorUI(callbacks) {
       transformControls,
 
       clearBtn,
+      restoreDefaultBtn,
       perspectiveBtn,
       perspectiveTools,
       resetTransformBtn,

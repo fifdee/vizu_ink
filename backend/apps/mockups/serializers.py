@@ -9,14 +9,18 @@ from apps.common.utils.r2 import generate_presigned_get_url, delete_object
 
 class MockupLayerSerializer(serializers.ModelSerializer):
     mask_image_url = serializers.SerializerMethodField()
+    original_mask_image_url = serializers.SerializerMethodField()
     displacement_map_url = serializers.SerializerMethodField()
 
     class Meta:
         model = MockupLayer
-        fields = ('id', 'mask_image_path', 'mask_image_url', 'displacement_map_path', 'displacement_map_url', 'config_json', 'order')
+        fields = ('id', 'mask_image_path', 'mask_image_url', 'original_mask_image_path', 'original_mask_image_url', 'displacement_map_path', 'displacement_map_url', 'config_json', 'order')
 
     def get_mask_image_url(self, obj):
         return generate_presigned_get_url(obj.mask_image_path)
+
+    def get_original_mask_image_url(self, obj):
+        return generate_presigned_get_url(obj.original_mask_image_path)
 
     def get_displacement_map_url(self, obj):
         return generate_presigned_get_url(obj.displacement_map_path)

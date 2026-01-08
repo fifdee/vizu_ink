@@ -785,6 +785,7 @@ def process_auto_mask_task(mockup_id, masking_products):
                     MockupLayer.objects.create(
                         mockup=mockup,
                         mask_image_path=key,
+                        original_mask_image_path=key,
                         order=i,
                         config_json=default_config
                     )

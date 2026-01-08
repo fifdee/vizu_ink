@@ -1649,7 +1649,7 @@ export const MockupGenerator = () => {
           </svg>
         </div>
         <h3 class="text-lg font-medium text-gray-900 mb-1">Create Custom Template</h3>
-        <p class="text-sm text-gray-500 text-center">Design your own mockup template from scratch.</p>
+        <p class="text-sm text-gray-500 text-center">Design your own mockup template with Vizu assistance.</p>
       `
       createCard.addEventListener('click', async () => {
         // Full screen loading overlay
