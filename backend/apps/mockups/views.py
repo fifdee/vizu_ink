@@ -218,7 +218,7 @@ Describe with EXTREME SPECIFICITY:
 
 3. PRODUCT DETAILS:
    - Product type (t-shirt, mug, etc.)
-   - Describe as WHITE or blank - no text, logos, or graphics
+   - Describe as WHITE or blank - no text, logos, or graphics. If the product is light-colored (cream, beige, off-white, light gray), describe it as "white".
    - Fit/style (slim fit, oversized, etc.)
 
 4. BACKGROUND & LIGHTING:
@@ -357,14 +357,16 @@ Rules for REWRITING the prompt:
 
    A. IF ELECTRONICS (Screens):
       - EXPLICITLY ADD: "The device screen is blank pure white (#FFFFFF) with no content."
-      - EXPLICITLY ADD: "The device body is realistic (silver, black, or grey)."
+      - EXPLICITLY ADD: "The device body is realistic."
       
    B. IF MERCHANDISE (Apparel, Print, Packaging):
-      - EXPLICITLY ADD: "The product material is blank white or very light neutral color."
+      - EXPLICITLY ADD: "The product material is blank white."
    
    C. GENERAL REQUIREMENTS (ADD THESE):
-      - "Clean printable area, no existing text, logos, or graphics."
+      - "Clean printable area, no existing text, logos, graphics or watermarks."
       - "High quality, photorealistic, 4k."
+      - CRITICAL: Scanning for conflicting color descriptions. If the prompt contains "cream", "beige", "off-white", "grey" or similar descriptions for the PRODUCT, YOU MUST REMOVE THEM and replace with "white".
+      - Example: Change "cream-colored sweatshirt" to "white sweatshirt". Change "beige hoodie" to "white hoodie".
 
 6. MASKING PRODUCTS:
    - You must ALSO generate a "masking_products" list.
