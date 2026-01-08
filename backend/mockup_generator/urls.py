@@ -14,6 +14,7 @@ urlpatterns = [
     path('api/auth/registration/', include('dj_rest_auth.registration.urls')),
     path('accounts/', include('allauth.urls')),
     path('api/', include('apps.mockups.urls')),
+    path('api/', include('apps.common.urls')),
     path('api/admin/', include('apps.mockups.admin_urls')),
     path('api/generated/', include('apps.generated.urls')),
     # Redirect to Frontend

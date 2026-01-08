@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     'apps.authentication',
     'apps.mockups',
     'apps.generated',
+    'apps.common',
     
     # Auth
     'allauth',

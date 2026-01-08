@@ -7,6 +7,7 @@ import { ResetPassword } from './components/auth/ResetPassword.js'
 import { MyTemplates } from './components/admin/MyTemplates.js'
 import { MockupCreator } from './components/admin/MockupCreator.js'
 import { MockupEditor } from './components/admin/MockupEditor.js'
+import { AdminFeedback } from './components/admin/AdminFeedback.js'
 import { MockupGenerator } from './components/generator/MockupGenerator.js'
 import { RecentGenerations } from './components/user/RecentGenerations.js'
 import { PrivacyPolicy } from './components/legal/PrivacyPolicy.js'
@@ -115,6 +116,12 @@ export default function App() {
         }
       } else if (hash.startsWith('#mockup-templates')) {
         pageContent = MyTemplates()
+      } else if (hash === '#admin') {
+        if (!isAdmin()) {
+          window.location.hash = '#generator'
+          return
+        }
+        pageContent = AdminFeedback()
       } else if (hash === '#privacy-policy') {
         pageContent = PrivacyPolicy()
       } else if (hash === '#terms-of-use') {

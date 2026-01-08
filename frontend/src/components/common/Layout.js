@@ -1,5 +1,6 @@
 import { isAuthenticated, logout, getUser, isAdmin } from '../../services/auth.js'
 import { openCookieSettings } from './CookieBanner.js'
+import { FeedbackButton } from './FeedbackButton.js'
 
 export const Layout = (content) => {
   const container = document.createElement('div')
@@ -244,6 +245,9 @@ export const Layout = (content) => {
   window.addEventListener('hashchange', updateSidebar)
   // Initial update
   updateSidebar()
+
+  // Add floating feedback button
+  container.appendChild(FeedbackButton())
 
   return container
 }
