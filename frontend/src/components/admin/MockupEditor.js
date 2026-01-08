@@ -290,10 +290,52 @@ function renderEditor(card, mockup, searchParams) {
                 </button>
             </div>
             <div class="p-6 space-y-4">
-                <div>
+                <!-- Tab Navigation -->
+                <div id="ai-tab-nav" class="flex border-b border-gray-200 mb-4">
+                    <button type="button" class="ai-input-tab px-4 py-2 text-sm font-medium border-b-2 border-purple-600 text-purple-600" data-tab="prompt">
+                        Custom Prompt
+                    </button>
+                    <button type="button" class="ai-input-tab px-4 py-2 text-sm font-medium border-b-2 border-transparent text-gray-500 hover:text-gray-700" data-tab="upload">
+                        Upload Image
+                    </button>
+                    <button type="button" class="ai-input-tab px-4 py-2 text-sm font-medium border-b-2 border-transparent text-gray-500 hover:text-gray-700" data-tab="url">
+                        Image URL
+                    </button>
+                </div>
+
+                <!-- Tab Content: Prompt -->
+                <div id="ai-tab-prompt" class="ai-tab-content">
                     <label class="block text-sm font-medium text-gray-700 mb-1">Describe the product</label>
                     <textarea id="ai-prompt" rows="3" class="w-full rounded-lg border-gray-300 focus:ring-purple-500 focus:border-purple-500" placeholder="e.g. A plain white t-shirt on a wooden hanger, studio lighting"></textarea>
                     <p class="text-xs text-gray-500 mt-1">The AI will automatically optimize your prompt for the best mockup results.</p>
+                </div>
+
+                <!-- Tab Content: Upload -->
+                <div id="ai-tab-upload" class="ai-tab-content hidden">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Upload a reference image</label>
+                    <div id="ai-upload-zone" class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-purple-400 cursor-pointer transition-colors">
+                        <input type="file" id="ai-ref-file" accept="image/*" class="hidden" />
+                        <div id="ai-upload-placeholder">
+                            <svg class="w-10 h-10 text-gray-400 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                            <p class="text-sm text-gray-600">Click or drag an image here</p>
+                            <p class="text-xs text-gray-400 mt-1">Max 768x768 (will be resized)</p>
+                        </div>
+                        <div id="ai-upload-preview" class="hidden">
+                            <img id="ai-upload-img" class="max-h-40 mx-auto rounded-lg" />
+                            <button type="button" id="ai-upload-clear" class="text-xs text-red-500 hover:text-red-700 mt-2">Remove</button>
+                        </div>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-2">AI will analyze this image and generate a similar mockup with a blank product.</p>
+                </div>
+
+                <!-- Tab Content: URL -->
+                <div id="ai-tab-url" class="ai-tab-content hidden">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Reference image URL</label>
+                    <input type="url" id="ai-ref-url" class="w-full rounded-lg border-gray-300 focus:ring-purple-500 focus:border-purple-500" placeholder="https://example.com/image.jpg" />
+                    <div id="ai-url-preview" class="mt-3 hidden">
+                        <img id="ai-url-img" class="max-h-40 mx-auto rounded-lg border border-gray-200" />
+                    </div>
+                    <p class="text-xs text-gray-500 mt-2">AI will analyze this image and generate a similar mockup with a blank product.</p>
                 </div>
                 
                 <div id="turnstile-container" class="flex justify-center items-center" style="min-height: 70px;"></div>
@@ -577,6 +619,110 @@ function renderEditor(card, mockup, searchParams) {
     renderTurnstile()
   }
 
+  // --- TAB SWITCHING & IMAGE INPUT HANDLING ---
+  let activeInputTab = 'prompt'
+  let uploadedImageBase64 = null
+
+  const tabButtons = aiGenModal.querySelectorAll('.ai-input-tab')
+  const tabContents = aiGenModal.querySelectorAll('.ai-tab-content')
+  const aiRefFile = aiGenModal.querySelector('#ai-ref-file')
+  const aiUploadZone = aiGenModal.querySelector('#ai-upload-zone')
+  const aiUploadPlaceholder = aiGenModal.querySelector('#ai-upload-placeholder')
+  const aiUploadPreview = aiGenModal.querySelector('#ai-upload-preview')
+  const aiUploadImg = aiGenModal.querySelector('#ai-upload-img')
+  const aiUploadClear = aiGenModal.querySelector('#ai-upload-clear')
+  const aiRefUrl = aiGenModal.querySelector('#ai-ref-url')
+  const aiUrlPreview = aiGenModal.querySelector('#ai-url-preview')
+  const aiUrlImg = aiGenModal.querySelector('#ai-url-img')
+
+  // Tab switching
+  tabButtons.forEach(btn => {
+    btn.onclick = () => {
+      const tab = btn.dataset.tab
+      activeInputTab = tab
+
+      // Update button styles
+      tabButtons.forEach(b => {
+        b.classList.remove('border-purple-600', 'text-purple-600')
+        b.classList.add('border-transparent', 'text-gray-500')
+      })
+      btn.classList.remove('border-transparent', 'text-gray-500')
+      btn.classList.add('border-purple-600', 'text-purple-600')
+
+      // Show/hide content
+      tabContents.forEach(content => content.classList.add('hidden'))
+      aiGenModal.querySelector(`#ai-tab-${tab}`).classList.remove('hidden')
+    }
+  })
+
+  // File upload zone click
+  aiUploadZone.onclick = () => aiRefFile.click()
+
+  // File upload handler
+  aiRefFile.onchange = async (e) => {
+    const file = e.target.files[0]
+    if (!file) return
+
+    try {
+      // Read and resize
+      const reader = new FileReader()
+      reader.onload = async (evt) => {
+        const resized = await resizeImageToMax(evt.target.result, 768)
+        uploadedImageBase64 = resized
+        aiUploadImg.src = resized
+        aiUploadPlaceholder.classList.add('hidden')
+        aiUploadPreview.classList.remove('hidden')
+      }
+      reader.readAsDataURL(file)
+    } catch (err) {
+      console.error('Upload error:', err)
+    }
+  }
+
+  // Clear upload
+  aiUploadClear.onclick = (e) => {
+    e.stopPropagation()
+    uploadedImageBase64 = null
+    aiRefFile.value = ''
+    aiUploadPlaceholder.classList.remove('hidden')
+    aiUploadPreview.classList.add('hidden')
+  }
+
+  // URL preview on blur
+  aiRefUrl.onblur = () => {
+    const url = aiRefUrl.value.trim()
+    if (url && url.startsWith('http')) {
+      aiUrlImg.src = url
+      aiUrlImg.onload = () => aiUrlPreview.classList.remove('hidden')
+      aiUrlImg.onerror = () => aiUrlPreview.classList.add('hidden')
+    } else {
+      aiUrlPreview.classList.add('hidden')
+    }
+  }
+
+  // Resize image utility
+  async function resizeImageToMax(dataUrl, maxSize) {
+    return new Promise((resolve) => {
+      const img = new Image()
+      img.onload = () => {
+        let { width, height } = img
+        if (Math.max(width, height) > maxSize) {
+          const ratio = maxSize / Math.max(width, height)
+          width = Math.round(width * ratio)
+          height = Math.round(height * ratio)
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+        const ctx = canvas.getContext('2d')
+        ctx.drawImage(img, 0, 0, width, height)
+        resolve(canvas.toDataURL('image/png'))
+      }
+      img.src = dataUrl
+    })
+  }
+
+
   closeAiGenBtn.onclick = () => {
     aiGenModal.classList.add('hidden')
     aiGenPreview.classList.add('hidden')
@@ -601,12 +747,34 @@ function renderEditor(card, mockup, searchParams) {
   }
 
   aiGenerateSubmit.onclick = async () => {
-    const prompt = aiPromptInput.value.trim()
-    if (!prompt) {
-      aiGenError.textContent = 'Please enter a description.'
-      aiGenError.classList.remove('hidden')
-      return
+    // Build payload based on active tab
+    let payload = { turnstile_token: turnstileToken }
+
+    if (activeInputTab === 'prompt') {
+      const prompt = aiPromptInput.value.trim()
+      if (!prompt) {
+        aiGenError.textContent = 'Please enter a description.'
+        aiGenError.classList.remove('hidden')
+        return
+      }
+      payload.prompt = prompt
+    } else if (activeInputTab === 'upload') {
+      if (!uploadedImageBase64) {
+        aiGenError.textContent = 'Please upload an image.'
+        aiGenError.classList.remove('hidden')
+        return
+      }
+      payload.reference_image = uploadedImageBase64
+    } else if (activeInputTab === 'url') {
+      const url = aiRefUrl.value.trim()
+      if (!url || !url.startsWith('http')) {
+        aiGenError.textContent = 'Please enter a valid image URL.'
+        aiGenError.classList.remove('hidden')
+        return
+      }
+      payload.reference_image_url = url
     }
+
     if (!turnstileToken) {
       aiGenError.textContent = 'Please complete the security check.'
       aiGenError.classList.remove('hidden')
@@ -614,7 +782,7 @@ function renderEditor(card, mockup, searchParams) {
     }
 
     aiGenerateSubmit.disabled = true
-    aiGenerateSubmit.innerHTML = `<div class="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div> Starting...`
+    aiGenerateSubmit.innerHTML = `<div class="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div> ${activeInputTab === 'prompt' ? 'Starting...' : 'Analyzing image...'}`
     aiGenError.classList.add('hidden')
 
     // Status element
@@ -625,7 +793,7 @@ function renderEditor(card, mockup, searchParams) {
       aiGenStatus.className = 'text-center text-gray-600 text-sm mt-2'
       aiGenerateSubmit.parentNode.insertBefore(aiGenStatus, aiGenerateSubmit.nextSibling)
     }
-    aiGenStatus.textContent = 'Initializing...'
+    aiGenStatus.textContent = activeInputTab === 'prompt' ? 'Initializing...' : 'AI is analyzing your reference image...'
     aiGenStatus.classList.remove('hidden')
 
     try {
@@ -635,7 +803,7 @@ function renderEditor(card, mockup, searchParams) {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${localStorage.getItem('access_token')}`
         },
-        body: JSON.stringify({ prompt, turnstile_token: turnstileToken })
+        body: JSON.stringify(payload)
       })
 
       const data = await res.json()
@@ -668,6 +836,11 @@ function renderEditor(card, mockup, searchParams) {
             aiGeneratedImg.src = statusData.image_url
             aiGenPreview.classList.remove('hidden')
             aiGenerateSubmit.classList.add('hidden')
+
+            // Hide input elements when showing preview
+            aiGenModal.querySelector('#ai-tab-nav').classList.add('hidden')
+            tabContents.forEach(tc => tc.classList.add('hidden'))
+            aiGenModal.querySelector('#turnstile-container').classList.add('hidden')
 
             // Expand modal
             aiModalContent.classList.remove('max-w-lg')
@@ -743,6 +916,11 @@ function renderEditor(card, mockup, searchParams) {
     // Reset size
     aiModalContent.classList.remove('max-w-5xl')
     aiModalContent.classList.add('max-w-lg')
+
+    // Restore input elements - show tab nav and active tab content
+    aiGenModal.querySelector('#ai-tab-nav').classList.remove('hidden')
+    aiGenModal.querySelector(`#ai-tab-${activeInputTab}`).classList.remove('hidden')
+    aiGenModal.querySelector('#turnstile-container').classList.remove('hidden')
 
     turnstileToken = null
 

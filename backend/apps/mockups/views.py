@@ -180,8 +180,132 @@ import boto3
 import json
 import uuid
 import threading
+import base64
+from io import BytesIO
+from PIL import Image
 from django.conf import settings
 from rest_framework.views import APIView
+
+
+def describe_image_for_mockup(image_base64):
+    """
+    Use Nova Lite vision to describe an image for mockup generation.
+    Returns a prompt string suitable for image generation.
+    """
+    try:
+        bedrock = boto3.client(
+            service_name='bedrock-runtime',
+            region_name=settings.AWS_REGION_NAME,
+            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY
+        )
+
+        system_prompt = """You are an AI assistant that creates PRECISE image descriptions for AI image generation to recreate similar compositions.
+
+CRITICAL: Your description must enable an AI image generator to create an image that closely matches the EXACT composition, framing, and pose of the original.
+
+Describe with EXTREME SPECIFICITY:
+
+1. FRAMING & CROPPING:
+   - What parts of the subject are visible/cut off? (e.g., "cropped at mid-thigh", "head cropped above eyes", "full body visible")
+   - How much of the frame does the subject fill? (e.g., "subject fills 80% of frame height")
+   - Is it a close-up, medium shot, or full shot?
+
+2. POSE & BODY POSITION:
+   - Exact arm positions (e.g., "arms hanging at sides", "hands in front pockets", "arms bent at elbows")
+   - Body orientation (facing camera, 3/4 turn, side profile)
+   - Weight distribution and stance
+
+3. PRODUCT DETAILS:
+   - Product type (t-shirt, mug, etc.)
+   - Describe as WHITE or blank - no text, logos, or graphics
+   - Fit/style (slim fit, oversized, etc.)
+
+4. BACKGROUND & LIGHTING:
+   - Background type and color
+   - Lighting direction and quality
+   - Overall mood
+
+5. CAMERA:
+   - Angle (eye level, slightly above, below)
+   - Distance from subject
+
+Output a SINGLE detailed paragraph optimized for AI image generation.
+Do NOT mention any text, logos, or graphics on the product."""
+
+        # Nova Lite with vision
+        model_id = "amazon.nova-lite-v1:0"
+        
+        body = json.dumps({
+            "inferenceConfig": {
+                "max_new_tokens": 500
+            },
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "image": {
+                                "format": "png",
+                                "source": {"bytes": image_base64}
+                            }
+                        },
+                        {
+                            "text": "Describe this product mockup image for AI image generation."
+                        }
+                    ]
+                }
+            ],
+            "system": [{"text": system_prompt}]
+        })
+
+        response = bedrock.invoke_model(
+            modelId=model_id,
+            body=body
+        )
+
+        response_body = json.loads(response.get('body').read())
+        description = response_body.get('output', {}).get('message', {}).get('content', [])[0].get('text', '').strip()
+        
+        return description
+
+    except Exception as e:
+        print(f"Image description error: {e}")
+        raise Exception(f"Failed to analyze image: {str(e)}")
+
+
+def resize_image_for_vision(image_base64, max_size=768):
+    """
+    Resize image to max dimensions while maintaining aspect ratio.
+    Returns base64 string (without data URI prefix).
+    """
+    try:
+        # Decode base64
+        if ',' in image_base64:
+            image_base64 = image_base64.split(',')[1]
+        
+        image_data = base64.b64decode(image_base64)
+        img = Image.open(BytesIO(image_data))
+        
+        # Convert to RGB if necessary
+        if img.mode in ('RGBA', 'P'):
+            img = img.convert('RGB')
+        
+        # Resize if larger than max_size
+        if max(img.width, img.height) > max_size:
+            ratio = max_size / max(img.width, img.height)
+            new_size = (int(img.width * ratio), int(img.height * ratio))
+            img = img.resize(new_size, Image.LANCZOS)
+        
+        # Encode back to base64
+        buffer = BytesIO()
+        img.save(buffer, format='PNG')
+        return base64.b64encode(buffer.getvalue()).decode('utf-8')
+        
+    except Exception as e:
+        print(f"Image resize error: {e}")
+        raise Exception(f"Failed to process image: {str(e)}")
+
 
 def process_generation_task(task_id, prompt, turnstile_token, remote_ip):
     try:
@@ -319,7 +443,9 @@ Rules for REWRITING the prompt:
                 return
             
             task.refactored_prompt = refactored_prompt
+            print(f'Refactored prompt: {refactored_prompt}')            
             task.masking_products = masking_products
+            print(f'Masking products: {masking_products}')
             task.save()
 
         except Exception as e:
@@ -389,10 +515,39 @@ class GenerateImageAPIView(APIView):
 
     def post(self, request):
         prompt = request.data.get('prompt')
+        reference_image = request.data.get('reference_image')  # base64
+        reference_image_url = request.data.get('reference_image_url')
         turnstile_token = request.data.get('turnstile_token')
 
-        if not prompt or not turnstile_token:
-            return Response({'error': 'Prompt and Turnstile token are required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not turnstile_token:
+            return Response({'error': 'Turnstile token is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Must have either prompt or reference image
+        if not prompt and not reference_image and not reference_image_url:
+            return Response({'error': 'Prompt or reference image is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # If reference image provided, describe it to get a prompt
+        if reference_image or reference_image_url:
+            try:
+                image_base64 = None
+                
+                if reference_image:
+                    # Direct base64 upload
+                    image_base64 = resize_image_for_vision(reference_image)
+                elif reference_image_url:
+                    # Fetch from URL
+                    img_response = requests.get(reference_image_url, timeout=10)
+                    if img_response.status_code != 200:
+                        return Response({'error': 'Failed to fetch reference image from URL.'}, status=status.HTTP_400_BAD_REQUEST)
+                    image_base64 = base64.b64encode(img_response.content).decode('utf-8')
+                    image_base64 = resize_image_for_vision(image_base64)
+                
+                # Describe the image using Nova Lite
+                prompt = describe_image_for_mockup(image_base64)
+                print(f'Described image: {prompt}')
+                
+            except Exception as e:
+                return Response({'error': f'Failed to process reference image: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
 
         # Create Task
         task = GenerationTask.objects.create(prompt=prompt)
@@ -664,101 +819,111 @@ def process_auto_mask_task(mockup_id, masking_products):
             print(f"DEBUG: Masking Products: {masking_products}")
             print(f"DEBUG: Base Image URL (Upscaled locally): {signed_url}")
 
-            rw_body = [
-                {
-                    "taskType": "imageInference",
-                    "numberResults": 1,
-                    "outputFormat": "WEBP",
-                    "width": 1024,
-                    "height": 1024,
-                    "includeCost": True,
-                    "outputType": [
-                    "URL"
-                    ],
-                    "inputs": {
-                    "referenceImages": [signed_url],
-                    },
-                    "safety": {
-                    "checkContent": False
-                    },
-                    "providerSettings": {
-                    "prunaai": {
-                        "turbo": True
-                    }
-                    },
-                    "model": "prunaai:2@1",
-                    "positivePrompt": f"Change color of white areas of {masking_products} to flat 2D silhouette, pure #00FF00 green, on pure #000000 black background.",
-                    "taskUUID": str(uuid.uuid4())
-                }
+            # Split products into list for individual mask generation
+            product_list = [p.strip() for p in masking_products.split(',') if p.strip()]
+            print(f"DEBUG: Product list: {product_list}")
 
-                # {
-                #     "taskType": "imageInference",
-                #     "numberResults": 1,
-                #     "outputFormat": "WEBP",
-                #     "width": 1024,
-                #     "height": 1024,
-                #     "CFGScale": 3.5,
-                #     "scheduler": "FlowMatchEulerDiscreteScheduler",
-                #     "includeCost": True,
-                #     "outputType": [
-                #     "URL"
-                #     ],
-                #     "inputs": {
-                #     "referenceImages": [
-                #         signed_url
-                #     ]
-                #     },
-                #     "acceleration": "high",
-                #     "model": "runware:400@1",
-                #     "positivePrompt": f"{masking_prompt}, everything else pure white, no highlights, no glare, no shadows, white background",
-                #     "taskUUID": str(uuid.uuid4())
-                # }
-            ]
+            # Function to generate mask for a single product
+            def generate_mask_for_product(product, product_index):
+                try:
+                    rw_body = [
+                        {
+                            "taskType": "imageInference",
+                            "numberResults": 1,
+                            "outputFormat": "WEBP",
+                            "width": 1024,
+                            "height": 1024,
+                            "includeCost": True,
+                            "outputType": ["URL"],
+                            "inputs": {
+                                "referenceImages": [signed_url],
+                            },
+                            "safety": {"checkContent": False},
+                            "providerSettings": {
+                                "prunaai": {"turbo": True}
+                            },
+                            "model": "prunaai:2@1",
+                            "positivePrompt": f"Change color of white areas of {product} to flat 2D silhouette, pure #00FF00 green, on pure #000000 black background.",
+                            "taskUUID": str(uuid.uuid4())
+                        }
+                    ]
+
+                    rw_res = requests.post(runware_url, json=rw_body, headers=headers).json()
+                    
+                    if 'data' not in rw_res or len(rw_res['data']) == 0:
+                        print(f"DEBUG: Runware Error for {product}: {rw_res}")
+                        return None
+                    
+                    variant_url = rw_res['data'][0].get('imageURL')
+                    print(f"DEBUG: Variant URL for {product}: {variant_url}")
+                    
+                    # Download variant
+                    variant_path = os.path.join(temp_dir, f'variant_{product_index}.webp')
+                    r = requests.get(variant_url)
+                    with open(variant_path, 'wb') as f:
+                        f.write(r.content)
+                    
+                    # Generate masks for this product
+                    masks_dir = os.path.join(temp_dir, f'masks_{product_index}')
+                    os.makedirs(masks_dir, exist_ok=True)
+                    
+                    context = {
+                        'tags': mockup.tags,
+                        'products': product  # Single product
+                    }
+                    
+                    mask_files = generate_and_split_masks(base_img_path, variant_path, masks_dir, context, upscale_needed=False)
+                    
+                    # Tag each mask with the product name
+                    for mf in mask_files:
+                        mf['product'] = product
+                    
+                    return mask_files
+                    
+                except Exception as e:
+                    print(f"Error generating mask for {product}: {e}")
+                    return None
+
+            # Run mask generation for all products in parallel
+            from concurrent.futures import ThreadPoolExecutor, as_completed
+            
+            all_mask_files = []
+            
+            with ThreadPoolExecutor(max_workers=len(product_list)) as executor:
+                future_to_product = {
+                    executor.submit(generate_mask_for_product, product, idx): product 
+                    for idx, product in enumerate(product_list)
+                }
+                
+                for future in as_completed(future_to_product):
+                    product = future_to_product[future]
+                    try:
+                        result = future.result()
+                        if result:
+                            all_mask_files.extend(result)
+                            print(f"DEBUG: Got {len(result)} mask(s) for {product}")
+                    except Exception as e:
+                        print(f"DEBUG: Exception for {product}: {e}")
+            
+            if not all_mask_files:
+                print("No masks detected for any product")
+                mockup.auto_mask_status = 'failed'
+                mockup.layers.all().delete()
+                mockup.save()
+                return
+            
+            print(f"DEBUG: Total masks collected: {len(all_mask_files)}")
             
             try:
-                rw_res = requests.post(runware_url, json=rw_body, headers=headers).json()
-                
-                if 'data' not in rw_res or len(rw_res['data']) == 0:
-                     print(f"DEBUG: Runware Error Response: {rw_res}")
-                     raise Exception(f"Runware failed: {rw_res.get('errors')}")
-                     
-                variant_url = rw_res['data'][0].get('imageURL')
-                print(f"DEBUG: Variant Image URL: {variant_url}")
-                
-                # Download Variant
-                variant_path = os.path.join(temp_dir, 'variant.webp')
-                
-                r = requests.get(variant_url)
-                with open(variant_path, 'wb') as f:
-                    f.write(r.content)
-                
-                # 3. Generate Masks (Using ORIGINAL Images)
-                masks_dir = os.path.join(temp_dir, 'masks')
-                os.makedirs(masks_dir, exist_ok=True)
-                
-                context = {
-                    'tags': mockup.tags,
-                    'products': masking_products
-                }
-                
-                # Use original paths
-                mask_files = generate_and_split_masks(base_img_path, variant_path, masks_dir, context, upscale_needed=False)
-                
-                if not mask_files:
-                    print("No masks detected")
-                    mockup.auto_mask_status = 'failed' # Or completed with warning?
-                    mockup.layers.all().delete() # Logic from synchronous version
-                    mockup.save()
-                    return
-                
-                # delete existing layers?
+                # delete existing layers
                 mockup.layers.all().delete()
                 
                 # 4. Upload Masks and Create Layers
-                for i, mask_data in enumerate(mask_files):
+                for i, mask_data in enumerate(all_mask_files):
                     mask_path = mask_data['path']
                     quad = mask_data['quad']
                     print_area = mask_data.get('print_area')
+                    product_name = mask_data.get('product', '')
                     
                     # Upload
                     with open(mask_path, 'rb') as f:
@@ -789,6 +954,7 @@ def process_auto_mask_task(mockup_id, masking_products):
                         order=i,
                         config_json=default_config
                     )
+                    print(f"DEBUG: Created layer {i} for product: {product_name}")
                 
                 mockup.auto_mask_status = 'completed'
                 mockup.save()
