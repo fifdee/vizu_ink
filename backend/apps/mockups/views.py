@@ -643,14 +643,15 @@ class GenerateTagsAPIView(APIView):
             )
 
             user_prompt = """
-            Analyze this product image to generate SEO metadata for a "Mockup Generator" website.
+            Analyze this product mockup image to generate SEO metadata for a "Mockup Generator" website.
             
-            IMPORTANT: Identify what type of product is shown (t-shirt, mug, phone case, hoodie, poster, etc.) and generate relevant metadata for THAT specific product.
+            IMPORTANT: This image may contain MULTIPLE products (e.g., a person wearing a t-shirt while holding a mug). 
+            Carefully identify ALL distinct products that could have designs printed on them and include tags for EACH product.
             
             Return a JSON object with the following fields:
-            1. "tags": A comprehensive list of 10-20 relevant keywords describing the product, style, color, material, use case, and target audience. Example for a t-shirt: ["t-shirt", "tee", "apparel", "clothing", "white", "crew neck", "cotton", "casual", "unisex", "streetwear", "fashion", "blank", "printable", "POD", "dropshipping"]. Be specific to what you see.
-            2. "seo_title": A catchy, SEO-friendly title that describes the ACTUAL product shown. Max 60 chars.
-            3. "seo_description": A compelling description for search results about the ACTUAL product. Max 160 chars.
+            1. "tags": A comprehensive list of 15-25 relevant keywords covering ALL products seen. For each product include its type, style, color, material. Also include general terms like the setting, mood, and use cases. Example for an image with t-shirt AND mug: ["t-shirt", "tee", "apparel", "mug", "cup", "drinkware", "coffee", "combo", "bundle", "white", "casual", "lifestyle", "model", "POD", "print on demand", "dropshipping", "mockup"]. Be thorough and include every distinct product.
+            2. "seo_title": A catchy, SEO-friendly title mentioning ALL main products. Max 60 chars. Example: "T-Shirt and Mug Mockup Bundle - Lifestyle Scene"
+            3. "seo_description": A description for search results covering all products shown. Max 160 chars.
             
             Ensure the output is valid JSON. Do not include markdown formatting like ```json.
             """
