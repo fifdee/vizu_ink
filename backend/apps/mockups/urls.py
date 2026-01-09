@@ -4,15 +4,16 @@ URL configuration for public mockups.
 from rest_framework.routers import DefaultRouter
 from django.urls import path, include
 from .views import (
-    PublicMockupViewSet, 
-    MockupViewSet, 
-    GenerateImageAPIView, 
-    GenerateTagsAPIView, 
+    PublicMockupViewSet,
+    MockupViewSet,
+    GenerateImageAPIView,
+    GenerateTagsAPIView,
     GetGenerationStatusAPIView,
     UploadUrlView,
     UploadUrlView,
     UpscaleMockupView,
-    AutoMaskAPIView
+    AutoMaskAPIView,
+    PublicMockupDetailView,
 )
 
 router = DefaultRouter()
@@ -22,7 +23,8 @@ router.register(r'my-mockups', MockupViewSet, basename='my-mockups')
 urlpatterns = [
     path('', include(router.urls)),
     path('generate-image/', GenerateImageAPIView.as_view(), name='generate-image'),
-    path('generate-image/status/<uuid:task_id>/', GetGenerationStatusAPIView.as_view(), name='generate-image-status'),
+    path('mockups/templates/<str:identifier>/', PublicMockupDetailView.as_view(), name='public-mockup-detail'),
+    path('generated/status/<uuid:task_id>/', GetGenerationStatusAPIView.as_view(), name='generation_status'),
     path('generate-tags/', GenerateTagsAPIView.as_view(), name='generate-tags'),
     path('upload-url/', UploadUrlView.as_view(), name='upload-url'),
     path('mockups/<int:pk>/upscale/', UpscaleMockupView.as_view(), name='upscale-mockup'),

@@ -7,7 +7,21 @@ from django.views.generic import RedirectView
 from django.conf import settings
 from django.conf.urls.static import static
 
+from django.contrib.sitemaps.views import sitemap
+from apps.mockups.sitemaps import MockupSitemap
+from apps.mockups.views_seo import robots_txt, social_share_template, social_share_home
+
+sitemaps = {
+    'mockups': MockupSitemap,
+}
+
 urlpatterns = [
+    # SEO
+    path('sitemap.xml', sitemap, {'sitemaps': sitemaps}, name='django.contrib.sitemaps.views.sitemap'),
+    path('robots.txt', robots_txt, name='robots_txt'),
+    path('share/template/<str:identifier>/', social_share_template, name='social_share_template'),
+    path('share/home/', social_share_home, name='social_share_home'),
+
     # trigger reload
     path('admin/', admin.site.urls),
     path('api/auth/', include('dj_rest_auth.urls')),

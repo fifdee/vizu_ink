@@ -584,6 +584,13 @@ class GetGenerationStatusAPIView(APIView):
 
 
 class GenerateTagsAPIView(APIView):
+    """
+    Analyzes the mockup image using Bedrock Nova Lite to generate:
+    1. Tags
+    2. SEO Title
+    3. SEO Description
+    4. Auto-generated Slug
+    """
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
@@ -635,7 +642,15 @@ class GenerateTagsAPIView(APIView):
                 aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY
             )
 
-            user_prompt = "Analyze this product image and provide a comma-separated list of relevant tags. Include product type, synonyms, material, occasion, style, and any other relevant descriptors. Return ONLY the comma-separated list of tags, nothing else."
+            user_prompt = """
+            Analyze this product image to generate SEO metadata for a "Mockup Generator" website.
+            Return a JSON object with the following fields:
+            1. "tags": A list of strings (keywords like "mug", "white", "minimalist", "coffee").
+            2. "seo_title": A catchy, SEO-friendly title (e.g., "Minimalist White Coffee Mug Mockup - High Resolution"). Max 60 chars.
+            3. "seo_description": A compelling description for search results (e.g., "Create professional mug mockups with this high-quality, blank white coffee mug template. Perfect for POD businesses."). Max 160 chars.
+            
+            Ensure the output is valid JSON. Do not include markdown formatting like ```json.
+            """
 
             # Nova Lite model ID
             model_id = "amazon.nova-lite-v1:0"
@@ -644,7 +659,7 @@ class GenerateTagsAPIView(APIView):
             def get_payload(fmt):
                 return json.dumps({
                     "inferenceConfig": {
-                        "max_new_tokens": 300
+                        "max_new_tokens": 1000
                     },
                     "messages": [
                         {
@@ -663,7 +678,7 @@ class GenerateTagsAPIView(APIView):
                     body=get_payload(ext)
                 )
             except bedrock.exceptions.ValidationException as e:
-                # Handle format mismatch: "The detected file MIME type image/jpeg does not match the expected type image/webp"
+                # Handle format mismatch logic
                 error_msg = str(e)
                 if "detected file MIME type" in error_msg:
                     import re
@@ -682,16 +697,95 @@ class GenerateTagsAPIView(APIView):
                     raise e
 
             response_body = json.loads(response.get('body').read())
-            tags_text = response_body.get('output', {}).get('message', {}).get('content', [])[0].get('text', '').strip()
+            content_text = response_body.get('output', {}).get('message', {}).get('content', [])[0].get('text', '').strip()
             
-            # Clean up tags
-            tags = [t.strip() for t in tags_text.split(',') if t.strip()]
+            # Remove potential markdown code blocks
+            if content_text.startswith('```json'):
+                content_text = content_text[7:]
+            if content_text.endswith('```'):
+                content_text = content_text[:-3]
+            
+            data = json.loads(content_text.strip())
+            
+            tags = data.get('tags', [])
+            seo_title = data.get('seo_title', '')
+            seo_description = data.get('seo_description', '')
+            
+            # Save to Mockup
+            mockup.tags = tags
+            mockup.seo_title = seo_title
+            mockup.seo_description = seo_description
+            mockup.save() # This will trigger slug generation
 
-            return Response({'tags': tags})
+            return Response({
+                'tags': tags,
+                'seo_title': seo_title,
+                'seo_description': seo_description,
+                'slug': mockup.slug
+            })
 
         except Exception as e:
-            print(f"Tag Generation Error: {e}")
+            print(f"SEO Data Generation Error: {e}")
             return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class PublicMockupDetailView(APIView):
+    """
+    Public API to retrieve single mockup details by ID or Slug.
+    Used for the Public Template Page (SEO).
+    """
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request, identifier):
+        try:
+            # Try by ID (integer)
+            if identifier.isdigit():
+                mockup = Mockup.objects.get(id=int(identifier), is_public=True, status='approved')
+            else:
+                # Try by Slug
+                mockup = Mockup.objects.get(slug=identifier, is_public=True, status='approved')
+        except Mockup.DoesNotExist:
+            print(f"Template not found for identifier: {identifier}. Returning 404.")
+            return Response({'error': 'Template not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        # Build response with all necessary data for display & generating
+        
+        # Helper to sign URLs
+        def sign_if_path(path):
+            if not path: return None
+            # If it's already a full URL, return it
+            if path.startswith('http'): return path
+            # Otherwise sign it
+            # Otherwise sign it
+            from apps.common.utils.r2 import generate_presigned_get_url
+            return generate_presigned_get_url(path)
+
+        data = {
+            'id': mockup.id,
+            'slug': mockup.slug,
+            'title': mockup.seo_title or f"Mockup #{mockup.id}",
+            'description': mockup.seo_description,
+            'tags': mockup.tags,
+            'image_url': sign_if_path(mockup.upscaled_base_image_path) or sign_if_path(mockup.medium_base_image_path) or sign_if_path(mockup.base_image_path),
+            'thumbnail_url': sign_if_path(mockup.thumbnail_path),
+            'preview_thumbnail_url': sign_if_path(mockup.preview_thumbnail_path),
+            'creator': {
+                'username': mockup.creator.username,
+                'id': mockup.creator.id
+            },
+            'created_at': mockup.created_at,
+            'layers': [], # Don't really need layer config for viewing, but maybe for "Use Template"?
+            # Actually, to "Use Template", the frontend just needs the ID to load into generator.
+        }
+        
+        # Add basic layer info just in case
+        for layer in mockup.layers.all():
+            data['layers'].append({
+                'order': layer.order,
+                'type': layer.config_json.get('type', 'unknown')
+            })
+
+        return Response(data)
 from apps.common.utils.r2 import generate_presigned_put_url
 
 class UploadUrlView(APIView):

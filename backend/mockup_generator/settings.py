@@ -32,6 +32,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'django.contrib.sites',
+    'django.contrib.sitemaps',
 
     # Third party apps
     'rest_framework',
@@ -262,9 +263,11 @@ ACCOUNT_CONFIRM_EMAIL_ON_GET = True       # Kliknięcie w link od razu weryfikuj
 ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True # Log user in after confirmation
 
 # 3. Przekierowania (Frontend URL)
-LOGIN_URL = 'http://localhost:5173/#login'
-ACCOUNT_EMAIL_CONFIRMATION_AUTHENTICATED_REDIRECT_URL = 'http://localhost:5173/'
-ACCOUNT_EMAIL_CONFIRMATION_ANONYMOUS_REDIRECT_URL = 'http://localhost:5173/#login?confirmed=true'
+# 3. Przekierowania (Frontend URL)
+FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:5173')
+LOGIN_URL = f'{FRONTEND_URL}/#login'
+ACCOUNT_EMAIL_CONFIRMATION_AUTHENTICATED_REDIRECT_URL = f'{FRONTEND_URL}/'
+ACCOUNT_EMAIL_CONFIRMATION_ANONYMOUS_REDIRECT_URL = f'{FRONTEND_URL}/#login?confirmed=true'
 PASSWORD_RESET_CONFIRM_URL = 'password-reset/confirm/{uid}/{token}' # Frontend route
 
 # 4. Integracja z dj-rest-auth

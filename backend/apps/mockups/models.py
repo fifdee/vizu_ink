@@ -7,6 +7,7 @@ from PIL import Image
 import io
 import uuid
 from django.core.files.base import ContentFile
+from django.utils.text import slugify
 
 
 class Mockup(models.Model):
@@ -43,12 +44,35 @@ class Mockup(models.Model):
     upscale_status = models.CharField(max_length=20, choices=UPSCALE_STATUS_CHOICES, default='original')
     auto_mask_status = models.CharField(max_length=20, choices=AUTO_MASK_STATUS_CHOICES, default='idle')
 
+    # SEO Fields
+    seo_title = models.CharField(max_length=255, blank=True)
+    seo_description = models.TextField(blank=True)
+    slug = models.SlugField(max_length=255, unique=True, blank=True, null=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     favorites = models.ManyToManyField(User, related_name='favorite_mockups', blank=True)
 
     def __str__(self):
         return f"Mockup {self.id}"
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            # Generate slug from seo_title if available, otherwise from ID (will need to save first or use UUID if ID is None)
+            # Since ID is auto-increment and might be None on first save, we might need a 2-step save or use UUID.
+            # However, simpler approach: if seo_title exists, slugify it.
+            # If not, we might generate it later or use a default.
+            if self.seo_title:
+                base_slug = slugify(self.seo_title)
+                unique_slug = base_slug
+                counter = 1
+                while Mockup.objects.filter(slug=unique_slug).exclude(id=self.id).exists():
+                    unique_slug = f"{base_slug}-{counter}"
+                    counter += 1
+                self.slug = unique_slug
+            # If still no slug (no seo_title), we can leave it null for now or handle it when updated.
+
+        super().save(*args, **kwargs)
 
     class Meta:
         ordering = ['-created_at']

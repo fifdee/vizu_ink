@@ -11,6 +11,11 @@ export const getPublicMockups = async (params = {}) => {
   return response.data
 }
 
+export const getPublicMockupDetail = async (id) => {
+  const response = await api.get(`/mockups/${id}/`)
+  return response.data
+}
+
 export const getMockupDetail = async (id) => {
   const response = await api.get(`${getBaseUrl()}${id}/`)
   return response.data

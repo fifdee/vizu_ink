@@ -14,6 +14,8 @@ import { PrivacyPolicy } from './components/legal/PrivacyPolicy.js'
 import { TermsOfUse } from './components/legal/TermsOfUse.js'
 import { Layout } from './components/common/Layout.js'
 import { CookieBanner } from './components/common/CookieBanner.js'
+import { PublicTemplatePage } from './components/public/PublicTemplatePage.js'
+import { SEO } from './services/seo.js'
 
 export default function App() {
   // Check session on load (for auto-login via cookie)
@@ -40,7 +42,9 @@ export default function App() {
       hash !== '#register' &&
       hash !== '#register' &&
       hash !== '#privacy-policy' &&
+      hash !== '#privacy-policy' &&
       hash !== '#terms-of-use' &&
+      !hash.startsWith('#templates/') &&
       !hash.startsWith('#password-reset')) {
 
       // Default unauth behavior: go to login
@@ -124,12 +128,38 @@ export default function App() {
         pageContent = AdminFeedback()
       } else if (hash === '#privacy-policy') {
         pageContent = PrivacyPolicy()
+      } else if (hash === '#privacy-policy') {
+        pageContent = PrivacyPolicy()
       } else if (hash === '#terms-of-use') {
         pageContent = TermsOfUse()
+      } else if (hash.startsWith('#templates/')) {
+        const slug = hash.split('/')[1]
+        if (slug) {
+          // Public page handles its own layout (fullscreen but with back nav)
+          // We can render it directly in appContainer OR inside Layout.
+          // Based on design, it looks like a standalone landing page style.
+          // Let's render it directly to avoid Sidebar distraction for guests.
+          // But wait, the Layout provides nice structure. Let's see...
+          // The component has a "Back to Templates" link.
+          // Let's render it standalone for maximum SEO focus layout.
+          appContainer.innerHTML = ''
+          appContainer.appendChild(PublicTemplatePage(slug))
+
+          const banner = CookieBanner()
+          if (banner) appContainer.appendChild(banner)
+          return
+
+        } else {
+          window.location.hash = '#generator'
+          return
+        }
       } else {
         window.location.hash = '#generator'
         return
       }
+
+      // Reset SEO for SPA navigation
+      SEO.reset()
 
       // Append content to Layout
       if (pageContent instanceof Node) {

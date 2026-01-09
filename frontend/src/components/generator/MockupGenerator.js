@@ -2,7 +2,7 @@
 /*
  * Mockup Generator - Bulk Generation Version
  */
-import { getPublicMockups, getAllMockups, getMockupDetail, toggleFavorite, approveMockup, createTemplate } from '../../services/mockupApi.js'
+import { getPublicMockups, getAllMockups, getMockupDetail, getPublicMockupDetail, toggleFavorite, approveMockup, createTemplate } from '../../services/mockupApi.js'
 import { isAuthenticated, getUserRole } from '../../services/auth.js'
 import { BatchProcessor } from '../../services/BatchProcessor.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
@@ -250,7 +250,43 @@ export const MockupGenerator = () => {
   header.className = 'bg-white border-b border-gray-200 px-8 py-4 flex justify-between items-center flex-shrink-0'
   header.innerHTML = `
   <h1 class="text-xl font-semibold text-gray-800">Templates</h1>
+  <div class="flex items-center space-x-4">
+    <div class="relative group">
+      <button id="home-share-btn" class="text-sm font-medium text-gray-500 hover:text-gray-700 flex items-center transition-colors">
+        <span>Share Vizu</span>
+        <svg class="w-4 h-4 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
+      </button>
+      
+      <!-- Dropdown -->
+      <div class="absolute right-0 top-full pt-2 w-48 hidden group-hover:block z-50">
+        <div class="bg-white rounded-xl shadow-xl border border-gray-100 overflow-hidden text-sm">
+          <button id="home-share-copy" class="w-full text-left px-4 py-2 hover:bg-gray-50 flex items-center text-gray-700 transition-colors">
+             <svg class="w-4 h-4 mr-2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" /></svg>
+             Copy Link
+          </button>
+          <div class="h-px bg-gray-100 my-1"></div>
+          <button id="home-share-fb" class="w-full text-left px-4 py-2 hover:bg-blue-50 flex items-center text-gray-700 hover:text-blue-600 transition-colors">
+             <svg class="w-4 h-4 mr-2" fill="currentColor" viewBox="0 0 24 24"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.791-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
+             Facebook
+          </button>
+           <button id="home-share-x" class="w-full text-left px-4 py-2 hover:bg-gray-50 flex items-center text-gray-700 hover:text-black transition-colors">
+             <svg class="w-4 h-4 mr-2" fill="currentColor" viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+             X (Twitter)
+          </button>
+          <button id="home-share-li" class="w-full text-left px-4 py-2 hover:bg-blue-50 flex items-center text-gray-700 hover:text-blue-700 transition-colors">
+             <svg class="w-4 h-4 mr-2" fill="currentColor" viewBox="0 0 24 24"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
+             LinkedIn
+          </button>
+          <button id="home-share-pin" class="w-full text-left px-4 py-2 hover:bg-red-50 flex items-center text-gray-700 hover:text-red-600 transition-colors">
+             <svg class="w-4 h-4 mr-2" fill="currentColor" viewBox="0 0 24 24"><path d="M12.017 0C5.396 0 .029 5.367.029 11.987c0 5.079 3.158 9.417 7.618 11.162-.105-.949-.199-2.403.041-3.439.219-.937 1.406-5.957 1.406-5.957s-.359-.72-.359-1.781c0-1.663.967-2.911 2.168-2.911 1.024 0 1.518.769 1.518 1.688 0 1.029-.653 2.567-.992 3.992-.285 1.193.6 2.165 1.775 2.165 2.128 0 3.768-2.245 3.768-5.487 0-2.861-2.063-4.869-5.008-4.869-3.41 0-5.409 2.562-5.409 5.199 0 1.033.394 2.143.889 2.741.099.12.112.225.085.345-.09.375-.293 1.199-.334 1.363-.053.225-.172.271-.399.165-1.493-.69-2.433-2.852-2.433-4.587 0-3.738 2.724-7.17 7.85-7.17 4.12 0 7.322 2.996 7.322 6.996 0 4.171-2.611 7.53-6.245 7.53-1.219 0-2.365-.635-2.758-1.386 0 0-.602 2.265-.747 2.818-.269 1.045-1.002 2.352-1.498 3.146 1.123.345 2.306.535 3.55.535 6.607 0 11.985-5.365 11.985-11.987C23.97 5.367 18.62 0 12.017 0z"/></svg>
+             Pinterest
+          </button>
+        </div>
+      </div>
+    </div>
+    <div class="h-6 w-px bg-gray-200"></div>
     <div class="text-sm text-gray-500" id="results-count">Showing 0 templates</div>
+  </div>
 `
 
   const gridContainer = document.createElement('div')
@@ -496,6 +532,21 @@ export const MockupGenerator = () => {
   // Init
   loadOptions()
 
+  // Check for URL params
+  const urlParams = new URLSearchParams(window.location.hash.split('?')[1])
+  const templateId = urlParams.get('template')
+
+  if (templateId) {
+    if (isAuthenticated()) {
+      loadTemplateById(templateId)
+    } else {
+      showAnonymousTemplatePrompt()
+      loadMockups(true) // Load default view behind modal
+    }
+  } else {
+    loadMockups(true)
+  }
+
   // Initialize visual state
   if (!overrideColorCheck.checked) {
     colorInputContainer.classList.add('opacity-50')
@@ -669,6 +720,57 @@ export const MockupGenerator = () => {
     permute([], indexed)
 
     return result
+  }
+
+  // --- HOME SHARE LOGIC ---
+  try {
+    // Use backend share proxy for home
+    const apiBaseUrl = (import.meta.env.VITE_API_URL || 'http://localhost:8000/api').replace(/\/api\/?$/, '')
+    const homeShareUrl = `${apiBaseUrl}/share/home/`
+
+    const homeUrl = encodeURIComponent(homeShareUrl)
+    const homeText = encodeURIComponent(`Create professional product mockups in seconds with Vizu!`)
+
+    header.querySelector('#home-share-fb').onclick = (e) => {
+      e.preventDefault()
+      window.open(`https://www.facebook.com/sharer/sharer.php?u=${homeUrl}`, '_blank')
+    }
+
+    header.querySelector('#home-share-x').onclick = (e) => {
+      e.preventDefault()
+      window.open(`https://twitter.com/intent/tweet?url=${homeUrl}&text=${homeText}`, '_blank')
+    }
+
+    header.querySelector('#home-share-li').onclick = (e) => {
+      e.preventDefault()
+      window.open(`https://www.linkedin.com/sharing/share-offsite/?url=${homeUrl}`, '_blank')
+    }
+
+    header.querySelector('#home-share-pin').onclick = (e) => {
+      e.preventDefault()
+      const mediaUrl = encodeURIComponent('https://assets.vizu.ink/static/social-preview.jpg')
+      window.open(`https://pinterest.com/pin/create/button/?url=${homeUrl}&media=${mediaUrl}&description=${homeText}`, '_blank')
+    }
+
+    const copyBtn = header.querySelector('#home-share-copy')
+    copyBtn.onclick = async (e) => {
+      e.preventDefault()
+      try {
+        // For copy, we copy the actual frontend URL, not the proxy, for cleaner usage
+        await navigator.clipboard.writeText(window.location.origin)
+
+        const originalHtml = copyBtn.innerHTML
+        copyBtn.innerHTML = `<span class="text-green-600 font-medium">Copied!</span>`
+
+        setTimeout(() => {
+          copyBtn.innerHTML = originalHtml
+        }, 2000)
+      } catch (err) {
+        console.error('Failed to copy', err)
+      }
+    }
+  } catch (e) {
+    console.warn('Share setup failed', e)
   }
 
   // --- HELPER FUNCTIONS ---
@@ -1409,6 +1511,75 @@ export const MockupGenerator = () => {
     }
   }
 
+  // 4b. Load Single Template (from URL)
+  async function loadTemplateById(id) {
+    state.mockups = []
+    state.nextPage = null
+    grid.innerHTML = '<div class="col-span-full text-center py-12"><div class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div></div>'
+    state.isLoading = true
+    loadMoreBtn.classList.add('hidden')
+    header.querySelector('#results-count').textContent = 'Loading template...'
+
+    try {
+      const mockup = await getPublicMockupDetail(id)
+      if (mockup.base_image_url && mockup.layers && mockup.layers.length > 0) {
+        state.mockups = [mockup]
+        renderMockups(state.mockups)
+        header.querySelector('#results-count').textContent = `Showing template #${mockup.id}`
+      } else {
+        // Invalid template for generator
+        grid.innerHTML = '<div class="col-span-full text-center py-12 text-gray-500">Template not supported or invalid.</div>'
+      }
+    } catch (error) {
+      console.error('Failed to load template', error)
+      grid.innerHTML = '<div class="col-span-full text-center py-12 text-red-500">Failed to load template. It may not exist or is private.</div>'
+      // Fallback to loading all
+      setTimeout(() => loadMockups(true), 2000)
+    } finally {
+      state.isLoading = false
+    }
+  }
+
+  function showAnonymousTemplatePrompt() {
+    const modal = document.createElement('div')
+    modal.className = 'fixed inset-0 bg-gray-900 bg-opacity-75 z-50 flex items-center justify-center p-4 backdrop-blur-sm animate-fade-in'
+    modal.innerHTML = `
+        <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-8 text-center relative">
+            <h3 class="text-2xl font-bold text-gray-900 mb-2">Login Required</h3>
+            <p class="text-gray-600 mb-6">You need to be signed in to use this specific template. Create a free account to access unlimited templates and features!</p>
+            
+            <div class="space-y-3">
+                 <a href="#login" class="block w-full py-3 px-4 bg-primary-600 hover:bg-primary-700 text-white font-medium rounded-lg transition-colors shadow-lg">
+                    Log In
+                </a>
+                <a href="#register" class="block w-full py-3 px-4 bg-white border border-gray-300 text-gray-700 font-medium rounded-lg hover:bg-gray-50 transition-colors">
+                    Create Free Account
+                </a>
+            </div>
+            <button class="absolute top-4 right-4 text-gray-400 hover:text-gray-600" id="close-anon-modal">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
+     `
+
+    const dismiss = () => {
+      modal.remove()
+      // If just closing without login (the X button), remove the param so we don't loop
+      if (window.location.hash.includes('?template=')) {
+        window.location.hash = '#generator'
+      }
+    }
+
+    modal.querySelector('#close-anon-modal').addEventListener('click', dismiss)
+
+    // Also dismiss on link click (navigation happens via hash change, but we need to clean up this manual DOM element)
+    modal.querySelectorAll('a').forEach(link => {
+      link.addEventListener('click', () => modal.remove())
+    })
+
+    document.body.appendChild(modal)
+  }
+
   loadMoreBtn.querySelector('button').addEventListener('click', () => loadMockups(false))
 
   // 4. Render Mockups
@@ -1480,6 +1651,38 @@ export const MockupGenerator = () => {
                 <img src="${mockup.preview_thumbnail_url || '/images/placeholder.webp'}" crossorigin="anonymous" class="placeholder-overlay absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none z-10" />
 
                 <div class="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-2 z-20">
+                    <!-- Share Button (Dropdown) -->
+                    <div class="relative group/share">
+                        <button class="p-2 bg-white rounded-full hover:bg-gray-100 text-gray-900 shadow-lg share-btn transform hover:scale-110 transition-transform" title="Share Template">
+                             <svg class="h-5 w-5 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
+                        </button>
+                        <div class="absolute left-1/2 -translate-x-1/2 bottom-full pb-2 w-48 hidden group-hover/share:block z-50">
+                            <div class="bg-white rounded-xl shadow-xl border border-gray-100 overflow-hidden text-sm">
+                                <button class="share-copy-btn w-full text-left px-4 py-2 hover:bg-gray-50 flex items-center text-gray-700 transition-colors">
+                                    <svg class="w-4 h-4 mr-2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" /></svg>
+                                    Copy Link
+                                </button>
+                                <div class="h-px bg-gray-100 my-1"></div>
+                                <button class="share-fb-btn w-full text-left px-4 py-2 hover:bg-blue-50 flex items-center text-gray-700 hover:text-blue-600 transition-colors">
+                                    <svg class="w-4 h-4 mr-2" fill="currentColor" viewBox="0 0 24 24"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.791-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
+                                    Facebook
+                                </button>
+                                <button class="share-x-btn w-full text-left px-4 py-2 hover:bg-gray-50 flex items-center text-gray-700 hover:text-black transition-colors">
+                                    <svg class="w-4 h-4 mr-2" fill="currentColor" viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+                                    X
+                                </button>
+                                <button class="share-li-btn w-full text-left px-4 py-2 hover:bg-blue-50 flex items-center text-gray-700 hover:text-blue-700 transition-colors">
+                                    <svg class="w-4 h-4 mr-2" fill="currentColor" viewBox="0 0 24 24"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
+                                    LinkedIn
+                                </button>
+                                <button class="share-pin-btn w-full text-left px-4 py-2 hover:bg-red-50 flex items-center text-gray-700 hover:text-red-600 transition-colors">
+                                     <svg class="w-4 h-4 mr-2" fill="currentColor" viewBox="0 0 24 24"><path d="M12.017 0C5.396 0 .029 5.367.029 11.987c0 5.079 3.158 9.417 7.618 11.162-.105-.949-.199-2.403.041-3.439.219-.937 1.406-5.957 1.406-5.957s-.359-.72-.359-1.781c0-1.663.967-2.911 2.168-2.911 1.024 0 1.518.769 1.518 1.688 0 1.029-.653 2.567-.992 3.992-.285 1.193.6 2.165 1.775 2.165 2.128 0 3.768-2.245 3.768-5.487 0-2.861-2.063-4.869-5.008-4.869-3.41 0-5.409 2.562-5.409 5.199 0 1.033.394 2.143.889 2.741.099.12.112.225.085.345-.09.375-.293 1.199-.334 1.363-.053.225-.172.271-.399.165-1.493-.69-2.433-2.852-2.433-4.587 0-3.738 2.724-7.17 7.85-7.17 4.12 0 7.322 2.996 7.322 6.996 0 4.171-2.611 7.53-6.245 7.53-1.219 0-2.365-.635-2.758-1.386 0 0-.602 2.265-.747 2.818-.269 1.045-1.002 2.352-1.498 3.146 1.123.345 2.306.535 3.55.535 6.607 0 11.985-5.365 11.985-11.987C23.97 5.367 18.62 0 12.017 0z"/></svg>
+                                     Pinterest
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
                     <button class="p-2 bg-white rounded-full hover:bg-gray-100 text-gray-900 shadow-lg favorite-btn transform hover:scale-110 transition-transform ${isAuthenticated() ? '' : 'hidden'}" title="${mockup.is_favorited ? 'Remove from Favorites' : 'Add to Favorites'}">
                          <svg class="h-5 w-5 ${mockup.is_favorited ? 'text-red-500 fill-current' : 'text-gray-400'}" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
@@ -1515,6 +1718,81 @@ export const MockupGenerator = () => {
                 ${showBadge ? `<div class="absolute top-2 left-2 z-30"><span class="px-2 py-1 text-xs font-medium rounded-full ${isMix ? 'bg-indigo-100 text-indigo-700' : 'bg-gray-100 text-gray-600'}">${badgeLabel}</span></div>` : ''}
             </div>
   `
+
+        // Share Logic
+        const shareCopyBtn = card.querySelector('.share-copy-btn')
+        if (shareCopyBtn) {
+          shareCopyBtn.addEventListener('click', async (e) => {
+            e.stopPropagation()
+            try {
+              const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:8000/api').replace(/\/api\/?$/, '')
+              const shareLink = `${apiBase}/#generator?template=${mockup.id}`
+              await navigator.clipboard.writeText(shareLink)
+
+              const originalHtml = shareCopyBtn.innerHTML
+              shareCopyBtn.innerHTML = `<span class="text-green-600 font-medium">Copied!</span>`
+              setTimeout(() => shareCopyBtn.innerHTML = originalHtml, 2000)
+            } catch (err) { console.error(err) }
+          })
+        }
+
+        const getShareUrl = () => {
+          const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:8000/api').replace(/\/api\/?$/, '')
+          return `${apiBase}/share/template/${mockup.id}/`
+        }
+
+        const shareFbBtn = card.querySelector('.share-fb-btn')
+        if (shareFbBtn) {
+          shareFbBtn.addEventListener('click', (e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            const url = encodeURIComponent(getShareUrl())
+            window.open(`https://www.facebook.com/sharer/sharer.php?u=${url}`, '_blank')
+          })
+        }
+
+        const shareXBtn = card.querySelector('.share-x-btn')
+        if (shareXBtn) {
+          shareXBtn.addEventListener('click', (e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            const url = encodeURIComponent(getShareUrl())
+            const text = encodeURIComponent(`Check out this ${mockup.seo_title || 'Mockup'} template!`)
+            window.open(`https://twitter.com/intent/tweet?url=${url}&text=${text}`, '_blank')
+          })
+        }
+
+        const shareLiBtn = card.querySelector('.share-li-btn')
+        if (shareLiBtn) {
+          shareLiBtn.addEventListener('click', (e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            const url = encodeURIComponent(getShareUrl())
+            window.open(`https://www.linkedin.com/sharing/share-offsite/?url=${url}`, '_blank')
+          })
+        }
+
+        const sharePinBtn = card.querySelector('.share-pin-btn')
+        if (sharePinBtn) {
+          sharePinBtn.addEventListener('click', (e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            const url = encodeURIComponent(getShareUrl())
+            const media = encodeURIComponent(mockup.upscaled_base_image_path || mockup.base_image_path || '') // We would need signed URL here, but path might work if public bucket or handled by share proxy
+            // Actually for Pinterest media, we need a public URL. The frontend doesn't have signed URL handy in this loop easily without checking.
+            // Let's use the thumbnail URL if available effectively, or the share proxy image if possible.
+            // Simpler: Use the signed URL from the serializer if we had it. 
+            // The `mockup` object in `renderMockups` comes from `getPublicMockups` or `getAllMockups`. 
+            // Let's assume `mockup.thumbnail_url` or `mockup.base_image_url` is available if using PublicSerializer.
+            // If not, we might fall back to a generic one or try to construct it.
+            // Looking at `PublicMockupSerializer`, we have `thumbnail_url`.
+
+            const mediaUrl = encodeURIComponent(mockup.upscaled_base_image_url || mockup.base_image_url || '')
+            const desc = encodeURIComponent(mockup.seo_title || 'Vizu Mockup')
+            window.open(`https://pinterest.com/pin/create/button/?url=${url}&media=${mediaUrl}&description=${desc}`, '_blank')
+          })
+        }
+
 
         const favoriteBtn = card.querySelector('.favorite-btn')
         if (favoriteBtn) {
@@ -1969,8 +2247,7 @@ export const MockupGenerator = () => {
     }
   })
 
-  // Initial Load
-  loadMockups(true)
+  // Initial Load handled above by URL check
 
   return container
 }
