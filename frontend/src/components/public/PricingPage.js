@@ -167,11 +167,16 @@ export const PricingPage = () => {
   `
 
   // Checkout handlers
-  const handleCheckout = async (plan) => {
+  const handleCheckout = async (plan, button) => {
     if (!isAuthenticated()) {
       window.location.hash = '#register'
       return
     }
+
+    // Show loading state
+    const originalText = button.innerHTML
+    button.disabled = true
+    button.innerHTML = `<span class="flex items-center justify-center"><svg class="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>Loading...</span>`
 
     try {
       const response = await api.post('/subscriptions/checkout/', { plan })
@@ -181,11 +186,14 @@ export const PricingPage = () => {
     } catch (error) {
       console.error('Checkout error:', error)
       alert('Failed to start checkout. Please try again.')
+      // Restore button
+      button.disabled = false
+      button.innerHTML = originalText
     }
   }
 
-  container.querySelector('#checkout-community')?.addEventListener('click', () => handleCheckout('community'))
-  container.querySelector('#checkout-pro')?.addEventListener('click', () => handleCheckout('pro'))
+  container.querySelector('#checkout-community')?.addEventListener('click', (e) => handleCheckout('community', e.target))
+  container.querySelector('#checkout-pro')?.addEventListener('click', (e) => handleCheckout('pro', e.target))
 
     // Fetch current subscription status and update UI
     ; (async () => {
