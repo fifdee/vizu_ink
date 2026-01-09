@@ -8,6 +8,9 @@ import { transformEngine } from '../../services/transformEngine.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
 import { getUserRole, isAdmin } from '../../services/auth.js'
 
+// API base URL for production/development
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api'
+
 export const MockupEditor = ({ mockupId, searchParams }) => {
   const container = document.createElement('div')
   container.className = 'w-full px-4 sm:px-6 lg:px-8 py-8 h-full overflow-y-auto' // Wider layout
@@ -796,7 +799,7 @@ function renderEditor(card, mockup, searchParams) {
     aiGenStatus.classList.remove('hidden')
 
     try {
-      const res = await fetch('/api/generate-image/', {
+      const res = await fetch(`${API_URL}/generate-image/`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -818,7 +821,7 @@ function renderEditor(card, mockup, searchParams) {
       const pollInterval = setInterval(async () => {
         attempts++
         try {
-          const statusRes = await fetch(`/api/generate-image/status/${taskId}/`, {
+          const statusRes = await fetch(`${API_URL}/generate-image/status/${taskId}/`, {
             headers: {
               'Authorization': `Bearer ${localStorage.getItem('access_token')}`
             }
@@ -991,7 +994,7 @@ function renderEditor(card, mockup, searchParams) {
 
       if (currentMaskingProducts) {
         try {
-          const autoMaskRes = await fetch('/api/auto-mask/', {
+          const autoMaskRes = await fetch(`${API_URL}/auto-mask/`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -1224,7 +1227,7 @@ function renderEditor(card, mockup, searchParams) {
     }
 
     try {
-      const res = await fetch('/api/generate-tags/', {
+      const res = await fetch(`${API_URL}/generate-tags/`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
