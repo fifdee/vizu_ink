@@ -10,6 +10,7 @@ import { transformEngine } from '../../services/transformEngine.js'
 import { generationHistory } from '../../services/GenerationHistoryService.js'
 import { ensureResolution } from '../../services/ResolutionHelper.js'
 import { showToast } from '../../utils/toast.js'
+import { getSubscriptionStatus } from '../../services/subscription.js'
 import JSZip from 'jszip'
 
 export const MockupGenerator = () => {
@@ -29,7 +30,8 @@ export const MockupGenerator = () => {
     generatedCount: 0,
     generatedMockups: new Set(),
     cardStates: {}, // Map<cardId, editorState>
-    filterMode: 'all' // 'all' or 'favorites'
+    filterMode: 'all', // 'all' or 'favorites'
+    hasWatermark: true // Free tier by default, updated from subscription check
   }
 
   const batchProcessor = new BatchProcessor()
@@ -169,8 +171,11 @@ export const MockupGenerator = () => {
             <select id="output-resolution" class="w-full text-xs border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500">
               <option value="2k">2K (Medium) - Default</option>
               <option value="1k">1K (Low)</option>
-              <option value="4k">4K (High)</option>
+              <option value="4k" id="resolution-4k-option">4K (High) 🔒 PRO</option>
             </select>
+            <a href="#pricing" class="hidden text-[10px] text-primary-600 hover:underline mt-1" id="upgrade-4k-link">
+              ✨ Upgrade to PRO for 4K
+            </a>
           </div>
 
           <!-- Multi-Layer Mode -->
@@ -863,7 +868,8 @@ export const MockupGenerator = () => {
 
     return await renderMockup(mockup, img, {
       overrides,
-      baseImg
+      baseImg,
+      applyWatermark: state.hasWatermark // Add watermark for free tier
     }, lightingImg)
   }
 
@@ -2172,6 +2178,11 @@ export const MockupGenerator = () => {
       }
 
       const overrides = getOverrides()
+
+      // Apply watermark for Free tier users
+      overrides.applyWatermark = state.hasWatermark
+      console.log('[Generation] Passing applyWatermark:', overrides.applyWatermark, 'to renderer')
+
       try {
         // Use item.renderFile (optimized) instead of item.file (original)
         // If renderFile is missing (fallback), use item.file
@@ -2247,7 +2258,42 @@ export const MockupGenerator = () => {
     }
   })
 
-  // Initial Load handled above by URL check
+    // Initial Load handled above by URL check
+
+    // Subscription-based feature locking
+    ; (async () => {
+      if (isAuthenticated()) {
+        try {
+          const subStatus = await getSubscriptionStatus()
+          const resolution4kOption = sidebar.querySelector('#resolution-4k-option')
+          const upgrade4kLink = sidebar.querySelector('#upgrade-4k-link')
+          const resolutionSelect = sidebar.querySelector('#output-resolution')
+
+          // Update watermark flag from subscription
+          state.hasWatermark = subStatus.has_watermark
+          console.log('[Subscription] Status:', subStatus.plan, 'hasWatermark:', subStatus.has_watermark, 'state.hasWatermark:', state.hasWatermark)
+
+          if (!subStatus.can_generate_4k) {
+            // User cannot use 4K
+            if (resolution4kOption) resolution4kOption.disabled = true
+            if (upgrade4kLink) upgrade4kLink.classList.remove('hidden')
+
+            // Block 4K selection
+            resolutionSelect?.addEventListener('change', (e) => {
+              if (e.target.value === '4k' && !subStatus.can_generate_4k) {
+                e.target.value = '2k'
+                showToast('4K resolution requires PRO plan', 'warning')
+              }
+            })
+          } else {
+            // PRO user: Update 4K option text to remove lock
+            if (resolution4kOption) resolution4kOption.textContent = '4K (High)'
+          }
+        } catch (e) {
+          console.warn('Failed to check subscription status', e)
+        }
+      }
+    })()
 
   return container
 }

@@ -15,6 +15,7 @@ import { TermsOfUse } from './components/legal/TermsOfUse.js'
 import { Layout } from './components/common/Layout.js'
 import { CookieBanner } from './components/common/CookieBanner.js'
 import { PublicTemplatePage } from './components/public/PublicTemplatePage.js'
+import { PricingPage } from './components/public/PricingPage.js'
 import { SEO } from './services/seo.js'
 
 export default function App() {
@@ -132,6 +133,8 @@ export default function App() {
         pageContent = PrivacyPolicy()
       } else if (hash === '#terms-of-use') {
         pageContent = TermsOfUse()
+      } else if (hash === '#pricing') {
+        pageContent = PricingPage()
       } else if (hash.startsWith('#templates/')) {
         const slug = hash.split('/')[1]
         if (slug) {

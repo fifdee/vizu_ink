@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     'apps.mockups',
     'apps.generated',
     'apps.common',
+    'apps.subscriptions',
     
     # Auth
     'allauth',
@@ -238,6 +239,13 @@ R2_CUSTOM_DOMAIN = config('VIZU_R2_CUSTOM_DOMAIN', default='assets.vizu.ink')
 R2_BUCKET_NAME = config('VIZU_R2_BUCKET_NAME', default='')
 R2_CUSTOM_DOMAIN = config('VIZU_R2_CUSTOM_DOMAIN', default='assets.vizu.ink')
 R2_ENDPOINT_URL = f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+
+# Stripe Settings
+STRIPE_SECRET_KEY = config('STRIPE_SECRET_KEY', default='')
+STRIPE_PUBLISHABLE_KEY = config('STRIPE_PUBLISHABLE_KEY', default='')
+STRIPE_WEBHOOK_SECRET = config('STRIPE_WEBHOOK_SECRET', default='')
+STRIPE_COMMUNITY_PRICE_ID = config('STRIPE_COMMUNITY_PRICE_ID', default='')
+STRIPE_PRO_PRICE_ID = config('STRIPE_PRO_PRICE_ID', default='')
 
 # Email Configuration (AWS SES)
 EMAIL_BACKEND = 'django_ses.SESBackend'

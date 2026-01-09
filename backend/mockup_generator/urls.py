@@ -31,6 +31,7 @@ urlpatterns = [
     path('api/', include('apps.common.urls')),
     path('api/admin/', include('apps.mockups.admin_urls')),
     path('api/generated/', include('apps.generated.urls')),
+    path('api/subscriptions/', include('apps.subscriptions.urls')),
     # Redirect to Frontend
     path('password-reset/confirm/<uidb64>/<token>/', RedirectView.as_view(url='http://localhost:5173/#password-reset/%(uidb64)s/%(token)s'), name='password_reset_confirm'),
 ]

@@ -1,0 +1,238 @@
+/**
+ * PricingPage - Subscription plans and pricing
+ */
+import api from '../../services/api.js'
+import { isAuthenticated } from '../../services/auth.js'
+
+export const PricingPage = () => {
+  const container = document.createElement('div')
+  container.className = 'h-full overflow-y-auto bg-gradient-to-br from-slate-50 to-indigo-50 py-16 px-4'
+
+  container.innerHTML = `
+    <div class="max-w-5xl mx-auto">
+      <!-- Header -->
+      <div class="text-center mb-16">
+        <h1 class="text-4xl md:text-5xl font-bold text-slate-900 mb-4">
+          Simple, Transparent Pricing
+        </h1>
+        <p class="text-xl text-slate-600 max-w-2xl mx-auto">
+          Start free, upgrade when you need more. No hidden fees, cancel anytime.
+        </p>
+      </div>
+
+      <!-- Plans Grid -->
+      <div class="grid md:grid-cols-3 gap-8 mb-16" id="plans-grid">
+        <!-- Free Plan -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-8 shadow-sm hover:shadow-lg transition-shadow" id="free-plan-card">
+          <div class="mb-6">
+            <h3 class="text-xl font-bold text-slate-900 mb-2">Free</h3>
+            <div class="flex items-baseline">
+              <span class="text-4xl font-bold text-slate-900">$0</span>
+              <span class="text-slate-500 ml-2">/forever</span>
+            </div>
+          </div>
+          
+          <ul class="space-y-3 mb-8 text-slate-600">
+            <li class="flex items-center">
+              <svg class="w-5 h-5 text-green-500 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              <span class="font-medium">Unlimited mockup generations</span>
+            </li>
+            <li class="flex items-center">
+              <svg class="w-5 h-5 text-green-500 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              1K & 2K Resolution
+            </li>
+            <li class="flex items-center">
+              <svg class="w-5 h-5 text-green-500 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              2 Custom Templates/day
+            </li>
+            <li class="flex items-center text-slate-500">
+              <svg class="w-5 h-5 text-amber-500 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              <span>Watermark on exports</span>
+            </li>
+            <li class="flex items-center text-slate-400">
+              <svg class="w-5 h-5 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+              <span>4K Resolution</span>
+            </li>
+          </ul>
+          
+          <button id="free-plan-btn" class="w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-500 font-semibold cursor-not-allowed" disabled>
+            Current Plan
+          </button>
+        </div>
+
+        <!-- Community Plan -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-8 shadow-sm hover:shadow-lg transition-shadow">
+          <div class="mb-6">
+            <h3 class="text-xl font-bold text-slate-900 mb-2">Community</h3>
+            <div class="flex items-baseline">
+              <span class="text-4xl font-bold text-slate-900">$4</span>
+              <span class="text-slate-500 ml-2">/month</span>
+            </div>
+          </div>
+          
+          <ul class="space-y-3 mb-8 text-slate-600">
+            <li class="flex items-center">
+              <svg class="w-5 h-5 text-green-500 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              <span class="font-medium">Unlimited mockup generations</span>
+            </li>
+            <li class="flex items-center">
+              <svg class="w-5 h-5 text-green-500 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              1K & 2K Resolution
+            </li>
+            <li class="flex items-center">
+              <svg class="w-5 h-5 text-green-500 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              60 Custom Templates/month
+            </li>
+            <li class="flex items-center">
+              <svg class="w-5 h-5 text-green-500 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              <span class="font-medium">No Watermark</span>
+            </li>
+            <li class="flex items-center text-slate-400">
+              <svg class="w-5 h-5 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+              <span>4K Resolution</span>
+            </li>
+          </ul>
+          
+          <button id="checkout-community" class="w-full py-3 px-4 rounded-xl bg-slate-900 text-white font-semibold hover:bg-slate-800 transition-colors">
+            Get Community
+          </button>
+        </div>
+
+        <!-- PRO Plan -->
+        <div class="bg-gradient-to-br from-primary-600 to-indigo-600 rounded-2xl p-8 shadow-xl text-white relative overflow-hidden">
+          <div class="absolute top-4 right-4 bg-yellow-400 text-yellow-900 text-xs font-bold px-3 py-1 rounded-full">
+            BEST VALUE
+          </div>
+          
+          <div class="mb-6">
+            <h3 class="text-xl font-bold mb-2">PRO</h3>
+            <div class="flex items-baseline">
+              <span class="text-4xl font-bold">$9</span>
+              <span class="text-primary-200 ml-2">/month</span>
+            </div>
+          </div>
+          
+          <ul class="space-y-3 mb-8">
+            <li class="flex items-center">
+              <svg class="w-5 h-5 text-green-300 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              <span class="font-medium">Unlimited mockup generations</span>
+            </li>
+            <li class="flex items-center">
+              <svg class="w-5 h-5 text-green-300 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              <span class="font-medium">All Resolutions (1K, 2K, 4K)</span>
+            </li>
+            <li class="flex items-center">
+              <svg class="w-5 h-5 text-green-300 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              120 Custom Templates/month
+            </li>
+            <li class="flex items-center">
+              <svg class="w-5 h-5 text-green-300 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              No Watermark
+            </li>
+            <li class="flex items-center">
+              <svg class="w-5 h-5 text-green-300 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              <span class="font-medium">Private Templates</span>
+            </li>
+            <li class="flex items-center">
+              <svg class="w-5 h-5 text-green-300 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              Priority Support
+            </li>
+          </ul>
+          
+          <button id="checkout-pro" class="w-full py-3 px-4 rounded-xl bg-white text-primary-700 font-semibold hover:bg-primary-50 transition-colors shadow-lg">
+            Get PRO
+          </button>
+        </div>
+      </div>
+
+      <!-- FAQ Section -->
+      <div class="max-w-3xl mx-auto pb-16">
+        <h2 class="text-2xl font-bold text-slate-900 text-center mb-8">Frequently Asked Questions</h2>
+        <div class="space-y-4">
+          <div class="bg-white rounded-xl p-6 border border-slate-200">
+            <h3 class="font-semibold text-slate-900 mb-2">Can I cancel anytime?</h3>
+            <p class="text-slate-600">Yes! You can cancel your subscription at any time. Your plan will remain active until the end of the billing period.</p>
+          </div>
+          <div class="bg-white rounded-xl p-6 border border-slate-200">
+            <h3 class="font-semibold text-slate-900 mb-2">What payment methods do you accept?</h3>
+            <p class="text-slate-600">We accept all major credit cards through Stripe, including Visa, Mastercard, and American Express.</p>
+          </div>
+          <div class="bg-white rounded-xl p-6 border border-slate-200">
+            <h3 class="font-semibold text-slate-900 mb-2">Can I upgrade or downgrade my plan?</h3>
+            <p class="text-slate-600">Absolutely! You can change your plan at any time through the billing portal. Changes take effect immediately.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  `
+
+  // Checkout handlers
+  const handleCheckout = async (plan) => {
+    if (!isAuthenticated()) {
+      window.location.hash = '#register'
+      return
+    }
+
+    try {
+      const response = await api.post('/subscriptions/checkout/', { plan })
+      if (response.data.checkout_url) {
+        window.location.href = response.data.checkout_url
+      }
+    } catch (error) {
+      console.error('Checkout error:', error)
+      alert('Failed to start checkout. Please try again.')
+    }
+  }
+
+  container.querySelector('#checkout-community')?.addEventListener('click', () => handleCheckout('community'))
+  container.querySelector('#checkout-pro')?.addEventListener('click', () => handleCheckout('pro'))
+
+    // Fetch current subscription status and update UI
+    ; (async () => {
+      if (isAuthenticated()) {
+        try {
+          const response = await api.get('/subscriptions/status/')
+          const status = response.data
+
+          const freePlanBtn = container.querySelector('#free-plan-btn')
+          const communityBtn = container.querySelector('#checkout-community')
+          const proBtn = container.querySelector('#checkout-pro')
+
+          // Admin users have PRO-level access
+          if (status.plan === 'admin' || status.plan === 'pro') {
+            // PRO/Admin - show PRO as current
+            proBtn.textContent = 'Current Plan'
+            proBtn.disabled = true
+            proBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-primary-200 text-primary-300 font-semibold cursor-not-allowed bg-white/10'
+            // Update Free button to show upgrade option is not available
+            freePlanBtn.textContent = 'Free Tier'
+            freePlanBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-400 font-semibold cursor-not-allowed'
+          } else if (status.plan === 'community') {
+            communityBtn.textContent = 'Current Plan'
+            communityBtn.disabled = true
+            communityBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-500 font-semibold cursor-not-allowed'
+            freePlanBtn.textContent = 'Free Tier'
+            freePlanBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-400 font-semibold cursor-not-allowed'
+          }
+          // For 'free' plan, the default "Current Plan" on Free button is already correct
+
+          if (status.has_subscription) {
+            const manageBtn = document.createElement('a')
+            manageBtn.className = 'block text-center text-sm text-slate-500 hover:text-slate-700 hover:underline mt-8'
+            manageBtn.textContent = 'Manage Subscription'
+            manageBtn.href = '#'
+            manageBtn.onclick = async (e) => {
+              e.preventDefault()
+              const res = await api.post('/subscriptions/portal/')
+              if (res.data.portal_url) window.location.href = res.data.portal_url
+            }
+            container.querySelector('#plans-grid')?.after(manageBtn)
+          }
+        } catch (e) {
+          console.warn('Failed to get subscription status', e)
+        }
+      }
+    })()
+
+  return container
+}

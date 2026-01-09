@@ -776,6 +776,47 @@ export async function renderMockup(mockup, productImg, options = {}) {
     console.log(`Output Dimensions: ${finalCanvas.width}x${finalCanvas.height}`)
 
 
+    // === WATERMARK FOR FREE TIER ===
+    // Check if user has watermark flag (Free tier)
+    // Note: applyWatermark is passed inside overrides object from MockupGenerator
+    const shouldApplyWatermark = options.applyWatermark || options.overrides?.applyWatermark
+    console.log('[Renderer] Watermark check:', {
+        'options.applyWatermark': options.applyWatermark,
+        'options.overrides?.applyWatermark': options.overrides?.applyWatermark,
+        shouldApplyWatermark
+    })
+    if (shouldApplyWatermark) {
+        const wCtx = finalCanvas.getContext('2d')
+        const w = finalCanvas.width
+        const h = finalCanvas.height
+
+        // Watermark - visible on all backgrounds with outline
+        const fontSize = Math.max(24, Math.round(w * 0.036)) // 3.6% of width, min 24px
+        const padding = fontSize * 0.8
+        const text = 'vizu.ink'
+
+        wCtx.save()
+        wCtx.font = `600 ${fontSize}px Inter, system-ui, sans-serif`
+        wCtx.textAlign = 'right'
+        wCtx.textBaseline = 'bottom'
+
+        const x = w - padding
+        const y = h - padding
+
+        // Black outline (stroke) for visibility on light backgrounds
+        wCtx.strokeStyle = 'rgba(0, 0, 0, 0.6)'
+        wCtx.lineWidth = fontSize * 0.12 // Outline thickness relative to font size
+        wCtx.lineJoin = 'round'
+        wCtx.strokeText(text, x, y)
+
+        // White fill for visibility on dark backgrounds
+        wCtx.fillStyle = 'rgba(255, 255, 255, 0.9)'
+        wCtx.fillText(text, x, y)
+        wCtx.restore()
+
+        console.log('Watermark applied for Free tier')
+    }
+
     // Output Config
     let format = 'image/jpeg'
     let quality = 0.96
