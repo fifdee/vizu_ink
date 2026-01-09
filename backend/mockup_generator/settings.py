@@ -22,6 +22,23 @@ DEBUG = config('DEBUG', default=True, cast=bool)
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1', cast=lambda v: [s.strip() for s in v.split(',')])
 
 
+# =============================================================================
+# SENTRY INTEGRATION (Error Monitoring)
+# =============================================================================
+SENTRY_DSN = config('SENTRY_DSN', default='')
+if SENTRY_DSN and not DEBUG:
+    import sentry_sdk
+    from sentry_sdk.integrations.django import DjangoIntegration
+    
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        integrations=[DjangoIntegration()],
+        traces_sample_rate=0.2,  # 20% of transactions for performance monitoring
+        send_default_pii=False,  # Don't send user data
+        environment=config('SENTRY_ENVIRONMENT', default='production'),
+    )
+
+
 # Application definition
 
 INSTALLED_APPS = [
@@ -59,6 +76,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',  # Static files for Railway
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -148,6 +166,8 @@ STATICFILES_DIRS = [
     BASE_DIR / 'static',
 ]
 
+# Note: Static file storage is configured in STORAGES dict below (Django 4.2+)
+
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
@@ -195,7 +215,9 @@ REST_FRAMEWORK = {
 }
 
 
+# =============================================================================
 # CORS Configuration
+# =============================================================================
 CORS_ALLOWED_ORIGINS = config(
     'CORS_ALLOWED_ORIGINS',
     default='http://localhost:5173,http://127.0.0.1:5173',
@@ -203,7 +225,10 @@ CORS_ALLOWED_ORIGINS = config(
 )
 
 CORS_ALLOW_CREDENTIALS = True
-CORS_ALLOW_ALL_ORIGINS = True
+
+# SECURITY: Only allow all origins in DEBUG mode
+CORS_ALLOW_ALL_ORIGINS = DEBUG
+
 CORS_ALLOW_HEADERS = [
     'accept',
     'accept-encoding',
@@ -219,7 +244,28 @@ CORS_EXPOSE_HEADERS = [
     'Content-Type',
 ]
 
-# Note: SIMPLE_JWT settings are defined at the bottom of this file after REST_AUTH
+
+# =============================================================================
+# PRODUCTION SECURITY SETTINGS
+# =============================================================================
+if not DEBUG:
+    # HTTPS enforcement
+    SECURE_SSL_REDIRECT = True
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    
+    # Secure cookies
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    
+    # HSTS (HTTP Strict Transport Security)
+    SECURE_HSTS_SECONDS = 31536000  # 1 year
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
+    
+    # Content security
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    X_FRAME_OPTIONS = 'DENY'
+
 
 # AI Generation Settings
 RUNWARE_API_KEY = config('VIZU_RUNWARE_API_KEY', default='')
@@ -234,8 +280,6 @@ FAL_API_KEY = config('VIZU_FAL_API_KEY', default='')
 R2_ACCOUNT_ID = config('VIZU_R2_ACCOUNT_ID', default='')
 R2_ACCESS_KEY_ID = config('VIZU_R2_ACCESS_KEY_ID', default='')
 R2_SECRET_ACCESS_KEY = config('VIZU_R2_SECRET_ACCESS_KEY', default='')
-R2_BUCKET_NAME = config('VIZU_R2_BUCKET_NAME', default='')
-R2_CUSTOM_DOMAIN = config('VIZU_R2_CUSTOM_DOMAIN', default='assets.vizu.ink')
 R2_BUCKET_NAME = config('VIZU_R2_BUCKET_NAME', default='')
 R2_CUSTOM_DOMAIN = config('VIZU_R2_CUSTOM_DOMAIN', default='assets.vizu.ink')
 R2_ENDPOINT_URL = f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
@@ -266,36 +310,33 @@ ACCOUNT_USERNAME_REQUIRED = False
 ACCOUNT_UNIQUE_EMAIL = True
 
 # 2. Weryfikacja emaila
-ACCOUNT_EMAIL_VERIFICATION = 'mandatory'  # 'mandatory', 'optional' lub 'none'
-ACCOUNT_CONFIRM_EMAIL_ON_GET = True       # Kliknięcie w link od razu weryfikuje (bez dodatkowego klikania "Potwierdź" na froncie)
-ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True # Log user in after confirmation
+ACCOUNT_EMAIL_VERIFICATION = 'mandatory'
+ACCOUNT_CONFIRM_EMAIL_ON_GET = True
+ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
 
-# 3. Przekierowania (Frontend URL)
 # 3. Przekierowania (Frontend URL)
 FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:5173')
 LOGIN_URL = f'{FRONTEND_URL}/#login'
 ACCOUNT_EMAIL_CONFIRMATION_AUTHENTICATED_REDIRECT_URL = f'{FRONTEND_URL}/'
 ACCOUNT_EMAIL_CONFIRMATION_ANONYMOUS_REDIRECT_URL = f'{FRONTEND_URL}/#login?confirmed=true'
-PASSWORD_RESET_CONFIRM_URL = 'password-reset/confirm/{uid}/{token}' # Frontend route
+PASSWORD_RESET_CONFIRM_URL = 'password-reset/confirm/{uid}/{token}'
 
 # 4. Integracja z dj-rest-auth
 REST_AUTH = {
     'USE_JWT': True,
     'JWT_AUTH_COOKIE': 'jwt-auth',
     'JWT_AUTH_REFRESH_COOKIE': 'jwt-refresh-auth',
-    # Serializer zwracający dane użytkownika po zalogowaniu
     'USER_DETAILS_SERIALIZER': 'apps.authentication.serializers.UserSerializer',
-    # Opcjonalnie: Rejestracja (jeśli chcesz standardową, nic nie musisz tu dodawać)
 }
 
 # Ważne dla JWT:
 from datetime import timedelta
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(hours=8),  # Extended from 60 min for better UX during long sessions
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=14),  # Extended from 7 days
+    'ACCESS_TOKEN_LIFETIME': timedelta(hours=8),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=14),
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
-    'UPDATE_LAST_LOGIN': True,  # Update last_login on token refresh for activity tracking
+    'UPDATE_LAST_LOGIN': True,
     'AUTH_HEADER_TYPES': ('Bearer',),
     'AUTH_HEADER_NAME': 'HTTP_AUTHORIZATION',
     'ALGORITHM': 'HS256',
@@ -322,18 +363,36 @@ STORAGES = {
         },
     },
     "staticfiles": {
-        "BACKEND": "storages.backends.s3boto3.S3Boto3Storage",
-        "OPTIONS": {
-            "access_key": R2_ACCESS_KEY_ID,
-            "secret_key": R2_SECRET_ACCESS_KEY,
-            "bucket_name": R2_BUCKET_NAME,
-            "endpoint_url": R2_ENDPOINT_URL,
-            "region_name": "auto",
-            "custom_domain": R2_CUSTOM_DOMAIN,
-            "querystring_auth": False,
-            "location": "static",
-        },
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
     },
 }
 
-# https://de57820f8a472a7af38ba81161645ce4.r2.cloudflarestorage.com
+# Logging for production
+if not DEBUG:
+    LOGGING = {
+        'version': 1,
+        'disable_existing_loggers': False,
+        'formatters': {
+            'verbose': {
+                'format': '{levelname} {asctime} {module} {message}',
+                'style': '{',
+            },
+        },
+        'handlers': {
+            'console': {
+                'class': 'logging.StreamHandler',
+                'formatter': 'verbose',
+            },
+        },
+        'root': {
+            'handlers': ['console'],
+            'level': 'INFO',
+        },
+        'loggers': {
+            'django': {
+                'handlers': ['console'],
+                'level': 'INFO',
+                'propagate': False,
+            },
+        },
+    }
