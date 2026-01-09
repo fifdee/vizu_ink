@@ -1731,8 +1731,7 @@ export const MockupGenerator = () => {
           shareCopyBtn.addEventListener('click', async (e) => {
             e.stopPropagation()
             try {
-              const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:8000/api').replace(/\/api\/?$/, '')
-              const shareLink = `${apiBase}/#generator?template=${mockup.id}`
+              const shareLink = `${window.location.origin}/#generator?template=${mockup.id}`
               await navigator.clipboard.writeText(shareLink)
 
               const originalHtml = shareCopyBtn.innerHTML
@@ -1743,8 +1742,7 @@ export const MockupGenerator = () => {
         }
 
         const getShareUrl = () => {
-          const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:8000/api').replace(/\/api\/?$/, '')
-          return `${apiBase}/share/template/${mockup.id}/`
+          return `${window.location.origin}/share/template/${mockup.id}/`
         }
 
         const shareFbBtn = card.querySelector('.share-fb-btn')

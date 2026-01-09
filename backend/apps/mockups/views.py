@@ -644,10 +644,13 @@ class GenerateTagsAPIView(APIView):
 
             user_prompt = """
             Analyze this product image to generate SEO metadata for a "Mockup Generator" website.
+            
+            IMPORTANT: Identify what type of product is shown (t-shirt, mug, phone case, hoodie, poster, etc.) and generate relevant metadata for THAT specific product.
+            
             Return a JSON object with the following fields:
-            1. "tags": A list of strings (keywords like "mug", "white", "minimalist", "coffee").
-            2. "seo_title": A catchy, SEO-friendly title (e.g., "Minimalist White Coffee Mug Mockup - High Resolution"). Max 60 chars.
-            3. "seo_description": A compelling description for search results (e.g., "Create professional mug mockups with this high-quality, blank white coffee mug template. Perfect for POD businesses."). Max 160 chars.
+            1. "tags": A comprehensive list of 10-20 relevant keywords describing the product, style, color, material, use case, and target audience. Example for a t-shirt: ["t-shirt", "tee", "apparel", "clothing", "white", "crew neck", "cotton", "casual", "unisex", "streetwear", "fashion", "blank", "printable", "POD", "dropshipping"]. Be specific to what you see.
+            2. "seo_title": A catchy, SEO-friendly title that describes the ACTUAL product shown. Max 60 chars.
+            3. "seo_description": A compelling description for search results about the ACTUAL product. Max 160 chars.
             
             Ensure the output is valid JSON. Do not include markdown formatting like ```json.
             """
