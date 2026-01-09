@@ -245,6 +245,11 @@ export const PricingPage = () => {
             // Update Free button to show upgrade option is not available
             freePlanBtn.textContent = 'Free Tier'
             freePlanBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-400 font-semibold cursor-not-allowed'
+            // Show downgrade option for Community (only for pro, not admin)
+            if (status.plan === 'pro') {
+              communityBtn.textContent = 'Downgrade to Community'
+              communityBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition-colors'
+            }
           } else if (status.plan === 'community') {
             communityBtn.textContent = 'Current Plan'
             communityBtn.disabled = true

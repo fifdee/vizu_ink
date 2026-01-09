@@ -92,6 +92,15 @@ class CreateCheckoutSessionView(APIView):
                 profile.stripe_customer_id = customer.id
                 profile.save(update_fields=['stripe_customer_id'])
             
+            # Cancel existing subscription if changing plans
+            if profile.stripe_subscription_id:
+                try:
+                    stripe.Subscription.cancel(profile.stripe_subscription_id)
+                    print(f"Canceled existing subscription {profile.stripe_subscription_id} for plan change")
+                except stripe.error.StripeError as cancel_error:
+                    print(f"Error canceling subscription: {cancel_error}")
+                    # Continue anyway - subscription may already be canceled
+            
             # Create checkout session
             checkout_session = stripe.checkout.Session.create(
                 customer=profile.stripe_customer_id,
