@@ -1,12 +1,33 @@
-FROM node:18-slim
+# Build stage
+FROM node:20-alpine as build
 
 WORKDIR /app
 
+# Copy package files
 COPY package*.json ./
-RUN npm install
 
+# Install dependencies
+RUN npm ci
+
+# Copy source code
 COPY . .
 
-EXPOSE 5173
+# Build the app
+RUN npm run build
 
-CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+# Production stage
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Install serve globally
+RUN npm install -g serve
+
+# Copy built files from build stage
+COPY --from=build /app/dist ./dist
+
+# Expose port (Railway will override with PORT env var)
+EXPOSE 3000
+
+# Use shell form to expand PORT variable; default to 3000 if not set
+CMD serve dist -s -l ${PORT:-3000}
