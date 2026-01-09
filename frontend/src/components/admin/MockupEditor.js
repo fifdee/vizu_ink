@@ -6,7 +6,6 @@ import { MaskEditor } from '../editor/MaskEditor/index.js'
 import { showToast } from '../../utils/toast.js'
 import { transformEngine } from '../../services/transformEngine.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
-import { aiService } from '../../services/aiService.js'
 import { getUserRole, isAdmin } from '../../services/auth.js'
 
 export const MockupEditor = ({ mockupId, searchParams }) => {
