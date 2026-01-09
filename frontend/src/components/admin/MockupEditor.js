@@ -821,7 +821,7 @@ function renderEditor(card, mockup, searchParams) {
       const pollInterval = setInterval(async () => {
         attempts++
         try {
-          const statusRes = await fetch(`${API_URL}/generate-image/status/${taskId}/`, {
+          const statusRes = await fetch(`${API_URL}/generated/status/${taskId}/`, {
             headers: {
               'Authorization': `Bearer ${localStorage.getItem('access_token')}`
             }
