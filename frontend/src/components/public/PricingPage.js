@@ -220,8 +220,8 @@ export const PricingPage = () => {
               </div>
             `
             plansGrid.before(successBanner)
-            // Clean URL
-            window.history.replaceState({}, '', '#pricing')
+            // Clean URL - remove query params completely
+            window.history.replaceState({}, '', window.location.pathname + '#pricing')
           } else if (urlParams.get('canceled') === 'true') {
             const cancelBanner = document.createElement('div')
             cancelBanner.className = 'bg-amber-50 border border-amber-200 rounded-xl p-4 mb-8 flex items-center gap-3'
@@ -233,7 +233,7 @@ export const PricingPage = () => {
               </div>
             `
             plansGrid.before(cancelBanner)
-            window.history.replaceState({}, '', '#pricing')
+            window.history.replaceState({}, '', window.location.pathname + '#pricing')
           }
 
           // Admin users have PRO-level access
