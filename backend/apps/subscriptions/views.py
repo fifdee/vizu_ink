@@ -101,8 +101,8 @@ class CreateCheckoutSessionView(APIView):
                     'quantity': 1,
                 }],
                 mode='subscription',
-                success_url=f"{settings.FRONTEND_URL}/#subscription-success?session_id={{CHECKOUT_SESSION_ID}}",
-                cancel_url=f"{settings.FRONTEND_URL}/#pricing",
+                success_url=f"{settings.FRONTEND_URL}/?success=true#pricing",
+                cancel_url=f"{settings.FRONTEND_URL}/?canceled=true#pricing",
                 metadata={
                     'user_id': request.user.id,
                     'plan': plan_id

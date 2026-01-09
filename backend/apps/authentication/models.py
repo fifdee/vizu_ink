@@ -68,9 +68,9 @@ class UserProfile(models.Model):
     @property
     def template_limit(self):
         """Returns (limit, period) tuple"""
-        if self.is_pro:
+        if self.role in ('pro', 'admin'):
             return (120, 'month')
-        elif self.is_community:
+        elif self.role == 'community':
             return (60, 'month')
         else:
             return (2, 'day')

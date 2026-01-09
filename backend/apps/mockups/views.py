@@ -1097,6 +1097,19 @@ class AutoMaskAPIView(APIView):
         if mockup.auto_mask_status == 'processing':
             return Response({'status': 'processing', 'message': 'Auto-masking is already in progress'}, status=status.HTTP_202_ACCEPTED)
 
+        # Check template limit before processing
+        user = request.user
+        if hasattr(user, 'profile'):
+            can_create, remaining = user.profile.check_template_limit()
+            if not can_create:
+                limit, period = user.profile.template_limit
+                return Response({
+                    'error': f'Template limit reached ({limit}/{period}). Please upgrade your plan.',
+                    'limit_reached': True
+                }, status=status.HTTP_403_FORBIDDEN)
+            # Increment count after passing the check
+            user.profile.increment_template_count()
+
         # Start background thread
         thread = threading.Thread(target=process_auto_mask_task, args=(mockup.id, masking_products))
         thread.start()

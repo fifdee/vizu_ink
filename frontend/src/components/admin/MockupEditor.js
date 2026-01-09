@@ -287,7 +287,10 @@ function renderEditor(card, mockup, searchParams) {
     <div class="absolute inset-0 bg-black bg-opacity-75 backdrop-blur-sm flex items-center justify-center p-4">
         <div id="ai-modal-content" class="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden transition-all duration-300">
             <div class="p-6 border-b border-gray-100 flex justify-between items-center">
-                <h3 class="text-lg font-bold text-gray-900">Generate Base Image for Mockup Template</h3>
+                <div>
+                    <h3 class="text-lg font-bold text-gray-900">Generate Base Image for Mockup Template</h3>
+                    <p id="ai-gen-usage" class="text-xs text-gray-500 mt-1">Loading usage...</p>
+                </div>
                 <button id="close-ai-gen" class="text-gray-400 hover:text-gray-600">
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
@@ -611,8 +614,28 @@ function renderEditor(card, mockup, searchParams) {
     }
   }
 
-  generateAiBtn.onclick = () => {
+  generateAiBtn.onclick = async () => {
     aiGenModal.classList.remove('hidden')
+
+    // Fetch and display usage info
+    const usageDisplay = aiGenModal.querySelector('#ai-gen-usage')
+    try {
+      const res = await fetch(`${API_URL}/subscriptions/status/`, {
+        headers: { 'Authorization': `Bearer ${localStorage.getItem('access_token')}` }
+      })
+      if (res.ok) {
+        const data = await res.json()
+        const usage = data.template_usage || {}
+        const limit = usage.limit || 2
+        const used = usage.used || 0
+        const period = usage.period || 'day'
+        const remaining = usage.remaining ?? Math.max(0, limit - used)
+        usageDisplay.textContent = `${remaining} of ${limit} templates remaining (resets ${period === 'day' ? 'daily' : 'monthly'})`
+        usageDisplay.className = remaining > 0 ? 'text-xs text-gray-500 mt-1' : 'text-xs text-red-500 mt-1 font-medium'
+      }
+    } catch (e) {
+      usageDisplay.textContent = ''
+    }
 
     // Auto focus the prompt
     setTimeout(() => {
