@@ -518,8 +518,8 @@ export const transformEngine = {
 
 
   async applyBendTransform(image, transformConfig) {
-    const { bendConfig, warpVectors, fit = 'cover', verticalAlign = 'center', horizontalAlign = 'center', canvasWidth, canvasHeight, displacementMap, displacementMapMask, displacementScale = 0, debug = false, showGrid = false, edgeBuffer = 0, offsets = { x: 0, y: 0 } } = transformConfig;
-    console.log('applyBendTransform', { debug, showGrid, displacementScale, hasDisplacementMap: !!displacementMap, edgeBuffer });
+    const { bendConfig, warpVectors, warpBox, fit = 'cover', verticalAlign = 'center', horizontalAlign = 'center', canvasWidth, canvasHeight, displacementMap, displacementMapMask, displacementScale = 0, debug = false, showGrid = false, edgeBuffer = 0, offsets = { x: 0, y: 0 } } = transformConfig;
+    console.log('applyBendTransform', { debug, showGrid, displacementScale, hasDisplacementMap: !!displacementMap, edgeBuffer, warpBox });
     const { points: maskQuadrilateral, controlPoints } = bendConfig;
 
     const width = canvasWidth;
@@ -536,16 +536,77 @@ export const transformEngine = {
       return { x, y };
     };
 
+    // Warp box blend factor: 1 inside warp box, smooth falloff at edges, 0 outside
+    const blendRadius = 0.08; // 8% falloff zone
+    const getWarpBoxBlend = (u, v) => {
+      if (!warpBox) return 1; // No warp box = full effect everywhere
+
+      const wb = warpBox;
+
+      // If warp box is full-size (covers entire quad), always return 1
+      if (wb.x <= 0 && wb.y <= 0 && wb.x + wb.w >= 1 && wb.y + wb.h >= 1) {
+        return 1;
+      }
+
+      // Check if inside warp box
+      const insideX = u >= wb.x && u <= wb.x + wb.w;
+      const insideY = v >= wb.y && v <= wb.y + wb.h;
+
+      if (insideX && insideY) {
+        // Inside warp box - calculate distance to edge for falloff
+        const distLeft = u - wb.x;
+        const distRight = (wb.x + wb.w) - u;
+        const distTop = v - wb.y;
+        const distBottom = (wb.y + wb.h) - v;
+        const minDist = Math.min(distLeft, distRight, distTop, distBottom);
+
+        if (minDist < blendRadius) {
+          return minDist / blendRadius; // Smooth blend at edges
+        }
+        return 1; // Fully inside
+      }
+
+      // Outside warp box - check for falloff zone
+      const distToBoxX = u < wb.x ? wb.x - u : (u > wb.x + wb.w ? u - (wb.x + wb.w) : 0);
+      const distToBoxY = v < wb.y ? wb.y - v : (v > wb.y + wb.h ? v - (wb.y + wb.h) : 0);
+      const distToBox = Math.sqrt(distToBoxX * distToBoxX + distToBoxY * distToBoxY);
+
+      if (distToBox < blendRadius) {
+        return 1 - (distToBox / blendRadius); // Falloff outside
+      }
+
+      return 0; // Outside warp box, no effect
+    };
+
     // Dynamic Mesh Resolution: Target ~15px per segment for smooth curves, max 256 for performance.
     const segments = 32;
     const geometry = new THREE.BufferGeometry();
     const positions = [];
     const uvs = [];
 
+    // Base perspective quad corners
     const p0 = maskQuadrilateral[0];
     const p1 = maskQuadrilateral[1];
     const p2 = maskQuadrilateral[2];
     const p3 = maskQuadrilateral[3];
+
+    // Helper to interpolate point on perspective quad
+    const getPointAtUV = (u, v) => {
+      const top = { x: p0.x * (1 - u) + p1.x * u, y: p0.y * (1 - u) + p1.y * u };
+      const bot = { x: p3.x * (1 - u) + p2.x * u, y: p3.y * (1 - u) + p2.y * u };
+      return { x: top.x * (1 - v) + bot.x * v, y: top.y * (1 - v) + bot.y * v };
+    };
+
+    // Compute warp box corners (or use full quad if no warp box)
+    let wb0, wb1, wb2, wb3; // TL, TR, BR, BL of warp region
+    if (warpBox) {
+      wb0 = getPointAtUV(warpBox.x, warpBox.y);
+      wb1 = getPointAtUV(warpBox.x + warpBox.w, warpBox.y);
+      wb2 = getPointAtUV(warpBox.x + warpBox.w, warpBox.y + warpBox.h);
+      wb3 = getPointAtUV(warpBox.x, warpBox.y + warpBox.h);
+    } else {
+      wb0 = p0; wb1 = p1; wb2 = p2; wb3 = p3;
+    }
 
     const cp0 = controlPoints[0];
     const cp1 = controlPoints[1];
@@ -570,7 +631,7 @@ export const transformEngine = {
     // Use the position in UV calculation
     const { uv_x, uv_y, uv_w, uv_h } = getTextureUVs(imageAspect, quadAspect, fit, verticalAlign, horizontalAlign, offsets);
 
-    // Pre-compute edge curves for boundary constraint
+    // Pre-compute edge curves using WARP BOX corners (where control points are positioned)
     const edgeSamples = segments + 1;
     const topEdge = [];
     const bottomEdge = [];
@@ -579,11 +640,12 @@ export const transformEngine = {
 
     for (let i = 0; i < edgeSamples; i++) {
       const t = i / segments;
-      topEdge.push(cp0 ? getQuadraticBezierPoint(p0, cp0, p1, t) : { x: p0.x * (1 - t) + p1.x * t, y: p0.y * (1 - t) + p1.y * t });
-      bottomEdge.push(cp2 ? getQuadraticBezierPoint(p3, cp2, p2, t) : { x: p3.x * (1 - t) + p2.x * t, y: p3.y * (1 - t) + p2.y * t });
+      // Use warp box corners for edge curves (control points are at warp box edge midpoints)
+      topEdge.push(cp0 ? getQuadraticBezierPoint(wb0, cp0, wb1, t) : { x: wb0.x * (1 - t) + wb1.x * t, y: wb0.y * (1 - t) + wb1.y * t });
+      bottomEdge.push(cp2 ? getQuadraticBezierPoint(wb3, cp2, wb2, t) : { x: wb3.x * (1 - t) + wb2.x * t, y: wb3.y * (1 - t) + wb2.y * t });
       const t_vert = 1 - t;
-      leftEdge.push(cp3 ? getQuadraticBezierPoint(p0, cp3, p3, t_vert) : { x: p0.x * (1 - t_vert) + p3.x * t_vert, y: p0.y * (1 - t_vert) + p3.y * t_vert });
-      rightEdge.push(cp1 ? getQuadraticBezierPoint(p1, cp1, p2, t_vert) : { x: p1.x * (1 - t_vert) + p2.x * t_vert, y: p1.y * (1 - t_vert) + p2.y * t_vert });
+      leftEdge.push(cp3 ? getQuadraticBezierPoint(wb0, cp3, wb3, t_vert) : { x: wb0.x * (1 - t_vert) + wb3.x * t_vert, y: wb0.y * (1 - t_vert) + wb3.y * t_vert });
+      rightEdge.push(cp1 ? getQuadraticBezierPoint(wb1, cp1, wb2, t_vert) : { x: wb1.x * (1 - t_vert) + wb2.x * t_vert, y: wb1.y * (1 - t_vert) + wb2.y * t_vert });
     }
 
     for (let j = 0; j <= segments; j++) {
@@ -591,14 +653,79 @@ export const transformEngine = {
       for (let i = 0; i <= segments; i++) {
         const u = i / segments;
 
-        // Get pre-computed edge points
-        const top_point = topEdge[i];
-        const bottom_point = bottomEdge[i];
+        // Calculate base position on the full perspective quad (for final output)
+        const perspTopX = p0.x * (1 - u) + p1.x * u;
+        const perspTopY = p0.y * (1 - u) + p1.y * u;
+        const perspBotX = p3.x * (1 - u) + p2.x * u;
+        const perspBotY = p3.y * (1 - u) + p2.y * u;
+        const perspX = (1 - v) * perspTopX + v * perspBotX;
+        const perspY = (1 - v) * perspTopY + v * perspBotY;
 
-        // Simple ruled surface: linearly interpolate between top and bottom curves
-        // This guarantees no folding as long as the curves don't intersect
-        let x = (1 - v) * top_point.x + v * bottom_point.x;
-        let y = (1 - v) * top_point.y + v * bottom_point.y;
+        // Check if inside warp box region
+        const wb = warpBox || { x: 0, y: 0, w: 1, h: 1 };
+        const insideWarpBox = u >= wb.x && u <= wb.x + wb.w && v >= wb.y && v <= wb.y + wb.h;
+
+        let x = perspX;
+        let y = perspY;
+
+        if (insideWarpBox) {
+          // Compute warp-box-relative UV (0-1 within the warp box)
+          const wbU = (u - wb.x) / wb.w;
+          const wbV = (v - wb.y) / wb.h;
+
+          // === Coons Patch: Combine all 4 edge curves ===
+
+          // Horizontal curves (top and bottom) - sampled at wbU
+          const topCurved = cp0
+            ? getQuadraticBezierPoint(wb0, cp0, wb1, wbU)
+            : { x: wb0.x * (1 - wbU) + wb1.x * wbU, y: wb0.y * (1 - wbU) + wb1.y * wbU };
+          const bottomCurved = cp2
+            ? getQuadraticBezierPoint(wb3, cp2, wb2, wbU)
+            : { x: wb3.x * (1 - wbU) + wb2.x * wbU, y: wb3.y * (1 - wbU) + wb2.y * wbU };
+
+          // Vertical curves (left and right) - sampled at wbV
+          const leftCurved = cp3
+            ? getQuadraticBezierPoint(wb0, cp3, wb3, wbV)
+            : { x: wb0.x * (1 - wbV) + wb3.x * wbV, y: wb0.y * (1 - wbV) + wb3.y * wbV };
+          const rightCurved = cp1
+            ? getQuadraticBezierPoint(wb1, cp1, wb2, wbV)
+            : { x: wb1.x * (1 - wbV) + wb2.x * wbV, y: wb1.y * (1 - wbV) + wb2.y * wbV };
+
+          // Blend horizontal curves (ruled surface from top to bottom)
+          const horizontalX = (1 - wbV) * topCurved.x + wbV * bottomCurved.x;
+          const horizontalY = (1 - wbV) * topCurved.y + wbV * bottomCurved.y;
+
+          // Blend vertical curves (ruled surface from left to right)
+          const verticalX = (1 - wbU) * leftCurved.x + wbU * rightCurved.x;
+          const verticalY = (1 - wbU) * leftCurved.y + wbU * rightCurved.y;
+
+          // Bilinear blend of corners (to subtract, avoiding double-counting)
+          const bilinearX = (1 - wbU) * (1 - wbV) * wb0.x + wbU * (1 - wbV) * wb1.x
+            + (1 - wbU) * wbV * wb3.x + wbU * wbV * wb2.x;
+          const bilinearY = (1 - wbU) * (1 - wbV) * wb0.y + wbU * (1 - wbV) * wb1.y
+            + (1 - wbU) * wbV * wb3.y + wbU * wbV * wb2.y;
+
+          // Coons patch: horizontal + vertical - bilinear
+          const curvedX = horizontalX + verticalX - bilinearX;
+          const curvedY = horizontalY + verticalY - bilinearY;
+
+          // Compute warp box linear position (what it would be without curves)
+          const wbLinearX = bilinearX;
+          const wbLinearY = bilinearY;
+
+          // The displacement from curve is relative to warp box linear position
+          const curveDeltaX = curvedX - wbLinearX;
+          const curveDeltaY = curvedY - wbLinearY;
+
+          // Smooth falloff at warp box edges
+          const blendRadius = 0.1;
+          const distToEdge = Math.min(wbU, 1 - wbU, wbV, 1 - wbV);
+          const edgeBlend = distToEdge < blendRadius ? distToEdge / blendRadius : 1;
+
+          // Apply curve displacement to perspective position
+          x = perspX + curveDeltaX * edgeBlend;
+          y = perspY + curveDeltaY * edgeBlend;
+        }
 
         // Calculate edge proximity factor (0 at edges, 1 in center)
         // Use a larger margin to completely prevent displacement near boundaries

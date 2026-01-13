@@ -66,6 +66,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         maskControlPoints: [null, null, null, null],
         warpVectors: [],
         printArea: null,
+        warpBox: null, // { x, y, w, h } in UV space (0-1), null = same as perspective quad
 
         // Interaction State
         selectedPoint: null,
@@ -73,6 +74,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         hoveredControlPoint: null,
         draggedControlPoint: null,
         selectedPrintAreaHandle: null,
+        selectedWarpBoxHandle: null, // 'tl', 'tr', 'bl', 'br', 'edge-l', 'edge-r', 'edge-t', 'edge-b'
         activeWarpTool: null,
         isWarping: false,
 
@@ -144,6 +146,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             maskControlPoints: [null, null, null, null],
             warpVectors: [],
             printArea: null,
+            warpBox: null, // { x, y, w, h } in UV space, null = full quad
             foldExclusionData: null,
             productColor: '#c36dbe',
             edgeSoftness: 1.1
@@ -167,6 +170,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             if (layer.config.transform) {
                 if (layer.config.transform.warpVectors) layer.warpVectors = layer.config.transform.warpVectors.map(v => ({ ...v }))
                 if (layer.config.transform.printArea) layer.printArea = { ...layer.config.transform.printArea }
+                if (layer.config.transform.warpBox) layer.warpBox = { ...layer.config.transform.warpBox }
                 if (layer.config.transform.displacementScale) layer.displacementScale = layer.config.transform.displacementScale
                 if (layer.config.transform.productColor) layer.productColor = layer.config.transform.productColor
             }
@@ -370,6 +374,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         l.maskControlPoints = [...state.maskControlPoints.map(cp => cp ? { ...cp } : null)]
         l.warpVectors = [...state.warpVectors.map(v => ({ ...v }))]
         l.printArea = state.printArea ? { ...state.printArea } : null
+        l.warpBox = state.warpBox ? { ...state.warpBox } : null
         l.productColor = state.productColor
         l.edgeSoftness = state.edgeSoftness
 
@@ -400,6 +405,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         state.maskControlPoints = [...l.maskControlPoints.map(cp => cp ? { ...cp } : null)]
         state.warpVectors = [...l.warpVectors.map(v => ({ ...v }))]
         state.printArea = l.printArea ? { ...l.printArea } : null
+        state.warpBox = l.warpBox ? { ...l.warpBox } : null
         state.productColor = l.productColor || '#c36dbe'
         state.edgeSoftness = l.edgeSoftness || 1.1
 
@@ -510,6 +516,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             verticalAlign: layer.verticalAlign || 'center',
             horizontalAlign: layer.horizontalAlign || 'center',
             printArea: layer.printArea,
+            warpBox: layer.warpBox,
             warpVectors: normWarp,
             displacementScale: layer.displacementScale || 0,
             productColor: layer.productColor
@@ -689,7 +696,82 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         return true
     }
 
+    // Auto-detect warp box region based on mask shape
+    // For cylindrical products (mugs, bottles), detects the main body excluding handles
+    function autoDetectWarpBox() {
+        if (!maskCanvas || state.maskQuadrilateral.length < 4) {
+            return { x: 0, y: 0, w: 1, h: 1 }
+        }
+
+        const w = maskCanvas.width
+        const h = maskCanvas.height
+        const data = maskCtx.getImageData(0, 0, w, h).data
+
+        // Sample mask coverage at UV columns to detect gaps (handles, protrusions)
+        const sampleColumns = 20
+        const sampleRows = 10
+        const columnCoverage = []
+
+        for (let u = 0; u <= sampleColumns; u++) {
+            const uv = u / sampleColumns
+            let filled = 0
+            let total = 0
+
+            for (let v = 0; v <= sampleRows; v++) {
+                const vv = v / sampleRows
+                const pt = getPointAtUV(uv, vv, state.maskQuadrilateral)
+                const px = Math.floor(pt.x)
+                const py = Math.floor(pt.y)
+
+                if (px >= 0 && px < w && py >= 0 && py < h) {
+                    total++
+                    if (data[(py * w + px) * 4 + 3] > 20) filled++
+                }
+            }
+
+            columnCoverage.push(total > 0 ? filled / total : 0)
+        }
+
+        // Find continuous high-coverage region (the main body)
+        const threshold = 0.7 // Columns with >70% coverage are "body"
+        let startU = 0, endU = 1
+
+        // Find first column with high coverage
+        for (let i = 0; i <= sampleColumns; i++) {
+            if (columnCoverage[i] >= threshold) {
+                startU = i / sampleColumns
+                break
+            }
+        }
+
+        // Find last column with high coverage
+        for (let i = sampleColumns; i >= 0; i--) {
+            if (columnCoverage[i] >= threshold) {
+                endU = i / sampleColumns
+                break
+            }
+        }
+
+        // Add small padding (5%)
+        const padding = 0.02
+        startU = Math.max(0, startU - padding)
+        endU = Math.min(1, endU + padding)
+
+        // If detected region is nearly full width, just use full quad
+        if (endU - startU > 0.9) {
+            return { x: 0, y: 0, w: 1, h: 1 }
+        }
+
+        return {
+            x: startU,
+            y: 0,
+            w: endU - startU,
+            h: 1
+        }
+    }
+
     // --- Mode Switching ---
+
 
     function switchMode(newMode) {
         state.mode = newMode
@@ -765,6 +847,12 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             if (!state.printArea) state.printArea = { x: 0, y: 0, w: 1, h: 1 }
         } else if (state.activeTransformMode === 'warping') {
             state.activeWarpTool = null
+            // Initialize warp box if not set (defaults to full quad)
+            if (!state.warpBox) {
+                // Auto-detect: For cylindrical products, try to shrink horizontally
+                // Simple heuristic: check if mask has significant gaps on sides
+                state.warpBox = autoDetectWarpBox()
+            }
             // Reset tool selection UI
             sidebar.querySelectorAll('#warping-tools button[data-warp-tool]').forEach(btn => {
                 btn.className = 'flex-1 py-1.5 px-2 text-xs font-medium rounded border bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
@@ -907,33 +995,93 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             })
         }
 
-        // Warping
-        if (state.activeTransformMode === 'warping' && state.maskQuadrilateral.length > 0) {
-            // Outline
-            ctx.strokeStyle = '#10B981'
-            ctx.lineWidth = 2 / state.scale
+        // Warping - Warp Box with integrated bending controls
+        if (state.activeTransformMode === 'warping' && state.maskQuadrilateral.length > 0 && state.warpBox) {
+            const wb = state.warpBox
+            const wbTL = getPointAtUV(wb.x, wb.y, state.maskQuadrilateral)
+            const wbTR = getPointAtUV(wb.x + wb.w, wb.y, state.maskQuadrilateral)
+            const wbBR = getPointAtUV(wb.x + wb.w, wb.y + wb.h, state.maskQuadrilateral)
+            const wbBL = getPointAtUV(wb.x, wb.y + wb.h, state.maskQuadrilateral)
+
+            // Get control points for warp box edges (if any)
+            const wbCPs = state.maskControlPoints // Reuse control points for warp box
+
+            // Draw warp box outline with curves
+            ctx.save()
+            ctx.strokeStyle = '#06B6D4' // Cyan
+            ctx.lineWidth = 2.5 / state.scale
             ctx.beginPath()
-            ctx.moveTo(state.maskQuadrilateral[0].x, state.maskQuadrilateral[0].y)
-            for (let i = 0; i < 4; i++) {
-                const p2 = state.maskQuadrilateral[(i + 1) % 4]
-                const cp = state.maskControlPoints[i]
-                if (cp) ctx.quadraticCurveTo(cp.x, cp.y, p2.x, p2.y)
-                else ctx.lineTo(p2.x, p2.y)
+            ctx.moveTo(wbTL.x, wbTL.y)
+
+            // Edge 0: TL -> TR (top edge)
+            if (wbCPs[0]) {
+                ctx.quadraticCurveTo(wbCPs[0].x, wbCPs[0].y, wbTR.x, wbTR.y)
+            } else {
+                ctx.lineTo(wbTR.x, wbTR.y)
             }
+
+            // Edge 1: TR -> BR (right edge)
+            if (wbCPs[1]) {
+                ctx.quadraticCurveTo(wbCPs[1].x, wbCPs[1].y, wbBR.x, wbBR.y)
+            } else {
+                ctx.lineTo(wbBR.x, wbBR.y)
+            }
+
+            // Edge 2: BR -> BL (bottom edge)
+            if (wbCPs[2]) {
+                ctx.quadraticCurveTo(wbCPs[2].x, wbCPs[2].y, wbBL.x, wbBL.y)
+            } else {
+                ctx.lineTo(wbBL.x, wbBL.y)
+            }
+
+            // Edge 3: BL -> TL (left edge)
+            if (wbCPs[3]) {
+                ctx.quadraticCurveTo(wbCPs[3].x, wbCPs[3].y, wbTL.x, wbTL.y)
+            } else {
+                ctx.lineTo(wbTL.x, wbTL.y)
+            }
+
             ctx.closePath()
             ctx.stroke()
+            ctx.restore()
 
-            // Handles
-            for (let i = 0; i < 4; i++) {
-                const cp = state.maskControlPoints[i]
-                const p1 = state.maskQuadrilateral[i]
-                const p2 = state.maskQuadrilateral[(i + 1) % 4]
+            // Draw corner resize handles
+            const handleSize = 7 / state.scale
+            const corners = [
+                { pos: wbTL, id: 'tl' },
+                { pos: wbTR, id: 'tr' },
+                { pos: wbBR, id: 'br' },
+                { pos: wbBL, id: 'bl' }
+            ]
 
+            corners.forEach(h => {
+                const isSelected = state.selectedWarpBoxHandle === h.id
+                ctx.beginPath()
+                ctx.fillStyle = isSelected ? '#F59E0B' : '#06B6D4'
+                ctx.arc(h.pos.x, h.pos.y, handleSize, 0, Math.PI * 2)
+                ctx.fill()
+                ctx.strokeStyle = 'white'
+                ctx.lineWidth = 2 / state.scale
+                ctx.stroke()
+            })
+
+            // Draw edge bending handles (midpoints or control points)
+            // Edge index mapping must match transformEngine: 0=top, 1=right, 2=bottom, 3=left
+            const edgePairs = [
+                { p1: wbTL, p2: wbTR, cpIdx: 0, id: 'cp-0' }, // top edge (TL→TR)
+                { p1: wbTR, p2: wbBR, cpIdx: 1, id: 'cp-1' }, // right edge (TR→BR)
+                { p1: wbBL, p2: wbBR, cpIdx: 2, id: 'cp-2' }, // bottom edge (BL→BR) - matches transform engine
+                { p1: wbTL, p2: wbBL, cpIdx: 3, id: 'cp-3' }  // left edge (TL→BL) - matches transform engine
+            ]
+
+            edgePairs.forEach(({ p1, p2, cpIdx, id }) => {
+                const cp = wbCPs[cpIdx]
                 if (cp) {
+                    // Draw dashed line from corners to control point
                     ctx.save()
-                    ctx.strokeStyle = '#10B981'
+                    ctx.strokeStyle = '#06B6D4'
                     ctx.lineWidth = 1 / state.scale
-                    ctx.setLineDash([5 / state.scale, 5 / state.scale])
+                    ctx.setLineDash([4 / state.scale, 4 / state.scale])
                     ctx.beginPath()
                     ctx.moveTo(p1.x, p1.y)
                     ctx.lineTo(cp.x, cp.y)
@@ -941,21 +1089,29 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                     ctx.stroke()
                     ctx.restore()
 
+                    // Draw control point handle
                     ctx.beginPath()
-                    ctx.fillStyle = '#F59E0B' // Orange
+                    ctx.fillStyle = state.draggedControlPoint === cpIdx ? '#EF4444' : '#F59E0B'
                     ctx.arc(cp.x, cp.y, 8 / state.scale, 0, Math.PI * 2)
                     ctx.fill()
+                    ctx.strokeStyle = 'white'
+                    ctx.lineWidth = 2 / state.scale
+                    ctx.stroke()
                 } else {
+                    // Draw semi-transparent midpoint handle (click to create control point)
                     const midX = (p1.x + p2.x) / 2
                     const midY = (p1.y + p2.y) / 2
                     ctx.beginPath()
-                    ctx.fillStyle = 'rgba(245, 158, 11, 0.6)' // Orange transparent
+                    ctx.fillStyle = 'rgba(245, 158, 11, 0.5)' // Orange transparent
                     ctx.arc(midX, midY, 6 / state.scale, 0, Math.PI * 2)
                     ctx.fill()
+                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)'
+                    ctx.lineWidth = 1.5 / state.scale
+                    ctx.stroke()
                 }
-            }
+            })
 
-            // Warp Vectors
+            // Warp Vectors (if any)
             state.warpVectors.forEach(v => {
                 ctx.beginPath()
                 ctx.moveTo(v.start.x, v.start.y)
@@ -1269,6 +1425,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
 
     elements.resetEdgesBtn.onclick = () => {
         state.maskControlPoints = [null, null, null, null]
+        state.warpBox = { x: 0, y: 0, w: 1, h: 1 } // Reset to full size, not null
         draw()
         needsPerspectiveUpdate = true
         requestAnimationFrame(updateTransform)
@@ -1426,8 +1583,43 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             }
         } else if (state.mode === 'transform') {
             if (state.activeTransformMode === 'warping') {
+                // Check Warp Box CORNER handles for resize (not edge midpoints)
+                if (state.warpBox && state.maskQuadrilateral.length === 4) {
+                    const wb = state.warpBox
+                    const wbTL = getPointAtUV(wb.x, wb.y, state.maskQuadrilateral)
+                    const wbTR = getPointAtUV(wb.x + wb.w, wb.y, state.maskQuadrilateral)
+                    const wbBR = getPointAtUV(wb.x + wb.w, wb.y + wb.h, state.maskQuadrilateral)
+                    const wbBL = getPointAtUV(wb.x, wb.y + wb.h, state.maskQuadrilateral)
+
+                    // Only corner handles for resize - edge midpoints are for bending (handled below)
+                    const cornerHandles = [
+                        { pos: wbTL, id: 'tl' },
+                        { pos: wbTR, id: 'tr' },
+                        { pos: wbBR, id: 'br' },
+                        { pos: wbBL, id: 'bl' }
+                    ]
+
+                    for (const h of cornerHandles) {
+                        if (Math.sqrt((x - h.pos.x) ** 2 + (y - h.pos.y) ** 2) < 12 / state.scale) {
+                            state.selectedWarpBoxHandle = h.id
+                            canvas.style.cursor = 'grabbing'
+                            return
+                        }
+                    }
+                }
+
                 // Check Control Points
                 state.draggedControlPoint = null
+
+                // Get warp box corners for control point edge midpoints
+                const wb = state.warpBox
+                const wbCorners = wb ? [
+                    getPointAtUV(wb.x, wb.y, state.maskQuadrilateral),           // TL
+                    getPointAtUV(wb.x + wb.w, wb.y, state.maskQuadrilateral),    // TR
+                    getPointAtUV(wb.x + wb.w, wb.y + wb.h, state.maskQuadrilateral), // BR
+                    getPointAtUV(wb.x, wb.y + wb.h, state.maskQuadrilateral)     // BL
+                ] : state.maskQuadrilateral
+
                 for (let i = 0; i < 4; i++) {
                     const cp = state.maskControlPoints[i]
                     if (cp) {
@@ -1437,8 +1629,14 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                             return
                         }
                     } else {
-                        const p1 = state.maskQuadrilateral[i]
-                        const p2 = state.maskQuadrilateral[(i + 1) % 4]
+                        // Edge pairs must match transform engine: 0=top(TL→TR), 1=right(TR→BR), 2=bottom(BL→BR), 3=left(TL→BL)
+                        let p1, p2
+                        switch (i) {
+                            case 0: p1 = wbCorners[0]; p2 = wbCorners[1]; break // TL → TR
+                            case 1: p1 = wbCorners[1]; p2 = wbCorners[2]; break // TR → BR
+                            case 2: p1 = wbCorners[3]; p2 = wbCorners[2]; break // BL → BR
+                            case 3: p1 = wbCorners[0]; p2 = wbCorners[3]; break // TL → BL
+                        }
                         const midX = (p1.x + p2.x) / 2
                         const midY = (p1.y + p2.y) / 2
                         if (Math.sqrt((x - midX) ** 2 + (y - midY) ** 2) < 10 / state.scale) {
@@ -1558,6 +1756,43 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             } else if (state.activeTransformMode === 'warping' && state.draggedControlPoint !== null) {
                 state.maskControlPoints[state.draggedControlPoint] = { x, y }
                 draw()
+            } else if (state.activeTransformMode === 'warping' && state.selectedWarpBoxHandle && state.warpBox) {
+                // Resize warp box (corners only - edges handled by control points)
+                const { u, v } = getUVAtPoint(x, y, state.maskQuadrilateral)
+                // Allow warp box to extend beyond 0-1 UV bounds
+                const cu = u
+                const cv = v
+                const wb = state.warpBox
+                const minSize = 0.05
+
+                switch (state.selectedWarpBoxHandle) {
+                    case 'tl':
+                        const tlRight = wb.x + wb.w
+                        const tlBottom = wb.y + wb.h
+                        wb.x = Math.min(cu, tlRight - minSize)
+                        wb.y = Math.min(cv, tlBottom - minSize)
+                        wb.w = tlRight - wb.x
+                        wb.h = tlBottom - wb.y
+                        break
+                    case 'tr':
+                        const trBottom = wb.y + wb.h
+                        wb.w = Math.max(minSize, cu - wb.x)
+                        wb.y = Math.min(cv, trBottom - minSize)
+                        wb.h = trBottom - wb.y
+                        break
+                    case 'bl':
+                        const blRight = wb.x + wb.w
+                        wb.x = Math.min(cu, blRight - minSize)
+                        wb.h = Math.max(minSize, cv - wb.y)
+                        wb.w = blRight - wb.x
+                        break
+                    case 'br':
+                        wb.w = Math.max(minSize, cu - wb.x)
+                        wb.h = Math.max(minSize, cv - wb.y)
+                        break
+                }
+                draw()
+                // Transform update deferred to mouseup for better performance
             } else if (state.activeTransformMode === 'printArea' && state.selectedPrintAreaHandle) {
                 const { u, v } = getUVAtPoint(x, y, state.maskQuadrilateral)
                 const cu = Math.max(0, Math.min(1, u))
@@ -1685,10 +1920,11 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                     requestAnimationFrame(updateTransform)
                     saveEditorState()
                 }
-            } else if (state.selectedPoint !== null || state.selectedPrintAreaHandle !== null || state.draggedControlPoint !== null) {
+            } else if (state.selectedPoint !== null || state.selectedPrintAreaHandle !== null || state.draggedControlPoint !== null || state.selectedWarpBoxHandle !== null) {
                 state.selectedPoint = null
                 state.selectedPrintAreaHandle = null
                 state.draggedControlPoint = null
+                state.selectedWarpBoxHandle = null
                 canvas.style.cursor = 'crosshair'
                 saveEditorState()
                 needsPerspectiveUpdate = true
