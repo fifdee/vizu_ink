@@ -256,6 +256,13 @@ export function createEditorUI(callbacks) {
   `
   warpingTools.appendChild(displacementSection)
 
+  // Split button
+  const splitBtn = document.createElement('button')
+  splitBtn.id = 'split-box-btn'
+  splitBtn.className = 'w-full py-1.5 text-xs text-gray-700 bg-gray-100 hover:bg-gray-200 rounded border border-gray-200 mt-2'
+  splitBtn.innerHTML = '<span class="text-base">✂</span> Split Box'
+  warpingTools.appendChild(splitBtn)
+
   const resetEdgesBtn = document.createElement('button')
   resetEdgesBtn.id = 'reset-edges-bending'
   resetEdgesBtn.className = 'w-full py-1.5 text-xs text-gray-600 bg-gray-100 hover:bg-gray-200 rounded border border-gray-200 mt-2'
@@ -565,6 +572,7 @@ export function createEditorUI(callbacks) {
       warpingBtn,
       warpingTools,
       resetEdgesBtn,
+      splitBtn,
       printAreaBtn,
       printAreaTools,
       resetPrintAreaBtn,

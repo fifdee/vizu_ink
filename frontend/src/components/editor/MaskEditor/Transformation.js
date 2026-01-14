@@ -1145,7 +1145,7 @@ export function fitPrintAreaToMask(maskCtx, width, height, quad, safetyMargin = 
 
 export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
     const {
-        maskQuadrilateral, maskControlPoints, warpVectors, printArea, warpBox,
+        maskQuadrilateral, maskControlPoints, warpVectors, printArea, warpBox, warpBoxSplits,
         ui: { placement, verticalAlign, horizontalAlign, displacementScale, enableSampleImage, productColor, edgeSoftness },
         activeTransformMode
     } = state
@@ -1371,6 +1371,7 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
             bendConfig: { points: scaledQuad, controlPoints: scaledCPs },
             warpVectors: normalizedWarpVectors,
             warpBox,
+            warpBoxSplits: warpBoxSplits || [],
             canvasWidth: baseImg.naturalWidth,
             canvasHeight: baseImg.naturalHeight,
             fit: transformFit,

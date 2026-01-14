@@ -518,8 +518,8 @@ export const transformEngine = {
 
 
   async applyBendTransform(image, transformConfig) {
-    const { bendConfig, warpVectors, warpBox, fit = 'cover', verticalAlign = 'center', horizontalAlign = 'center', canvasWidth, canvasHeight, displacementMap, displacementMapMask, displacementScale = 0, debug = false, showGrid = false, edgeBuffer = 0, offsets = { x: 0, y: 0 } } = transformConfig;
-    console.log('applyBendTransform', { debug, showGrid, displacementScale, hasDisplacementMap: !!displacementMap, edgeBuffer, warpBox });
+    const { bendConfig, warpVectors, warpBox, warpBoxSplits = [], fit = 'cover', verticalAlign = 'center', horizontalAlign = 'center', canvasWidth, canvasHeight, displacementMap, displacementMapMask, displacementScale = 0, debug = false, showGrid = false, edgeBuffer = 0, offsets = { x: 0, y: 0 } } = transformConfig;
+    console.log('applyBendTransform', { debug, showGrid, displacementScale, hasDisplacementMap: !!displacementMap, edgeBuffer, warpBox, warpBoxSplits: warpBoxSplits.length });
     const { points: maskQuadrilateral, controlPoints } = bendConfig;
 
     const width = canvasWidth;
@@ -617,16 +617,65 @@ export const transformEngine = {
     const maxX = Math.max(p0.x, p1.x, p2.x, p3.x);
     const minY = Math.min(p0.y, p1.y, p2.y, p3.y);
     const maxY = Math.max(p0.y, p1.y, p2.y, p3.y);
-    const quadAspect = calculatePerspectiveAspect(maskQuadrilateral);
+
+    // Calculate curve-aware aspect ratio considering control points
+    // When edges are curved, include the curve extremes in bounds calculation
+    let curveMinY = minY, curveMaxY = maxY;
+    let curveMinX = minX, curveMaxX = maxX;
+
+    // Sample edge curves to find actual extremes
+    const sampleCurve = (start, cp, end) => {
+      if (!cp) return {
+        minX: Math.min(start.x, end.x), maxX: Math.max(start.x, end.x),
+        minY: Math.min(start.y, end.y), maxY: Math.max(start.y, end.y)
+      };
+      // Sample the Bezier at midpoint (t=0.5) where curve is most extreme
+      const mid = getQuadraticBezierPoint(start, cp, end, 0.5);
+      return {
+        minX: Math.min(start.x, end.x, mid.x),
+        maxX: Math.max(start.x, end.x, mid.x),
+        minY: Math.min(start.y, end.y, mid.y),
+        maxY: Math.max(start.y, end.y, mid.y)
+      };
+    };
+
+    // Top edge (wb0 -> wb1)
+    const topBounds = sampleCurve(wb0, cp0, wb1);
+    curveMinY = Math.min(curveMinY, topBounds.minY);
+    curveMaxY = Math.max(curveMaxY, topBounds.maxY);
+    curveMinX = Math.min(curveMinX, topBounds.minX);
+    curveMaxX = Math.max(curveMaxX, topBounds.maxX);
+
+    // Bottom edge (wb3 -> wb2)
+    const bottomBounds = sampleCurve(wb3, cp2, wb2);
+    curveMinY = Math.min(curveMinY, bottomBounds.minY);
+    curveMaxY = Math.max(curveMaxY, bottomBounds.maxY);
+    curveMinX = Math.min(curveMinX, bottomBounds.minX);
+    curveMaxX = Math.max(curveMaxX, bottomBounds.maxX);
+
+    // Left edge (wb0 -> wb3)
+    const leftBounds = sampleCurve(wb0, cp3, wb3);
+    curveMinX = Math.min(curveMinX, leftBounds.minX);
+    curveMaxX = Math.max(curveMaxX, leftBounds.maxX);
+
+    // Right edge (wb1 -> wb2)
+    const rightBounds = sampleCurve(wb1, cp1, wb2);
+    curveMinX = Math.min(curveMinX, rightBounds.minX);
+    curveMaxX = Math.max(curveMaxX, rightBounds.maxX);
+
+    // Use curve-aware dimensions for aspect ratio
+    const curveWidth = curveMaxX - curveMinX;
+    const curveHeight = curveMaxY - curveMinY;
+    const quadAspect = curveWidth / curveHeight;
     const imageAspect = image.width / image.height;
 
     // Edge Buffer Scaling Factors
-    const rectWidth = maxX - minX;
-    const rectHeight = maxY - minY;
+    const rectWidth = curveMaxX - curveMinX;
+    const rectHeight = curveMaxY - curveMinY;
     const scaleX = (edgeBuffer > 0 && rectWidth > 0) ? (rectWidth + edgeBuffer * 2) / rectWidth : 1;
     const scaleY = (edgeBuffer > 0 && rectHeight > 0) ? (rectHeight + edgeBuffer * 2) / rectHeight : 1;
-    const centerX = (minX + maxX) / 2;
-    const centerY = (minY + maxY) / 2;
+    const centerX = (curveMinX + curveMaxX) / 2;
+    const centerY = (curveMinY + curveMaxY) / 2;
 
     // Use the position in UV calculation
     const { uv_x, uv_y, uv_w, uv_h } = getTextureUVs(imageAspect, quadAspect, fit, verticalAlign, horizontalAlign, offsets);
@@ -647,6 +696,46 @@ export const transformEngine = {
       leftEdge.push(cp3 ? getQuadraticBezierPoint(wb0, cp3, wb3, t_vert) : { x: wb0.x * (1 - t_vert) + wb3.x * t_vert, y: wb0.y * (1 - t_vert) + wb3.y * t_vert });
       rightEdge.push(cp1 ? getQuadraticBezierPoint(wb1, cp1, wb2, t_vert) : { x: wb1.x * (1 - t_vert) + wb2.x * t_vert, y: wb1.y * (1 - t_vert) + wb2.y * t_vert });
     }
+
+    // Pre-compute split line curves (sampled like edges)
+    // Helper to get point on a split line at parameter t (0-1)
+    const getSplitPoint = (split, t) => {
+      const wb = warpBox || { x: 0, y: 0, w: 1, h: 1 };
+      const extStart = split.extentStart !== undefined ? split.extentStart : 0;
+      const extEnd = split.extentEnd !== undefined ? split.extentEnd : 1;
+
+      let p0, p1;
+      if (split.axis === 'h') {
+        // Horizontal split - position is V, extent is U range
+        const lineV = wb.y + split.position * wb.h;
+        const startU = wb.x + extStart * wb.w;
+        const endU = wb.x + extEnd * wb.w;
+        p0 = getPointAtUV(startU, lineV);
+        p1 = getPointAtUV(endU, lineV);
+      } else {
+        // Vertical split - position is U, extent is V range
+        const lineU = wb.x + split.position * wb.w;
+        const startV = wb.y + extStart * wb.h;
+        const endV = wb.y + extEnd * wb.h;
+        p0 = getPointAtUV(lineU, startV);
+        p1 = getPointAtUV(lineU, endV);
+      }
+
+      if (split.controlPoint) {
+        return getQuadraticBezierPoint(p0, split.controlPoint, p1, t);
+      }
+      return { x: p0.x * (1 - t) + p1.x * t, y: p0.y * (1 - t) + p1.y * t };
+    };
+
+    // Build sampled curves for each split
+    const splitCurves = warpBoxSplits.map(split => {
+      const samples = [];
+      for (let i = 0; i < edgeSamples; i++) {
+        const t = i / segments;
+        samples.push(getSplitPoint(split, t));
+      }
+      return { ...split, samples };
+    });
 
     for (let j = 0; j <= segments; j++) {
       const v = j / segments;
@@ -673,51 +762,142 @@ export const transformEngine = {
           const wbU = (u - wb.x) / wb.w;
           const wbV = (v - wb.y) / wb.h;
 
-          // === Coons Patch: Combine all 4 edge curves ===
+          // === CELL-BASED COONS PATCH ===
+          // Find which cell this vertex is in by checking splits
+          // Splits act as BARRIERS - they replace outer edges for their region
 
-          // Horizontal curves (top and bottom) - sampled at wbU
-          const topCurved = cp0
-            ? getQuadraticBezierPoint(wb0, cp0, wb1, wbU)
-            : { x: wb0.x * (1 - wbU) + wb1.x * wbU, y: wb0.y * (1 - wbU) + wb1.y * wbU };
-          const bottomCurved = cp2
-            ? getQuadraticBezierPoint(wb3, cp2, wb2, wbU)
-            : { x: wb3.x * (1 - wbU) + wb2.x * wbU, y: wb3.y * (1 - wbU) + wb2.y * wbU };
+          // Get horizontal splits (divide into vertical sections) - sorted by position
+          const hSplits = splitCurves
+            .filter(s => s.axis === 'h' && wbU >= (s.extentStart || 0) && wbU <= (s.extentEnd || 1))
+            .sort((a, b) => a.position - b.position);
 
-          // Vertical curves (left and right) - sampled at wbV
-          const leftCurved = cp3
-            ? getQuadraticBezierPoint(wb0, cp3, wb3, wbV)
-            : { x: wb0.x * (1 - wbV) + wb3.x * wbV, y: wb0.y * (1 - wbV) + wb3.y * wbV };
-          const rightCurved = cp1
-            ? getQuadraticBezierPoint(wb1, cp1, wb2, wbV)
-            : { x: wb1.x * (1 - wbV) + wb2.x * wbV, y: wb1.y * (1 - wbV) + wb2.y * wbV };
+          // Get vertical splits (divide into horizontal sections) - sorted by position
+          const vSplits = splitCurves
+            .filter(s => s.axis === 'v' && wbV >= (s.extentStart || 0) && wbV <= (s.extentEnd || 1))
+            .sort((a, b) => a.position - b.position);
 
-          // Blend horizontal curves (ruled surface from top to bottom)
-          const horizontalX = (1 - wbV) * topCurved.x + wbV * bottomCurved.x;
-          const horizontalY = (1 - wbV) * topCurved.y + wbV * bottomCurved.y;
+          // Find the cell boundaries for this vertex
+          // Top boundary: nearest horizontal split ABOVE us, or the top edge
+          let cellTopV = 0;
+          let cellTopCP = cp0; // Control point for top boundary (outer edge or split)
+          let cellTopCornerL = wb0; // Top-left of cell
+          let cellTopCornerR = wb1; // Top-right of cell
 
-          // Blend vertical curves (ruled surface from left to right)
-          const verticalX = (1 - wbU) * leftCurved.x + wbU * rightCurved.x;
-          const verticalY = (1 - wbU) * leftCurved.y + wbU * rightCurved.y;
+          for (const hSplit of hSplits) {
+            if (hSplit.position < wbV) {
+              cellTopV = hSplit.position;
+              cellTopCP = hSplit.controlPoint; // May be null (straight split)
+              // Calculate cell corners at this split position
+              cellTopCornerL = getPointAtUV(wb.x, wb.y + cellTopV * wb.h);
+              cellTopCornerR = getPointAtUV(wb.x + wb.w, wb.y + cellTopV * wb.h);
+            }
+          }
 
-          // Bilinear blend of corners (to subtract, avoiding double-counting)
-          const bilinearX = (1 - wbU) * (1 - wbV) * wb0.x + wbU * (1 - wbV) * wb1.x
-            + (1 - wbU) * wbV * wb3.x + wbU * wbV * wb2.x;
-          const bilinearY = (1 - wbU) * (1 - wbV) * wb0.y + wbU * (1 - wbV) * wb1.y
-            + (1 - wbU) * wbV * wb3.y + wbU * wbV * wb2.y;
+          // Bottom boundary: nearest horizontal split BELOW us, or the bottom edge
+          let cellBotV = 1;
+          let cellBotCP = cp2;
+          let cellBotCornerL = wb3;
+          let cellBotCornerR = wb2;
+
+          for (const hSplit of [...hSplits].reverse()) {
+            if (hSplit.position > wbV) {
+              cellBotV = hSplit.position;
+              cellBotCP = hSplit.controlPoint;
+              cellBotCornerL = getPointAtUV(wb.x, wb.y + cellBotV * wb.h);
+              cellBotCornerR = getPointAtUV(wb.x + wb.w, wb.y + cellBotV * wb.h);
+            }
+          }
+
+          // Left boundary: nearest vertical split to the LEFT, or left edge
+          let cellLeftU = 0;
+          let cellLeftCP = cp3;
+          let cellLeftCornerT = wb0;
+          let cellLeftCornerB = wb3;
+
+          for (const vSplit of vSplits) {
+            if (vSplit.position < wbU) {
+              cellLeftU = vSplit.position;
+              cellLeftCP = vSplit.controlPoint;
+              cellLeftCornerT = getPointAtUV(wb.x + cellLeftU * wb.w, wb.y);
+              cellLeftCornerB = getPointAtUV(wb.x + cellLeftU * wb.w, wb.y + wb.h);
+            }
+          }
+
+          // Right boundary: nearest vertical split to the RIGHT, or right edge
+          let cellRightU = 1;
+          let cellRightCP = cp1;
+          let cellRightCornerT = wb1;
+          let cellRightCornerB = wb2;
+
+          for (const vSplit of [...vSplits].reverse()) {
+            if (vSplit.position > wbU) {
+              cellRightU = vSplit.position;
+              cellRightCP = vSplit.controlPoint;
+              cellRightCornerT = getPointAtUV(wb.x + cellRightU * wb.w, wb.y);
+              cellRightCornerB = getPointAtUV(wb.x + cellRightU * wb.w, wb.y + wb.h);
+            }
+          }
+
+          // Compute cell-relative UV (0-1 within this cell)
+          const cellW = cellRightU - cellLeftU;
+          const cellH = cellBotV - cellTopV;
+          const cellU = cellW > 0 ? (wbU - cellLeftU) / cellW : 0.5;
+          const cellV = cellH > 0 ? (wbV - cellTopV) / cellH : 0.5;
+
+          // Get the actual cell corners (intersection of boundaries)
+          const cellTL = getPointAtUV(wb.x + cellLeftU * wb.w, wb.y + cellTopV * wb.h);
+          const cellTR = getPointAtUV(wb.x + cellRightU * wb.w, wb.y + cellTopV * wb.h);
+          const cellBL = getPointAtUV(wb.x + cellLeftU * wb.w, wb.y + cellBotV * wb.h);
+          const cellBR = getPointAtUV(wb.x + cellRightU * wb.w, wb.y + cellBotV * wb.h);
+
+          // === Coons Patch using CELL boundaries ===
+          // Top curve (at cellTopV, from cellLeftU to cellRightU)
+          const topCurved = cellTopCP
+            ? getQuadraticBezierPoint(cellTL, cellTopCP, cellTR, cellU)
+            : { x: cellTL.x * (1 - cellU) + cellTR.x * cellU, y: cellTL.y * (1 - cellU) + cellTR.y * cellU };
+
+          // Bottom curve
+          const bottomCurved = cellBotCP
+            ? getQuadraticBezierPoint(cellBL, cellBotCP, cellBR, cellU)
+            : { x: cellBL.x * (1 - cellU) + cellBR.x * cellU, y: cellBL.y * (1 - cellU) + cellBR.y * cellU };
+
+          // Left curve
+          const leftCurved = cellLeftCP
+            ? getQuadraticBezierPoint(cellTL, cellLeftCP, cellBL, cellV)
+            : { x: cellTL.x * (1 - cellV) + cellBL.x * cellV, y: cellTL.y * (1 - cellV) + cellBL.y * cellV };
+
+          // Right curve
+          const rightCurved = cellRightCP
+            ? getQuadraticBezierPoint(cellTR, cellRightCP, cellBR, cellV)
+            : { x: cellTR.x * (1 - cellV) + cellBR.x * cellV, y: cellTR.y * (1 - cellV) + cellBR.y * cellV };
+
+          // Blend horizontal curves
+          const horizontalX = (1 - cellV) * topCurved.x + cellV * bottomCurved.x;
+          const horizontalY = (1 - cellV) * topCurved.y + cellV * bottomCurved.y;
+
+          // Blend vertical curves
+          const verticalX = (1 - cellU) * leftCurved.x + cellU * rightCurved.x;
+          const verticalY = (1 - cellU) * leftCurved.y + cellU * rightCurved.y;
+
+          // Bilinear of cell corners
+          const bilinearX = (1 - cellU) * (1 - cellV) * cellTL.x + cellU * (1 - cellV) * cellTR.x
+            + (1 - cellU) * cellV * cellBL.x + cellU * cellV * cellBR.x;
+          const bilinearY = (1 - cellU) * (1 - cellV) * cellTL.y + cellU * (1 - cellV) * cellTR.y
+            + (1 - cellU) * cellV * cellBL.y + cellU * cellV * cellBR.y;
 
           // Coons patch: horizontal + vertical - bilinear
           const curvedX = horizontalX + verticalX - bilinearX;
           const curvedY = horizontalY + verticalY - bilinearY;
 
-          // Compute warp box linear position (what it would be without curves)
+          // Compute what the position would be without curves (linear interpolation within cell)
           const wbLinearX = bilinearX;
           const wbLinearY = bilinearY;
 
-          // The displacement from curve is relative to warp box linear position
+          // Displacement from curves
           const curveDeltaX = curvedX - wbLinearX;
           const curveDeltaY = curvedY - wbLinearY;
 
-          // Smooth falloff at warp box edges
+          // Smooth falloff at warp box edges (outer edges only)
           const blendRadius = 0.1;
           const distToEdge = Math.min(wbU, 1 - wbU, wbV, 1 - wbV);
           const edgeBlend = distToEdge < blendRadius ? distToEdge / blendRadius : 1;

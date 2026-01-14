@@ -67,6 +67,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         warpVectors: [],
         printArea: null,
         warpBox: null, // { x, y, w, h } in UV space (0-1), null = same as perspective quad
+        warpBoxSplits: [], // Array of { axis: 'h'|'v', position: 0-1, controlPoint: null }
 
         // Interaction State
         selectedPoint: null,
@@ -74,7 +75,10 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         hoveredControlPoint: null,
         draggedControlPoint: null,
         selectedPrintAreaHandle: null,
-        selectedWarpBoxHandle: null, // 'tl', 'tr', 'bl', 'br', 'edge-l', 'edge-r', 'edge-t', 'edge-b'
+        selectedWarpBoxHandle: null, // 'tl', 'tr', 'bl', 'br'
+        selectedSplitHandle: null, // index of split being dragged
+        splitMode: false, // When true, clicking an edge splits the warp box
+        splitPreview: null, // { edge: 'top'|'right'|'bottom'|'left', position: 0-1 }
         activeWarpTool: null,
         isWarping: false,
 
@@ -1111,6 +1115,104 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                 }
             })
 
+            // Draw split preview line when in split mode
+            if (state.splitMode && state.splitPreview) {
+                const sp = state.splitPreview
+                let start, end
+                if (sp.edge === 'left' || sp.edge === 'right') {
+                    // Horizontal split (from left/right edge to target)
+                    const u = sp.edge === 'left' ? wb.x : wb.x + wb.w
+                    const targetU = sp.targetPosition !== null ? wb.x + sp.targetPosition * wb.w : (sp.edge === 'left' ? wb.x + wb.w : wb.x)
+                    const v = wb.y + sp.position * wb.h
+                    start = getPointAtUV(u, v, state.maskQuadrilateral)
+                    end = getPointAtUV(targetU, v, state.maskQuadrilateral)
+                } else if (sp.edge === 'top' || sp.edge === 'bottom') {
+                    // Vertical split (from top/bottom edge to target)
+                    const v = sp.edge === 'top' ? wb.y : wb.y + wb.h
+                    const targetV = sp.targetPosition !== null ? wb.y + sp.targetPosition * wb.h : (sp.edge === 'top' ? wb.y + wb.h : wb.y)
+                    const u = wb.x + sp.position * wb.w
+                    start = getPointAtUV(u, v, state.maskQuadrilateral)
+                    end = getPointAtUV(u, targetV, state.maskQuadrilateral)
+                } else if (sp.edge === 'hsplit' || sp.edge === 'vsplit') {
+                    // Starting from an existing split line
+                    if (sp.edge === 'hsplit') {
+                        const splitV = wb.y + sp.targetPosition * wb.h
+                        const u = wb.x + sp.position * wb.w
+                        // Vertical line from split to nearest edge
+                        start = getPointAtUV(u, splitV, state.maskQuadrilateral)
+                        end = getPointAtUV(u, wb.y + wb.h, state.maskQuadrilateral) // To bottom for now
+                    } else {
+                        const splitU = wb.x + sp.targetPosition * wb.w
+                        const v = wb.y + sp.position * wb.h
+                        start = getPointAtUV(splitU, v, state.maskQuadrilateral)
+                        end = getPointAtUV(wb.x + wb.w, v, state.maskQuadrilateral) // To right for now
+                    }
+                }
+
+                if (start && end) {
+                    ctx.save()
+                    ctx.strokeStyle = '#EAB308' // Yellow for preview
+                    ctx.lineWidth = 2 / state.scale
+                    ctx.setLineDash([8 / state.scale, 4 / state.scale])
+                    ctx.beginPath()
+                    ctx.moveTo(start.x, start.y)
+                    ctx.lineTo(end.x, end.y)
+                    ctx.stroke()
+                    ctx.restore()
+                }
+            }
+
+            // Draw existing split lines
+            if (state.warpBoxSplits && state.warpBoxSplits.length > 0) {
+                state.warpBoxSplits.forEach((split, idx) => {
+                    let start, end
+                    const extStart = split.extentStart !== undefined ? split.extentStart : 0
+                    const extEnd = split.extentEnd !== undefined ? split.extentEnd : 1
+
+                    if (split.axis === 'h') {
+                        // Horizontal split line - position is V, extent is U range
+                        const lineV = wb.y + split.position * wb.h
+                        const startU = wb.x + extStart * wb.w
+                        const endU = wb.x + extEnd * wb.w
+                        start = getPointAtUV(startU, lineV, state.maskQuadrilateral)
+                        end = getPointAtUV(endU, lineV, state.maskQuadrilateral)
+                    } else {
+                        // Vertical split line - position is U, extent is V range
+                        const lineU = wb.x + split.position * wb.w
+                        const startV = wb.y + extStart * wb.h
+                        const endV = wb.y + extEnd * wb.h
+                        start = getPointAtUV(lineU, startV, state.maskQuadrilateral)
+                        end = getPointAtUV(lineU, endV, state.maskQuadrilateral)
+                    }
+
+                    // Draw the split line (solid cyan like warp box)
+                    ctx.save()
+                    ctx.strokeStyle = '#06B6D4' // Cyan, same as warp box
+                    ctx.lineWidth = 2.5 / state.scale
+                    ctx.beginPath()
+                    if (split.controlPoint) {
+                        ctx.moveTo(start.x, start.y)
+                        ctx.quadraticCurveTo(split.controlPoint.x, split.controlPoint.y, end.x, end.y)
+                    } else {
+                        ctx.moveTo(start.x, start.y)
+                        ctx.lineTo(end.x, end.y)
+                    }
+                    ctx.stroke()
+                    ctx.restore()
+
+                    // Draw midpoint handle for bending
+                    const midX = split.controlPoint ? split.controlPoint.x : (start.x + end.x) / 2
+                    const midY = split.controlPoint ? split.controlPoint.y : (start.y + end.y) / 2
+                    ctx.beginPath()
+                    ctx.fillStyle = split.controlPoint ? '#F59E0B' : 'rgba(245, 158, 11, 0.5)'
+                    ctx.arc(midX, midY, 6 / state.scale, 0, Math.PI * 2)
+                    ctx.fill()
+                    ctx.strokeStyle = 'white'
+                    ctx.lineWidth = 1.5 / state.scale
+                    ctx.stroke()
+                })
+            }
+
             // Warp Vectors (if any)
             state.warpVectors.forEach(v => {
                 ctx.beginPath()
@@ -1133,20 +1235,176 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
 
         // Print Area
         if (state.activeTransformMode === 'printArea' && state.printArea) {
+            // Get warp box info for curve calculations
+            const wb = state.warpBox || { x: 0, y: 0, w: 1, h: 1 }
+            const wbCPs = state.maskControlPoints || [null, null, null, null]
+
+            // Warp box corners (for curve endpoints)
+            const wbTL = getPointAtUV(wb.x, wb.y, state.maskQuadrilateral)
+            const wbTR = getPointAtUV(wb.x + wb.w, wb.y, state.maskQuadrilateral)
+            const wbBR = getPointAtUV(wb.x + wb.w, wb.y + wb.h, state.maskQuadrilateral)
+            const wbBL = getPointAtUV(wb.x, wb.y + wb.h, state.maskQuadrilateral)
+
+            // Helper to get point on curved edge
+            const getQuadBezier = (p0, cp, p1, t) => {
+                if (!cp) return { x: p0.x * (1 - t) + p1.x * t, y: p0.y * (1 - t) + p1.y * t }
+                const x = (1 - t) * (1 - t) * p0.x + 2 * (1 - t) * t * cp.x + t * t * p1.x
+                const y = (1 - t) * (1 - t) * p0.y + 2 * (1 - t) * t * cp.y + t * t * p1.y
+                return { x, y }
+            }
+
+            // Convert print area UV to warp-box-relative UV
+            const paLeft = (state.printArea.x - wb.x) / wb.w
+            const paRight = (state.printArea.x + state.printArea.w - wb.x) / wb.w
+            const paTop = (state.printArea.y - wb.y) / wb.h
+            const paBottom = (state.printArea.y + state.printArea.h - wb.y) / wb.h
+
+            // Get corner positions considering curves
+            // Top-left: sample top edge at paLeft, left edge at paTop
             const pTL = getPointAtUV(state.printArea.x, state.printArea.y, state.maskQuadrilateral)
             const pTR = getPointAtUV(state.printArea.x + state.printArea.w, state.printArea.y, state.maskQuadrilateral)
             const pBR = getPointAtUV(state.printArea.x + state.printArea.w, state.printArea.y + state.printArea.h, state.maskQuadrilateral)
             const pBL = getPointAtUV(state.printArea.x, state.printArea.y + state.printArea.h, state.maskQuadrilateral)
+
+            // Get splits
+            const splits = state.warpBoxSplits || []
+
+            // Helper to get point with Coons patch warping (same as mesh with splits)
+            const getWarpedPoint = (u, v) => {
+                // Get warp-box-relative UV
+                const wbU = (u - wb.x) / wb.w
+                const wbV = (v - wb.y) / wb.h
+
+                // If outside warp box, just return perspective point
+                if (wbU < 0 || wbU > 1 || wbV < 0 || wbV > 1) {
+                    return getPointAtUV(u, v, state.maskQuadrilateral)
+                }
+
+                // Get horizontal splits that affect this point (sorted)
+                const hSplits = splits
+                    .filter(s => s.axis === 'h' && wbU >= (s.extentStart || 0) && wbU <= (s.extentEnd || 1))
+                    .sort((a, b) => a.position - b.position)
+
+                // Get vertical splits that affect this point (sorted)
+                const vSplits = splits
+                    .filter(s => s.axis === 'v' && wbV >= (s.extentStart || 0) && wbV <= (s.extentEnd || 1))
+                    .sort((a, b) => a.position - b.position)
+
+                // Find cell boundaries
+                let cellTopV = 0, cellBotV = 1, cellLeftU = 0, cellRightU = 1
+                let cellTopCP = wbCPs[0], cellBotCP = wbCPs[2], cellLeftCP = wbCPs[3], cellRightCP = wbCPs[1]
+
+                for (const hSplit of hSplits) {
+                    if (hSplit.position < wbV) {
+                        cellTopV = hSplit.position
+                        cellTopCP = hSplit.controlPoint
+                    }
+                }
+                for (const hSplit of [...hSplits].reverse()) {
+                    if (hSplit.position > wbV) {
+                        cellBotV = hSplit.position
+                        cellBotCP = hSplit.controlPoint
+                    }
+                }
+                for (const vSplit of vSplits) {
+                    if (vSplit.position < wbU) {
+                        cellLeftU = vSplit.position
+                        cellLeftCP = vSplit.controlPoint
+                    }
+                }
+                for (const vSplit of [...vSplits].reverse()) {
+                    if (vSplit.position > wbU) {
+                        cellRightU = vSplit.position
+                        cellRightCP = vSplit.controlPoint
+                    }
+                }
+
+                // Compute cell-relative UV
+                const cellW = cellRightU - cellLeftU
+                const cellH = cellBotV - cellTopV
+                const cellU = cellW > 0 ? (wbU - cellLeftU) / cellW : 0.5
+                const cellV = cellH > 0 ? (wbV - cellTopV) / cellH : 0.5
+
+                // Get cell corners
+                const cellTL = getPointAtUV(wb.x + cellLeftU * wb.w, wb.y + cellTopV * wb.h, state.maskQuadrilateral)
+                const cellTR = getPointAtUV(wb.x + cellRightU * wb.w, wb.y + cellTopV * wb.h, state.maskQuadrilateral)
+                const cellBL = getPointAtUV(wb.x + cellLeftU * wb.w, wb.y + cellBotV * wb.h, state.maskQuadrilateral)
+                const cellBR = getPointAtUV(wb.x + cellRightU * wb.w, wb.y + cellBotV * wb.h, state.maskQuadrilateral)
+
+                // Coons patch using cell boundaries
+                const topCurved = cellTopCP
+                    ? getQuadBezier(cellTL, cellTopCP, cellTR, cellU)
+                    : { x: cellTL.x * (1 - cellU) + cellTR.x * cellU, y: cellTL.y * (1 - cellU) + cellTR.y * cellU }
+                const bottomCurved = cellBotCP
+                    ? getQuadBezier(cellBL, cellBotCP, cellBR, cellU)
+                    : { x: cellBL.x * (1 - cellU) + cellBR.x * cellU, y: cellBL.y * (1 - cellU) + cellBR.y * cellU }
+                const leftCurved = cellLeftCP
+                    ? getQuadBezier(cellTL, cellLeftCP, cellBL, cellV)
+                    : { x: cellTL.x * (1 - cellV) + cellBL.x * cellV, y: cellTL.y * (1 - cellV) + cellBL.y * cellV }
+                const rightCurved = cellRightCP
+                    ? getQuadBezier(cellTR, cellRightCP, cellBR, cellV)
+                    : { x: cellTR.x * (1 - cellV) + cellBR.x * cellV, y: cellTR.y * (1 - cellV) + cellBR.y * cellV }
+
+                // Horizontal blend
+                const hX = (1 - cellV) * topCurved.x + cellV * bottomCurved.x
+                const hY = (1 - cellV) * topCurved.y + cellV * bottomCurved.y
+
+                // Vertical blend
+                const vX = (1 - cellU) * leftCurved.x + cellU * rightCurved.x
+                const vY = (1 - cellU) * leftCurved.y + cellU * rightCurved.y
+
+                // Bilinear corners
+                const bX = (1 - cellU) * (1 - cellV) * cellTL.x + cellU * (1 - cellV) * cellTR.x
+                    + (1 - cellU) * cellV * cellBL.x + cellU * cellV * cellBR.x
+                const bY = (1 - cellU) * (1 - cellV) * cellTL.y + cellU * (1 - cellV) * cellTR.y
+                    + (1 - cellU) * cellV * cellBL.y + cellU * cellV * cellBR.y
+
+                // Coons patch = H + V - B
+                return { x: hX + vX - bX, y: hY + vY - bY }
+            }
 
             ctx.save()
             ctx.setLineDash([5 / state.scale, 5 / state.scale])
             ctx.strokeStyle = '#F59E0B'
             ctx.lineWidth = 2 / state.scale
             ctx.beginPath()
-            ctx.moveTo(pTL.x, pTL.y)
-            ctx.lineTo(pTR.x, pTR.y)
-            ctx.lineTo(pBR.x, pBR.y)
-            ctx.lineTo(pBL.x, pBL.y)
+
+            // Sample each edge with curve interpolation
+            const numSegments = 20
+            const paX = state.printArea.x
+            const paY = state.printArea.y
+            const paW = state.printArea.w
+            const paH = state.printArea.h
+
+            // Top edge: from TL to TR
+            for (let i = 0; i <= numSegments; i++) {
+                const t = i / numSegments
+                const pt = getWarpedPoint(paX + paW * t, paY)
+                if (i === 0) ctx.moveTo(pt.x, pt.y)
+                else ctx.lineTo(pt.x, pt.y)
+            }
+
+            // Right edge: from TR to BR
+            for (let i = 1; i <= numSegments; i++) {
+                const t = i / numSegments
+                const pt = getWarpedPoint(paX + paW, paY + paH * t)
+                ctx.lineTo(pt.x, pt.y)
+            }
+
+            // Bottom edge: from BR to BL
+            for (let i = 1; i <= numSegments; i++) {
+                const t = 1 - i / numSegments
+                const pt = getWarpedPoint(paX + paW * t, paY + paH)
+                ctx.lineTo(pt.x, pt.y)
+            }
+
+            // Left edge: from BL to TL
+            for (let i = 1; i < numSegments; i++) {
+                const t = 1 - i / numSegments
+                const pt = getWarpedPoint(paX, paY + paH * t)
+                ctx.lineTo(pt.x, pt.y)
+            }
+
             ctx.closePath()
             ctx.stroke()
             ctx.restore()
@@ -1425,11 +1683,29 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
 
     elements.resetEdgesBtn.onclick = () => {
         state.maskControlPoints = [null, null, null, null]
-        state.warpBox = { x: 0, y: 0, w: 1, h: 1 } // Reset to full size, not null
+        state.warpBox = { x: 0, y: 0, w: 1, h: 1 } // Reset to full size
+        state.warpBoxSplits = [] // Clear all splits
+        state.splitMode = false
+        state.splitPreview = null
         draw()
         needsPerspectiveUpdate = true
         requestAnimationFrame(updateTransform)
         saveEditorState()
+    }
+
+    // Split Box button - toggles split mode
+    elements.splitBtn.onclick = () => {
+        state.splitMode = !state.splitMode
+        state.splitPreview = null
+        // Update button styling
+        if (state.splitMode) {
+            elements.splitBtn.classList.add('bg-primary-100', 'border-primary-500', 'text-primary-700')
+            elements.splitBtn.classList.remove('bg-gray-100', 'border-gray-200', 'text-gray-700')
+        } else {
+            elements.splitBtn.classList.remove('bg-primary-100', 'border-primary-500', 'text-primary-700')
+            elements.splitBtn.classList.add('bg-gray-100', 'border-gray-200', 'text-gray-700')
+        }
+        draw()
     }
 
     elements.resetPrintAreaBtn.onclick = () => {
@@ -1606,6 +1882,126 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                             return
                         }
                     }
+
+                    // Check split line handles for dragging
+                    if (state.warpBoxSplits && state.warpBoxSplits.length > 0) {
+                        for (let idx = 0; idx < state.warpBoxSplits.length; idx++) {
+                            const split = state.warpBoxSplits[idx]
+                            const extStart = split.extentStart !== undefined ? split.extentStart : 0
+                            const extEnd = split.extentEnd !== undefined ? split.extentEnd : 1
+
+                            let start, end
+                            if (split.axis === 'h') {
+                                const lineV = wb.y + split.position * wb.h
+                                const startU = wb.x + extStart * wb.w
+                                const endU = wb.x + extEnd * wb.w
+                                start = getPointAtUV(startU, lineV, state.maskQuadrilateral)
+                                end = getPointAtUV(endU, lineV, state.maskQuadrilateral)
+                            } else {
+                                const lineU = wb.x + split.position * wb.w
+                                const startV = wb.y + extStart * wb.h
+                                const endV = wb.y + extEnd * wb.h
+                                start = getPointAtUV(lineU, startV, state.maskQuadrilateral)
+                                end = getPointAtUV(lineU, endV, state.maskQuadrilateral)
+                            }
+
+                            const midX = split.controlPoint ? split.controlPoint.x : (start.x + end.x) / 2
+                            const midY = split.controlPoint ? split.controlPoint.y : (start.y + end.y) / 2
+
+                            if (Math.sqrt((x - midX) ** 2 + (y - midY) ** 2) < 10 / state.scale) {
+                                state.selectedSplitHandle = idx
+                                if (!split.controlPoint) {
+                                    split.controlPoint = { x: midX, y: midY }
+                                }
+                                canvas.style.cursor = 'grabbing'
+                                draw()
+                                return
+                            }
+                        }
+                    }
+
+                    // Handle split mode - click on edge to split
+                    if (state.splitMode && state.splitPreview) {
+                        const sp = state.splitPreview
+
+                        // Determine split axis based on which edge was clicked
+                        // Clicking left/right edge or vsplit → horizontal split (divides top/bottom)
+                        // Clicking top/bottom edge or hsplit → vertical split (divides left/right)
+                        let axis
+                        if (sp.edge === 'left' || sp.edge === 'right' || sp.edge === 'vsplit') {
+                            axis = 'h' // Horizontal split (perpendicular to vertical edges/splits)
+                        } else {
+                            axis = 'v' // Vertical split (perpendicular to horizontal edges/splits)
+                        }
+
+                        // Calculate extent based on source edge and targetPosition
+                        let extentStart, extentEnd
+                        if (axis === 'h') {
+                            // Horizontal split - extentStart/End are U positions (0-1)
+                            if (sp.edge === 'left') {
+                                extentStart = 0
+                                extentEnd = sp.targetPosition !== null ? sp.targetPosition : 1
+                            } else if (sp.edge === 'right') {
+                                extentStart = sp.targetPosition !== null ? sp.targetPosition : 0
+                                extentEnd = 1
+                            } else if (sp.edge === 'vsplit') {
+                                // Clicking a vertical split - extend from that split to right edge
+                                extentStart = sp.targetPosition !== null ? sp.targetPosition : 0.5
+                                extentEnd = 1
+                            } else {
+                                extentStart = 0
+                                extentEnd = 1
+                            }
+                        } else {
+                            // Vertical split - extentStart/End are V positions (0-1)
+                            if (sp.edge === 'top') {
+                                extentStart = 0
+                                extentEnd = sp.targetPosition !== null ? sp.targetPosition : 1
+                            } else if (sp.edge === 'bottom') {
+                                extentStart = sp.targetPosition !== null ? sp.targetPosition : 0
+                                extentEnd = 1
+                            } else if (sp.edge === 'hsplit') {
+                                // Clicking a horizontal split - extend from that split to bottom edge
+                                extentStart = sp.targetPosition !== null ? sp.targetPosition : 0.5
+                                extentEnd = 1
+                            } else {
+                                extentStart = 0
+                                extentEnd = 1
+                            }
+                        }
+
+                        // Add the split with extent
+                        state.warpBoxSplits.push({
+                            axis: axis,
+                            position: sp.position,
+                            extentStart: extentStart,
+                            extentEnd: extentEnd,
+                            controlPoint: null
+                        })
+
+                        // Clear outer edge control points for the split direction
+                        if (axis === 'h') {
+                            // Horizontal split - clear left and right edge control points
+                            state.maskControlPoints[1] = null // Right edge
+                            state.maskControlPoints[3] = null // Left edge
+                        } else {
+                            // Vertical split - clear top and bottom edge control points
+                            state.maskControlPoints[0] = null // Top edge
+                            state.maskControlPoints[2] = null // Bottom edge
+                        }
+
+                        // Exit split mode
+                        state.splitMode = false
+                        state.splitPreview = null
+                        elements.splitBtn.classList.remove('bg-primary-100', 'border-primary-500', 'text-primary-700')
+                        elements.splitBtn.classList.add('bg-gray-100', 'border-gray-200', 'text-gray-700')
+
+                        draw()
+                        needsPerspectiveUpdate = true
+                        requestAnimationFrame(updateTransform)
+                        saveEditorState()
+                        return
+                    }
                 }
 
                 // Check Control Points
@@ -1755,6 +2151,108 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                 }
             } else if (state.activeTransformMode === 'warping' && state.draggedControlPoint !== null) {
                 state.maskControlPoints[state.draggedControlPoint] = { x, y }
+                draw()
+            } else if (state.activeTransformMode === 'warping' && state.selectedSplitHandle !== null) {
+                // Drag split line control point
+                const split = state.warpBoxSplits[state.selectedSplitHandle]
+                if (split) {
+                    split.controlPoint = { x, y }
+                    draw()
+                }
+            } else if (state.activeTransformMode === 'warping' && state.splitMode) {
+                // Detect edge hover for split preview (including existing splits as edges)
+                const wb = state.warpBox || { x: 0, y: 0, w: 1, h: 1 }
+                const { u, v } = getUVAtPoint(x, y, state.maskQuadrilateral)
+
+                const edgeThreshold = 0.05
+                let detectedEdge = null
+                let position = 0
+                let targetPosition = null // Position of target edge (split or opposite box edge)
+
+                // Build list of all vertical split positions (for finding target from left/right edges)
+                const hEdges = [
+                    { type: 'box', pos: wb.x }, // Left
+                    { type: 'box', pos: wb.x + wb.w }, // Right
+                    ...state.warpBoxSplits.filter(s => s.axis === 'v').map(s => ({
+                        type: 'split', pos: wb.x + s.position * wb.w
+                    }))
+                ].sort((a, b) => a.pos - b.pos)
+
+                // Build list of all horizontal split positions (for finding target from top/bottom edges)
+                const vEdges = [
+                    { type: 'box', pos: wb.y }, // Top
+                    { type: 'box', pos: wb.y + wb.h }, // Bottom
+                    ...state.warpBoxSplits.filter(s => s.axis === 'h').map(s => ({
+                        type: 'split', pos: wb.y + s.position * wb.h
+                    }))
+                ].sort((a, b) => a.pos - b.pos)
+
+                // Check outer box edges and split lines
+                // Left edge
+                if (Math.abs(u - wb.x) < edgeThreshold * wb.w && v >= wb.y && v <= wb.y + wb.h) {
+                    detectedEdge = 'left'
+                    position = (v - wb.y) / wb.h
+                    // Find nearest right edge (split or box)
+                    const rightEdge = hEdges.find(e => e.pos > wb.x) || { pos: wb.x + wb.w }
+                    targetPosition = (rightEdge.pos - wb.x) / wb.w
+                }
+                // Right edge
+                else if (Math.abs(u - (wb.x + wb.w)) < edgeThreshold * wb.w && v >= wb.y && v <= wb.y + wb.h) {
+                    detectedEdge = 'right'
+                    position = (v - wb.y) / wb.h
+                    // Find nearest left edge (split or box)
+                    const leftEdge = [...hEdges].reverse().find(e => e.pos < wb.x + wb.w) || { pos: wb.x }
+                    targetPosition = (leftEdge.pos - wb.x) / wb.w
+                }
+                // Top edge
+                else if (Math.abs(v - wb.y) < edgeThreshold * wb.h && u >= wb.x && u <= wb.x + wb.w) {
+                    detectedEdge = 'top'
+                    position = (u - wb.x) / wb.w
+                    // Find nearest bottom edge (split or box)
+                    const bottomEdge = vEdges.find(e => e.pos > wb.y) || { pos: wb.y + wb.h }
+                    targetPosition = (bottomEdge.pos - wb.y) / wb.h
+                }
+                // Bottom edge
+                else if (Math.abs(v - (wb.y + wb.h)) < edgeThreshold * wb.h && u >= wb.x && u <= wb.x + wb.w) {
+                    detectedEdge = 'bottom'
+                    position = (u - wb.x) / wb.w
+                    // Find nearest top edge (split or box)
+                    const topEdge = [...vEdges].reverse().find(e => e.pos < wb.y + wb.h) || { pos: wb.y }
+                    targetPosition = (topEdge.pos - wb.y) / wb.h
+                }
+                // Check existing split lines as edges
+                else {
+                    // Check horizontal splits (can be clicked to create vertical sub-splits)
+                    for (const split of state.warpBoxSplits.filter(s => s.axis === 'h')) {
+                        const splitV = wb.y + split.position * wb.h
+                        if (Math.abs(v - splitV) < edgeThreshold * wb.h && u >= wb.x && u <= wb.x + wb.w) {
+                            detectedEdge = 'hsplit'
+                            position = (u - wb.x) / wb.w
+                            targetPosition = split.position
+                            break
+                        }
+                    }
+                    // Check vertical splits
+                    for (const split of state.warpBoxSplits.filter(s => s.axis === 'v')) {
+                        const splitU = wb.x + split.position * wb.w
+                        if (Math.abs(u - splitU) < edgeThreshold * wb.w && v >= wb.y && v <= wb.y + wb.h) {
+                            detectedEdge = 'vsplit'
+                            position = (v - wb.y) / wb.h
+                            targetPosition = split.position
+                            break
+                        }
+                    }
+                }
+
+                position = Math.max(0.1, Math.min(0.9, position))
+
+                if (detectedEdge) {
+                    state.splitPreview = { edge: detectedEdge, position, targetPosition }
+                    canvas.style.cursor = 'crosshair'
+                } else {
+                    state.splitPreview = null
+                    canvas.style.cursor = 'default'
+                }
                 draw()
             } else if (state.activeTransformMode === 'warping' && state.selectedWarpBoxHandle && state.warpBox) {
                 // Resize warp box (corners only - edges handled by control points)
@@ -1920,11 +2418,12 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                     requestAnimationFrame(updateTransform)
                     saveEditorState()
                 }
-            } else if (state.selectedPoint !== null || state.selectedPrintAreaHandle !== null || state.draggedControlPoint !== null || state.selectedWarpBoxHandle !== null) {
+            } else if (state.selectedPoint !== null || state.selectedPrintAreaHandle !== null || state.draggedControlPoint !== null || state.selectedWarpBoxHandle !== null || state.selectedSplitHandle !== null) {
                 state.selectedPoint = null
                 state.selectedPrintAreaHandle = null
                 state.draggedControlPoint = null
                 state.selectedWarpBoxHandle = null
+                state.selectedSplitHandle = null
                 canvas.style.cursor = 'crosshair'
                 saveEditorState()
                 needsPerspectiveUpdate = true
