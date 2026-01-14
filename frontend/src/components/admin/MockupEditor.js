@@ -1499,6 +1499,80 @@ function renderEditor(card, mockup, searchParams) {
         ctx.fill()
       })
     }
+
+    // 4. Warp Box Splits (internal bendable edges)
+    if (config.transform && config.transform.warpBoxSplits && config.transform.warpBoxSplits.length > 0) {
+      const splits = config.transform.warpBoxSplits
+      const wb = config.transform.warpBox || { x: 0, y: 0, w: 1, h: 1 }
+      const maskPoints = config.mask?.points
+
+      ctx.save()
+      ctx.strokeStyle = '#06B6D4' // Cyan
+      ctx.lineWidth = 1.5
+      ctx.setLineDash([4, 4])
+
+      splits.forEach(split => {
+        if (split.axis === 'h') {
+          // Horizontal split at split.position (0-1 within warp box)
+          const lineY = wb.y + split.position * wb.h
+          const startX = wb.x + (split.extentStart || 0) * wb.w
+          const endX = wb.x + (split.extentEnd || 1) * wb.w
+
+          const p0 = getPointAtUV(startX, lineY, maskPoints)
+          const p1 = getPointAtUV(endX, lineY, maskPoints)
+
+          ctx.beginPath()
+          if (split.controlPoint) {
+            // Draw curved split
+            const cpX = mapX(split.controlPoint.x)
+            const cpY = mapY(split.controlPoint.y)
+            ctx.moveTo(p0.x, p0.y)
+            ctx.quadraticCurveTo(cpX, cpY, p1.x, p1.y)
+          } else {
+            ctx.moveTo(p0.x, p0.y)
+            ctx.lineTo(p1.x, p1.y)
+          }
+          ctx.stroke()
+
+          // Draw control point if curved
+          if (split.controlPoint) {
+            ctx.fillStyle = '#F59E0B'
+            ctx.beginPath()
+            ctx.arc(mapX(split.controlPoint.x), mapY(split.controlPoint.y), 3, 0, Math.PI * 2)
+            ctx.fill()
+          }
+        } else if (split.axis === 'v') {
+          // Vertical split at split.position (0-1 within warp box)
+          const lineX = wb.x + split.position * wb.w
+          const startY = wb.y + (split.extentStart || 0) * wb.h
+          const endY = wb.y + (split.extentEnd || 1) * wb.h
+
+          const p0 = getPointAtUV(lineX, startY, maskPoints)
+          const p1 = getPointAtUV(lineX, endY, maskPoints)
+
+          ctx.beginPath()
+          if (split.controlPoint) {
+            const cpX = mapX(split.controlPoint.x)
+            const cpY = mapY(split.controlPoint.y)
+            ctx.moveTo(p0.x, p0.y)
+            ctx.quadraticCurveTo(cpX, cpY, p1.x, p1.y)
+          } else {
+            ctx.moveTo(p0.x, p0.y)
+            ctx.lineTo(p1.x, p1.y)
+          }
+          ctx.stroke()
+
+          if (split.controlPoint) {
+            ctx.fillStyle = '#F59E0B'
+            ctx.beginPath()
+            ctx.arc(mapX(split.controlPoint.x), mapY(split.controlPoint.y), 3, 0, Math.PI * 2)
+            ctx.fill()
+          }
+        }
+      })
+
+      ctx.restore()
+    }
   }
   // Auto-trigger AI if requested
   if (searchParams && searchParams.get('action') === 'generate-ai') {

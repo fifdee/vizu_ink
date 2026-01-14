@@ -175,6 +175,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                 if (layer.config.transform.warpVectors) layer.warpVectors = layer.config.transform.warpVectors.map(v => ({ ...v }))
                 if (layer.config.transform.printArea) layer.printArea = { ...layer.config.transform.printArea }
                 if (layer.config.transform.warpBox) layer.warpBox = { ...layer.config.transform.warpBox }
+                if (layer.config.transform.warpBoxSplits) layer.warpBoxSplits = layer.config.transform.warpBoxSplits.map(s => ({ ...s, controlPoint: s.controlPoint ? { ...s.controlPoint } : null }))
                 if (layer.config.transform.displacementScale) layer.displacementScale = layer.config.transform.displacementScale
                 if (layer.config.transform.productColor) layer.productColor = layer.config.transform.productColor
             }
@@ -379,6 +380,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         l.warpVectors = [...state.warpVectors.map(v => ({ ...v }))]
         l.printArea = state.printArea ? { ...state.printArea } : null
         l.warpBox = state.warpBox ? { ...state.warpBox } : null
+        l.warpBoxSplits = state.warpBoxSplits ? state.warpBoxSplits.map(s => ({ ...s, controlPoint: s.controlPoint ? { ...s.controlPoint } : null })) : []
         l.productColor = state.productColor
         l.edgeSoftness = state.edgeSoftness
 
@@ -410,6 +412,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         state.warpVectors = [...l.warpVectors.map(v => ({ ...v }))]
         state.printArea = l.printArea ? { ...l.printArea } : null
         state.warpBox = l.warpBox ? { ...l.warpBox } : null
+        state.warpBoxSplits = l.warpBoxSplits ? l.warpBoxSplits.map(s => ({ ...s, controlPoint: s.controlPoint ? { ...s.controlPoint } : null })) : []
         state.productColor = l.productColor || '#c36dbe'
         state.edgeSoftness = l.edgeSoftness || 1.1
 
@@ -514,6 +517,12 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         const hasBend = layer.maskControlPoints.some(cp => cp !== null)
         const type = hasBend ? 'bend' : 'perspective'
 
+        // Normalize warpBoxSplits control points (split position, extents are already 0-1)
+        const normSplits = (layer.warpBoxSplits || []).map(s => ({
+            ...s,
+            controlPoint: s.controlPoint ? { x: s.controlPoint.x / w, y: s.controlPoint.y / h } : null
+        }))
+
         let transformConfig = {
             type,
             placement: layer.placement || 'auto',
@@ -521,6 +530,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             horizontalAlign: layer.horizontalAlign || 'center',
             printArea: layer.printArea,
             warpBox: layer.warpBox,
+            warpBoxSplits: normSplits,
             warpVectors: normWarp,
             displacementScale: layer.displacementScale || 0,
             productColor: layer.productColor

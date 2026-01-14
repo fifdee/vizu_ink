@@ -415,9 +415,16 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 const displacementScale = config.transform.displacementScale || 0
 
                 console.time(`Layer ${layers.indexOf(layer)} WebGL Transform`)
+                // Denormalize warpBoxSplits control points (stored as 0-1, need pixels)
+                const denormalizedSplits = (config.transform.warpBoxSplits || []).map(s => ({
+                    ...s,
+                    controlPoint: s.controlPoint ? { x: s.controlPoint.x * imgWidth, y: s.controlPoint.y * imgHeight } : null
+                }))
                 transformedCanvas = await transformEngine.applyTransform(layerProductCanvas, {
                     type: 'bend',
                     bendConfig: { points: denormalizedPoints, controlPoints: denormalizedControlPoints },
+                    warpBox: config.transform.warpBox,
+                    warpBoxSplits: denormalizedSplits,
                     canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position, verticalAlign, horizontalAlign,
                     printArea: config.transform.printArea,
                     placement: config.transform.placement,
@@ -465,9 +472,16 @@ export async function renderMockup(mockup, productImg, options = {}) {
                 }
 
                 console.time(`Layer ${layers.indexOf(layer)} WebGL Transform`)
+                // Denormalize warpBoxSplits control points for perspective transform
+                const denormalizedSplitsPerspective = (config.transform.warpBoxSplits || []).map(s => ({
+                    ...s,
+                    controlPoint: s.controlPoint ? { x: s.controlPoint.x * imgWidth, y: s.controlPoint.y * imgHeight } : null
+                }))
                 transformedCanvas = await transformEngine.applyTransform(layerProductCanvas, {
                     type: 'perspective',
                     sourcePoints, targetPoints: denormalizedTargetPoints,
+                    warpBox: config.transform.warpBox,
+                    warpBoxSplits: denormalizedSplitsPerspective,
                     canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position, verticalAlign, horizontalAlign,
                     printArea: config.transform.printArea,
                     placement: config.transform.placement,
