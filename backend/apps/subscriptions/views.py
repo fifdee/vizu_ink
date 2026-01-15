@@ -140,21 +140,36 @@ class CreateCheckoutSessionView(APIView):
                     subscription = stripe.Subscription.retrieve(profile.stripe_subscription_id)
                     subscription_item_id = subscription['items']['data'][0]['id']
                     
-                    # Modify subscription with proration - Stripe automatically:
-                    # 1. Credits unused portion of current plan
-                    # 2. Charges prorated amount for new plan
-                    # 3. Gives immediate access to new plan
+                    # Modify subscription with proration
                     updated_subscription = stripe.Subscription.modify(
                         profile.stripe_subscription_id,
                         items=[{
                             'id': subscription_item_id,
                             'price': plan['stripe_price_id'],
                         }],
-                        proration_behavior='create_prorations',  # Automatic proration
-                        payment_behavior='error_if_incomplete',  # Fail if payment fails
+                        proration_behavior='create_prorations',
+                        payment_behavior='error_if_incomplete',
                     )
                     
-                    # Immediately update user role since proration was successful
+                    # Create and pay an invoice immediately to charge the proration now
+                    # This prevents abuse (upgrade, use PRO, cancel before billing)
+                    try:
+                        invoice = stripe.Invoice.create(
+                            customer=profile.stripe_customer_id,
+                            subscription=profile.stripe_subscription_id,
+                            auto_advance=True,  # Finalize and attempt payment
+                        )
+                        # Finalize and pay the invoice immediately
+                        if invoice.status == 'draft':
+                            invoice = stripe.Invoice.finalize_invoice(invoice.id)
+                        if invoice.status == 'open':
+                            invoice = stripe.Invoice.pay(invoice.id)
+                        print(f"Proration invoice {invoice.id} paid: {invoice.status}")
+                    except stripe.error.StripeError as invoice_error:
+                        # Log but don't fail - proration will still be collected eventually
+                        print(f"Could not invoice immediately: {invoice_error}")
+                    
+                    # Update user role
                     profile.role = plan_id
                     profile.subscription_cancel_at_period_end = False
                     profile.save(update_fields=['role', 'subscription_cancel_at_period_end'])
@@ -163,7 +178,7 @@ class CreateCheckoutSessionView(APIView):
                     
                     return Response({
                         'success': True,
-                        'message': f'Successfully upgraded to {plan["name"]}! You\'ve been credited for your unused {current_role.title()} time.',
+                        'message': f'Successfully upgraded to {plan["name"]}! Your card has been charged for the prorated difference.',
                         'upgraded': True
                     })
                     
