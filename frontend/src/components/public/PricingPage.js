@@ -186,6 +186,27 @@ export const PricingPage = () => {
 
     try {
       const response = await api.post('/subscriptions/checkout/', { plan })
+
+      // Handle scheduled downgrade (no checkout needed)
+      if (response.data.scheduled_change) {
+        // Show success message and reload to reflect changes
+        const plansGrid = container.querySelector('#plans-grid')
+        const successBanner = document.createElement('div')
+        successBanner.className = 'bg-green-50 border border-green-200 rounded-xl p-4 mb-8 flex items-center gap-3'
+        successBanner.innerHTML = `
+          <svg class="w-6 h-6 text-green-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <div>
+            <p class="font-semibold text-green-800">Plan change scheduled!</p>
+            <p class="text-sm text-green-600">${response.data.message}</p>
+          </div>
+        `
+        plansGrid.before(successBanner)
+        button.disabled = false
+        button.innerHTML = originalText
+        return
+      }
+
+      // Handle normal checkout redirect
       if (response.data.checkout_url) {
         window.location.href = response.data.checkout_url
       }

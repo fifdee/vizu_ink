@@ -66,7 +66,7 @@ class PlansView(APIView):
 
 
 class CreateCheckoutSessionView(APIView):
-    """Create Stripe Checkout Session for subscription"""
+    """Create Stripe Checkout Session for subscription or handle plan changes"""
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
@@ -81,6 +81,14 @@ class CreateCheckoutSessionView(APIView):
 
         stripe.api_key = settings.STRIPE_SECRET_KEY
         profile = request.user.profile
+        current_role = profile.role
+
+        # Determine if this is a downgrade
+        plan_hierarchy = {'free': 0, 'community': 1, 'pro': 2, 'admin': 3}
+        is_downgrade = (
+            profile.stripe_subscription_id and 
+            plan_hierarchy.get(current_role, 0) > plan_hierarchy.get(plan_id, 0)
+        )
 
         try:
             # Create or get Stripe customer
@@ -91,17 +99,45 @@ class CreateCheckoutSessionView(APIView):
                 )
                 profile.stripe_customer_id = customer.id
                 profile.save(update_fields=['stripe_customer_id'])
-            
-            # Cancel existing subscription if changing plans
-            if profile.stripe_subscription_id:
+
+            # DOWNGRADE: Modify existing subscription to change at period end
+            if is_downgrade and profile.stripe_subscription_id:
                 try:
-                    stripe.Subscription.cancel(profile.stripe_subscription_id)
-                    print(f"Canceled existing subscription {profile.stripe_subscription_id} for plan change")
-                except stripe.error.StripeError as cancel_error:
-                    print(f"Error canceling subscription: {cancel_error}")
-                    # Continue anyway - subscription may already be canceled
+                    # Get current subscription to find the item ID
+                    subscription = stripe.Subscription.retrieve(profile.stripe_subscription_id)
+                    subscription_item_id = subscription['items']['data'][0]['id']
+                    
+                    # Update subscription to change price at period end (no proration)
+                    stripe.Subscription.modify(
+                        profile.stripe_subscription_id,
+                        items=[{
+                            'id': subscription_item_id,
+                            'price': plan['stripe_price_id'],
+                        }],
+                        proration_behavior='none',  # Don't prorate - charge new price from next period
+                        billing_cycle_anchor='unchanged',  # Keep same billing date
+                        metadata={'pending_plan': plan_id}
+                    )
+                    
+                    # Note: We keep the current role until the subscription.updated webhook 
+                    # fires at period end with the new price. But we can track it's pending.
+                    # For now, the user keeps PRO access until their billing period ends.
+                    
+                    print(f"User {profile.username} scheduled downgrade from {current_role} to {plan_id}")
+                    
+                    return Response({
+                        'success': True,
+                        'message': f'Your plan will change to {plan["name"]} at the end of your current billing period.',
+                        'scheduled_change': True
+                    })
+                    
+                except stripe.error.StripeError as e:
+                    print(f"Error scheduling downgrade: {e}")
+                    return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+            # UPGRADE or NEW SUBSCRIPTION: Create checkout session
+            old_subscription_id = profile.stripe_subscription_id
             
-            # Create checkout session
             checkout_session = stripe.checkout.Session.create(
                 customer=profile.stripe_customer_id,
                 payment_method_types=['card'],
@@ -114,7 +150,8 @@ class CreateCheckoutSessionView(APIView):
                 cancel_url=f"{settings.FRONTEND_URL}/?canceled=true#pricing",
                 metadata={
                     'user_id': request.user.id,
-                    'plan': plan_id
+                    'plan': plan_id,
+                    'old_subscription_id': old_subscription_id or ''
                 }
             )
 
@@ -213,17 +250,32 @@ def stripe_webhook(request):
 
 def handle_checkout_completed(session):
     """Upgrade user after successful checkout"""
+    import stripe
     from apps.authentication.models import UserProfile
 
     customer_id = session.get('customer')
     subscription_id = session.get('subscription')
-    plan = session.get('metadata', {}).get('plan', 'community')
+    metadata = session.get('metadata', {})
+    plan = metadata.get('plan', 'community')
+    old_subscription_id = metadata.get('old_subscription_id')
 
     try:
         profile = UserProfile.objects.get(stripe_customer_id=customer_id)
+        
+        # Cancel old subscription AFTER new one is confirmed
+        if old_subscription_id and old_subscription_id != subscription_id:
+            try:
+                stripe.api_key = settings.STRIPE_SECRET_KEY
+                stripe.Subscription.cancel(old_subscription_id)
+                print(f"Canceled old subscription {old_subscription_id} after successful plan change")
+            except stripe.error.StripeError as e:
+                print(f"Error canceling old subscription: {e}")
+                # Continue anyway - old subscription may already be canceled
+        
         profile.stripe_subscription_id = subscription_id
         profile.role = plan
-        profile.save(update_fields=['stripe_subscription_id', 'role'])
+        profile.subscription_cancel_at_period_end = False  # Clear any pending cancellation
+        profile.save(update_fields=['stripe_subscription_id', 'role', 'subscription_cancel_at_period_end'])
         print(f"User {profile.username} upgraded to {plan}")
     except UserProfile.DoesNotExist:
         print(f"No profile found for customer {customer_id}")
