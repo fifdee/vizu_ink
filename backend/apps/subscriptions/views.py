@@ -257,12 +257,20 @@ class PreviewUpgradeView(APIView):
             if total_period_seconds > 0:
                 remaining_fraction = remaining_seconds / total_period_seconds
             else:
-                remaining_fraction = 1.0  # Assume full period if something is wrong
+                remaining_fraction = 1.0
             
-            # Determine current plan price
-            if current_price_id == getattr(settings, 'STRIPE_COMMUNITY_PRICE_ID', None):
+            # Determine current plan price (try price ID first, fall back to role)
+            community_price_id = getattr(settings, 'STRIPE_COMMUNITY_PRICE_ID', None)
+            pro_price_id = getattr(settings, 'STRIPE_PRO_PRICE_ID', None)
+            
+            if current_price_id == community_price_id:
                 current_price = 4.0
-            elif current_price_id == getattr(settings, 'STRIPE_PRO_PRICE_ID', None):
+            elif current_price_id == pro_price_id:
+                current_price = 9.0
+            elif profile.role == 'community':
+                # Fallback to role-based detection
+                current_price = 4.0
+            elif profile.role == 'pro':
                 current_price = 9.0
             else:
                 current_price = 0.0
@@ -270,15 +278,12 @@ class PreviewUpgradeView(APIView):
             new_price = float(plan['price'])
             
             # Calculate prorated amounts
-            # Credit: unused portion of current plan
             credit_amount = round(current_price * remaining_fraction, 2)
-            # Charge: prorated portion of new plan for remaining period
             charge_amount = round(new_price * remaining_fraction, 2)
-            # Net amount due
             total_due = round(max(0, charge_amount - credit_amount), 2)
-            
-            # Calculate remaining days for display
             remaining_days = round(remaining_seconds / 86400)
+            
+            print(f"Proration preview: current_price={current_price}, new_price={new_price}, remaining_fraction={remaining_fraction:.2f}, total_due={total_due}")
             
             return Response({
                 'plan_name': plan['name'],

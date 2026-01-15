@@ -194,7 +194,7 @@ export const PricingPage = () => {
     try {
       // Get proration preview
       const preview = await api.post('/subscriptions/preview-upgrade/', { plan })
-      const { plan_name, credit_amount, total_due, currency } = preview.data
+      const { plan_name, credit_amount, charge_amount, total_due, remaining_days, currency } = preview.data
 
       // Create modal
       const modal = document.createElement('div')
@@ -202,16 +202,20 @@ export const PricingPage = () => {
       modal.innerHTML = `
         <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl">
           <h3 class="text-xl font-bold text-slate-900 mb-4">Confirm Upgrade to ${plan_name}</h3>
-          <div class="space-y-3 mb-6">
+          <div class="space-y-2 mb-6 text-sm">
+            <div class="flex justify-between">
+              <span class="text-slate-600">${plan_name} for ${remaining_days || 'remaining'} days</span>
+              <span class="text-slate-700">$${charge_amount?.toFixed(2) || '0.00'}</span>
+            </div>
             ${credit_amount > 0 ? `
-              <div class="flex justify-between text-sm">
+              <div class="flex justify-between">
                 <span class="text-slate-600">Credit for unused ${currentUserPlan} time</span>
                 <span class="text-green-600 font-medium">-$${credit_amount.toFixed(2)}</span>
               </div>
             ` : ''}
-            <div class="flex justify-between text-sm border-t pt-3">
+            <div class="flex justify-between border-t pt-2 mt-2">
               <span class="text-slate-900 font-semibold">Amount due now</span>
-              <span class="text-slate-900 font-bold">$${total_due.toFixed(2)} ${currency}</span>
+              <span class="text-slate-900 font-bold">$${total_due?.toFixed(2) || '0.00'} ${currency}</span>
             </div>
           </div>
           <p class="text-xs text-slate-500 mb-6">This will be charged to your card on file. Your ${plan_name} access starts immediately.</p>
