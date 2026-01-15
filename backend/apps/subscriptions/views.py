@@ -240,82 +240,54 @@ class PreviewUpgradeView(APIView):
             return Response({'error': 'No active subscription'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            # Get current subscription
+            # Get current subscription details
             subscription = stripe.Subscription.retrieve(profile.stripe_subscription_id)
-            subscription_item_id = subscription['items']['data'][0]['id']
             current_price_id = subscription['items']['data'][0]['price']['id']
             
-            # Try to preview upcoming invoice with proration
-            # Different Stripe library versions use different method names
-            upcoming_invoice = None
-            try:
-                # Try newer API first (create_preview)
-                upcoming_invoice = stripe.Invoice.create_preview(
-                    customer=profile.stripe_customer_id,
-                    subscription=profile.stripe_subscription_id,
-                    subscription_details={
-                        'items': [{
-                            'id': subscription_item_id,
-                            'price': plan['stripe_price_id'],
-                        }],
-                        'proration_behavior': 'create_prorations',
-                    },
-                )
-            except AttributeError:
-                try:
-                    # Try legacy API (upcoming)
-                    upcoming_invoice = stripe.Invoice.upcoming(
-                        customer=profile.stripe_customer_id,
-                        subscription=profile.stripe_subscription_id,
-                        subscription_items=[{
-                            'id': subscription_item_id,
-                            'price': plan['stripe_price_id'],
-                        }],
-                        subscription_proration_behavior='create_prorations',
-                    )
-                except AttributeError:
-                    pass
+            # Get billing period info
+            current_period_start = subscription.get('current_period_start', 0)
+            current_period_end = subscription.get('current_period_end', 0)
             
-            if upcoming_invoice:
-                # Calculate amounts (convert from cents to dollars)
-                total_amount = upcoming_invoice.amount_due / 100
-                
-                # Find proration line items only (not the full next invoice)
-                credit_amount = 0
-                charge_amount = 0
-                for line in upcoming_invoice.lines.data:
-                    if getattr(line, 'proration', False):
-                        if line.amount < 0:
-                            credit_amount += abs(line.amount) / 100
-                        else:
-                            charge_amount += line.amount / 100
-                
-                # The immediate amount due is the proration difference only
-                # (not the next month's full charge which is included in amount_due)
-                proration_total = max(0, charge_amount - credit_amount)
-                
-                return Response({
-                    'plan_name': plan['name'],
-                    'credit_amount': round(credit_amount, 2),
-                    'charge_amount': round(charge_amount, 2),
-                    'total_due': round(proration_total, 2),  # Only proration, not next month
-                    'currency': upcoming_invoice.currency.upper(),
-                })
+            # Calculate remaining days in billing period
+            import time
+            now = int(time.time())
+            total_period_seconds = current_period_end - current_period_start
+            remaining_seconds = max(0, current_period_end - now)
+            
+            if total_period_seconds > 0:
+                remaining_fraction = remaining_seconds / total_period_seconds
             else:
-                # Fallback: estimate based on price difference
-                # Get current plan price
-                current_price = 4 if current_price_id == getattr(settings, 'STRIPE_COMMUNITY_PRICE_ID', None) else 9
-                new_price = plan['price']
-                estimated_diff = max(0, new_price - current_price)
-                
-                return Response({
-                    'plan_name': plan['name'],
-                    'credit_amount': 0,
-                    'charge_amount': round(estimated_diff, 2),
-                    'total_due': round(estimated_diff, 2),
-                    'currency': 'USD',
-                    'estimated': True,
-                })
+                remaining_fraction = 1.0  # Assume full period if something is wrong
+            
+            # Determine current plan price
+            if current_price_id == getattr(settings, 'STRIPE_COMMUNITY_PRICE_ID', None):
+                current_price = 4.0
+            elif current_price_id == getattr(settings, 'STRIPE_PRO_PRICE_ID', None):
+                current_price = 9.0
+            else:
+                current_price = 0.0
+            
+            new_price = float(plan['price'])
+            
+            # Calculate prorated amounts
+            # Credit: unused portion of current plan
+            credit_amount = round(current_price * remaining_fraction, 2)
+            # Charge: prorated portion of new plan for remaining period
+            charge_amount = round(new_price * remaining_fraction, 2)
+            # Net amount due
+            total_due = round(max(0, charge_amount - credit_amount), 2)
+            
+            # Calculate remaining days for display
+            remaining_days = round(remaining_seconds / 86400)
+            
+            return Response({
+                'plan_name': plan['name'],
+                'credit_amount': credit_amount,
+                'charge_amount': charge_amount,
+                'total_due': total_due,
+                'remaining_days': remaining_days,
+                'currency': 'USD',
+            })
 
         except stripe.error.StripeError as e:
             return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
