@@ -375,16 +375,16 @@ def stripe_webhook(request):
         handle_subscription_updated(data)
     elif event_type == 'customer.subscription.deleted':
         handle_subscription_deleted(data)
-    elif event_type == 'invoice.paid':
-        handle_invoice_paid(data)
+    elif event_type == 'invoice.created':
+        handle_invoice_created(data)
     elif event_type == 'invoice.payment_failed':
         handle_payment_failed(data)
 
     return HttpResponse(status=200)
 
 
-def handle_invoice_paid(invoice):
-    """Apply pending downgrades when subscription renews"""
+def handle_invoice_created(invoice):
+    """Apply pending downgrades BEFORE the invoice is finalized and paid"""
     from apps.authentication.models import UserProfile
     
     # Only process subscription renewal invoices (not proration invoices)
@@ -401,40 +401,49 @@ def handle_invoice_paid(invoice):
         subscription = stripe.Subscription.retrieve(subscription_id)
         pending_downgrade = subscription.get('metadata', {}).get('pending_downgrade', '')
         
-        if pending_downgrade:
-            customer_id = subscription.get('customer')
-            profile = UserProfile.objects.get(stripe_customer_id=customer_id)
+        if not pending_downgrade:
+            return
             
-            # Get new price ID
-            if pending_downgrade == 'community':
-                new_price_id = getattr(settings, 'STRIPE_COMMUNITY_PRICE_ID', None)
-            elif pending_downgrade == 'free':
-                # Cancel subscription for free tier
-                stripe.Subscription.cancel(subscription_id)
-                profile.role = 'free'
-                profile.stripe_subscription_id = None
-                profile.save(update_fields=['role', 'stripe_subscription_id'])
-                print(f"User {profile.username} downgraded to free")
-                return
-            else:
-                return
-            
-            # Apply the downgrade
-            subscription_item_id = subscription['items']['data'][0]['id']
-            stripe.Subscription.modify(
-                subscription_id,
-                items=[{
-                    'id': subscription_item_id,
-                    'price': new_price_id,
-                }],
-                proration_behavior='none',
-                metadata={'pending_downgrade': ''}  # Clear the pending downgrade
-            )
-            
-            # Update user role
-            profile.role = pending_downgrade
-            profile.save(update_fields=['role'])
-            print(f"User {profile.username} downgraded to {pending_downgrade} on renewal")
+        customer_id = subscription.get('customer')
+        profile = UserProfile.objects.get(stripe_customer_id=customer_id)
+        
+        # Void/delete the current invoice (it has wrong amount)
+        invoice_id = invoice.get('id')
+        if invoice.get('status') == 'draft':
+            stripe.Invoice.delete(invoice_id)
+        else:
+            stripe.Invoice.void_invoice(invoice_id)
+        
+        # Get new price ID
+        if pending_downgrade == 'community':
+            new_price_id = getattr(settings, 'STRIPE_COMMUNITY_PRICE_ID', None)
+        elif pending_downgrade == 'free':
+            # Cancel subscription for free tier
+            stripe.Subscription.cancel(subscription_id)
+            profile.role = 'free'
+            profile.stripe_subscription_id = None
+            profile.save(update_fields=['role', 'stripe_subscription_id'])
+            print(f"User {profile.username} downgraded to free")
+            return
+        else:
+            return
+        
+        # Apply the downgrade to the subscription
+        subscription_item_id = subscription['items']['data'][0]['id']
+        stripe.Subscription.modify(
+            subscription_id,
+            items=[{
+                'id': subscription_item_id,
+                'price': new_price_id,
+            }],
+            proration_behavior='none',
+            metadata={'pending_downgrade': ''}  # Clear the pending downgrade
+        )
+        
+        # Update user role
+        profile.role = pending_downgrade
+        profile.save(update_fields=['role'])
+        print(f"User {profile.username} downgraded to {pending_downgrade} on renewal")
             
     except UserProfile.DoesNotExist:
         print(f"No profile for subscription {subscription_id}")

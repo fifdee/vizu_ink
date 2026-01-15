@@ -437,8 +437,15 @@ export const PricingPage = () => {
             freePlanBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-400 font-semibold cursor-not-allowed'
             // Show downgrade option for Community (only for pro, not admin)
             if (status.plan === 'pro') {
-              communityBtn.textContent = 'Downgrade to Community'
-              communityBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition-colors'
+              // Check if there's already a pending downgrade
+              if (status.pending_downgrade) {
+                communityBtn.textContent = 'Downgrade Scheduled'
+                communityBtn.disabled = true
+                communityBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-400 font-semibold cursor-not-allowed'
+              } else {
+                communityBtn.textContent = 'Downgrade to Community'
+                communityBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition-colors'
+              }
             } else {
               // Admin - disable community too
               communityBtn.textContent = 'Community'
