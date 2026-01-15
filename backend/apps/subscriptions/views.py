@@ -304,6 +304,26 @@ class SubscriptionStatusView(APIView):
         can_create, remaining = profile.check_template_limit()
         limit, period = profile.template_limit
 
+        # Check for pending downgrade in Stripe metadata
+        pending_downgrade = None
+        subscription_end_date = profile.subscription_end_date
+        
+        if profile.stripe_subscription_id:
+            try:
+                stripe.api_key = settings.STRIPE_SECRET_KEY
+                subscription = stripe.Subscription.retrieve(profile.stripe_subscription_id)
+                pending_downgrade = subscription.get('metadata', {}).get('pending_downgrade', None)
+                # Also get fresh subscription end date
+                if subscription.get('current_period_end'):
+                    from datetime import datetime
+                    from django.utils import timezone
+                    subscription_end_date = datetime.fromtimestamp(
+                        subscription.get('current_period_end'), 
+                        tz=timezone.utc
+                    )
+            except stripe.error.StripeError:
+                pass  # Use cached data if Stripe fails
+
         return Response({
             'plan': profile.role,
             'plan_name': dict(profile.USER_ROLES).get(profile.role, 'Free'),
@@ -317,9 +337,10 @@ class SubscriptionStatusView(APIView):
                 'period': period,
                 'can_create': can_create
             },
-            'subscription_end_date': profile.subscription_end_date,
+            'subscription_end_date': subscription_end_date,
             'has_subscription': bool(profile.stripe_subscription_id),
-            'cancel_at_period_end': profile.subscription_cancel_at_period_end
+            'cancel_at_period_end': profile.subscription_cancel_at_period_end,
+            'pending_downgrade': pending_downgrade  # e.g., 'community' or None
         })
 
 

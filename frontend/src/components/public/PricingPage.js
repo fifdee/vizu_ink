@@ -408,6 +408,23 @@ export const PricingPage = () => {
             plansGrid.before(cancelBanner)
           }
 
+          // Show pending downgrade banner
+          if (status.pending_downgrade) {
+            const endDate = status.subscription_end_date
+              ? new Date(status.subscription_end_date).toLocaleDateString()
+              : 'end of billing period'
+            const downgradeBanner = document.createElement('div')
+            downgradeBanner.className = 'bg-blue-50 border border-blue-200 rounded-xl p-4 mb-8 flex items-center gap-3'
+            downgradeBanner.innerHTML = `
+              <svg class="w-6 h-6 text-blue-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              <div>
+                <p class="font-semibold text-blue-800">Plan change scheduled</p>
+                <p class="text-sm text-blue-600">Your plan will change to ${status.pending_downgrade.charAt(0).toUpperCase() + status.pending_downgrade.slice(1)} on ${endDate}. You'll keep ${status.plan.toUpperCase()} access until then.</p>
+              </div>
+            `
+            plansGrid.before(downgradeBanner)
+          }
+
           // Admin users have PRO-level access
           if (status.plan === 'admin' || status.plan === 'pro') {
             // PRO/Admin - show PRO as current
