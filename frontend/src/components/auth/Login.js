@@ -13,8 +13,8 @@ export const Login = () => {
   const header = document.createElement('div')
   header.className = 'text-center'
   header.innerHTML = `
-    <h2 class="text-3xl font-bold text-slate-900 tracking-tight">Welcome back</h2>
-    <p class="mt-2 text-sm text-slate-600">Sign in to your account to continue</p>
+    <img src="/images/logo.webp" alt="Vizu.ink" class="h-16 mx-auto mb-4" />
+    <p class="text-sm text-slate-600">Sign in to your account to continue</p>
   `
 
   const form = document.createElement('form')
@@ -206,8 +206,8 @@ export const Register = () => {
   const header = document.createElement('div')
   header.className = 'text-center'
   header.innerHTML = `
-    <h2 class="text-3xl font-bold text-slate-900 tracking-tight">Create account</h2>
-    <p class="mt-2 text-sm text-slate-600">Get started with your free account</p>
+    <img src="/images/logo.webp" alt="Vizu.ink" class="h-16 mx-auto mb-4" />
+    <p class="text-sm text-slate-600">Get started with your free account</p>
   `
 
   const form = document.createElement('form')
