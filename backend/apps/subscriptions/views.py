@@ -280,7 +280,7 @@ class PreviewUpgradeView(APIView):
                 # Calculate amounts (convert from cents to dollars)
                 total_amount = upcoming_invoice.amount_due / 100
                 
-                # Find proration line items
+                # Find proration line items only (not the full next invoice)
                 credit_amount = 0
                 charge_amount = 0
                 for line in upcoming_invoice.lines.data:
@@ -290,11 +290,15 @@ class PreviewUpgradeView(APIView):
                         else:
                             charge_amount += line.amount / 100
                 
+                # The immediate amount due is the proration difference only
+                # (not the next month's full charge which is included in amount_due)
+                proration_total = max(0, charge_amount - credit_amount)
+                
                 return Response({
                     'plan_name': plan['name'],
                     'credit_amount': round(credit_amount, 2),
                     'charge_amount': round(charge_amount, 2),
-                    'total_due': round(total_amount, 2),
+                    'total_due': round(proration_total, 2),  # Only proration, not next month
                     'currency': upcoming_invoice.currency.upper(),
                 })
             else:
