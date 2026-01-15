@@ -55,8 +55,10 @@ export const PricingPage = () => {
             </li>
           </ul>
           
-          <button id="free-plan-btn" class="w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-500 font-semibold cursor-not-allowed" disabled>
-            Current Plan
+          <button id="free-plan-btn" class="w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-700 font-semibold">
+            <span class="flex items-center justify-center">
+              <svg class="animate-spin h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+            </span>
           </button>
         </div>
 
@@ -94,7 +96,9 @@ export const PricingPage = () => {
           </ul>
           
           <button id="checkout-community" class="w-full py-3 px-4 rounded-xl bg-slate-900 text-white font-semibold hover:bg-slate-800 transition-colors">
-            Get Community
+            <span class="flex items-center justify-center">
+              <svg class="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+            </span>
           </button>
         </div>
 
@@ -140,7 +144,9 @@ export const PricingPage = () => {
           </ul>
           
           <button id="checkout-pro" class="w-full py-3 px-4 rounded-xl bg-white text-primary-700 font-semibold hover:bg-primary-50 transition-colors shadow-lg">
-            Get PRO
+            <span class="flex items-center justify-center">
+              <svg class="animate-spin h-4 w-4 text-primary-600" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+            </span>
           </button>
         </div>
       </div>
@@ -244,20 +250,35 @@ export const PricingPage = () => {
             proBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-primary-200 text-primary-300 font-semibold cursor-not-allowed bg-white/10'
             // Update Free button to show upgrade option is not available
             freePlanBtn.textContent = 'Free Tier'
+            freePlanBtn.disabled = true
             freePlanBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-400 font-semibold cursor-not-allowed'
             // Show downgrade option for Community (only for pro, not admin)
             if (status.plan === 'pro') {
               communityBtn.textContent = 'Downgrade to Community'
               communityBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 transition-colors'
+            } else {
+              // Admin - disable community too
+              communityBtn.textContent = 'Community'
+              communityBtn.disabled = true
+              communityBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-400 font-semibold cursor-not-allowed'
             }
           } else if (status.plan === 'community') {
             communityBtn.textContent = 'Current Plan'
             communityBtn.disabled = true
             communityBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-500 font-semibold cursor-not-allowed'
             freePlanBtn.textContent = 'Free Tier'
+            freePlanBtn.disabled = true
             freePlanBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-400 font-semibold cursor-not-allowed'
+            // Enable PRO upgrade
+            proBtn.textContent = 'Get PRO'
+          } else {
+            // Free plan - set default button states
+            freePlanBtn.textContent = 'Current Plan'
+            freePlanBtn.disabled = true
+            freePlanBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-500 font-semibold cursor-not-allowed'
+            communityBtn.textContent = 'Get Community'
+            proBtn.textContent = 'Get PRO'
           }
-          // For 'free' plan, the default "Current Plan" on Free button is already correct
 
           if (status.has_subscription) {
             const manageContainer = document.createElement('div')
@@ -286,7 +307,26 @@ export const PricingPage = () => {
           }
         } catch (e) {
           console.warn('Failed to get subscription status', e)
+          // On error, show default states
+          const freePlanBtn = container.querySelector('#free-plan-btn')
+          const communityBtn = container.querySelector('#checkout-community')
+          const proBtn = container.querySelector('#checkout-pro')
+          freePlanBtn.textContent = 'Current Plan'
+          freePlanBtn.disabled = true
+          freePlanBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-500 font-semibold cursor-not-allowed'
+          communityBtn.textContent = 'Get Community'
+          proBtn.textContent = 'Get PRO'
         }
+      } else {
+        // Not authenticated - show default states for unauthenticated users
+        const freePlanBtn = container.querySelector('#free-plan-btn')
+        const communityBtn = container.querySelector('#checkout-community')
+        const proBtn = container.querySelector('#checkout-pro')
+        freePlanBtn.textContent = 'Current Plan'
+        freePlanBtn.disabled = true
+        freePlanBtn.className = 'w-full py-3 px-4 rounded-xl border-2 border-slate-200 text-slate-500 font-semibold cursor-not-allowed'
+        communityBtn.textContent = 'Get Community'
+        proBtn.textContent = 'Get PRO'
       }
     })()
 
