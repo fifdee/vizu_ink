@@ -105,28 +105,65 @@ class CreateCheckoutSessionView(APIView):
                 profile.stripe_customer_id = customer.id
                 profile.save(update_fields=['stripe_customer_id'])
 
-            # DOWNGRADE: Modify existing subscription to change at period end (no charge)
+            # DOWNGRADE: Schedule plan change for end of billing period (keep current access)
             if is_downgrade and profile.stripe_subscription_id:
                 try:
                     subscription = stripe.Subscription.retrieve(profile.stripe_subscription_id)
                     subscription_item_id = subscription['items']['data'][0]['id']
+                    current_period_end = subscription.get('current_period_end')
                     
-                    stripe.Subscription.modify(
-                        profile.stripe_subscription_id,
-                        items=[{
-                            'id': subscription_item_id,
-                            'price': plan['stripe_price_id'],
-                        }],
-                        proration_behavior='none',  # Don't prorate - charge new price from next period
-                        billing_cycle_anchor='unchanged',
-                        metadata={'pending_plan': plan_id}
+                    # Use Subscription Schedule to defer the plan change
+                    # First, check if there's already a schedule
+                    existing_schedules = stripe.SubscriptionSchedule.list(
+                        customer=profile.stripe_customer_id,
+                        limit=1
                     )
                     
-                    print(f"User {profile.username} scheduled downgrade from {current_role} to {plan_id}")
+                    if existing_schedules.data:
+                        # Update existing schedule
+                        schedule = existing_schedules.data[0]
+                        stripe.SubscriptionSchedule.modify(
+                            schedule.id,
+                            phases=[
+                                {
+                                    'items': [{'price': subscription['items']['data'][0]['price']['id']}],
+                                    'start_date': subscription.get('current_period_start'),
+                                    'end_date': current_period_end,
+                                },
+                                {
+                                    'items': [{'price': plan['stripe_price_id']}],
+                                    'start_date': current_period_end,
+                                }
+                            ]
+                        )
+                    else:
+                        # Create a schedule from the existing subscription
+                        schedule = stripe.SubscriptionSchedule.create(
+                            from_subscription=profile.stripe_subscription_id
+                        )
+                        # Update the schedule with the new phase
+                        stripe.SubscriptionSchedule.modify(
+                            schedule.id,
+                            phases=[
+                                {
+                                    'items': [{'price': subscription['items']['data'][0]['price']['id']}],
+                                    'start_date': subscription.get('current_period_start'),
+                                    'end_date': current_period_end,
+                                },
+                                {
+                                    'items': [{'price': plan['stripe_price_id']}],
+                                    'start_date': current_period_end,
+                                }
+                            ]
+                        )
+                    
+                    # Role will be updated by webhook when subscription.updated fires at period end
+                    
+                    print(f"User {profile.username} scheduled downgrade from {current_role} to {plan_id} at period end")
                     
                     return Response({
                         'success': True,
-                        'message': f'Your plan will change to {plan["name"]} at the end of your current billing period.',
+                        'message': f'Your plan will change to {plan["name"]} at the end of your current billing period. You\'ll keep {current_role.upper()} access until then.',
                         'scheduled_change': True
                     })
                     
