@@ -2613,6 +2613,13 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                         }))
                     }
                 }
+                // Denormalize warpBoxSplits control points (stored normalized 0-1, need pixels)
+                if (l.warpBoxSplits && l.warpBoxSplits.length) {
+                    l.warpBoxSplits = l.warpBoxSplits.map(s => ({
+                        ...s,
+                        controlPoint: s.controlPoint ? { x: s.controlPoint.x * w, y: s.controlPoint.y * h } : null
+                    }))
+                }
             }
         })
 
