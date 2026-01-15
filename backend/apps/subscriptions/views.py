@@ -105,59 +105,18 @@ class CreateCheckoutSessionView(APIView):
                 profile.stripe_customer_id = customer.id
                 profile.save(update_fields=['stripe_customer_id'])
 
-            # DOWNGRADE: Schedule plan change for end of billing period (keep current access)
+            # DOWNGRADE: Store pending downgrade in metadata, change at period end via webhook
             if is_downgrade and profile.stripe_subscription_id:
                 try:
-                    subscription = stripe.Subscription.retrieve(profile.stripe_subscription_id)
-                    subscription_item_id = subscription['items']['data'][0]['id']
-                    current_period_end = subscription.get('current_period_end')
-                    
-                    # Use Subscription Schedule to defer the plan change
-                    # First, check if there's already a schedule
-                    existing_schedules = stripe.SubscriptionSchedule.list(
-                        customer=profile.stripe_customer_id,
-                        limit=1
+                    # Store pending downgrade in subscription metadata
+                    # The plan will change when the subscription renews (handled by webhook)
+                    stripe.Subscription.modify(
+                        profile.stripe_subscription_id,
+                        metadata={'pending_downgrade': plan_id}
                     )
                     
-                    if existing_schedules.data:
-                        # Update existing schedule
-                        schedule = existing_schedules.data[0]
-                        stripe.SubscriptionSchedule.modify(
-                            schedule.id,
-                            phases=[
-                                {
-                                    'items': [{'price': subscription['items']['data'][0]['price']['id']}],
-                                    'start_date': subscription.get('current_period_start'),
-                                    'end_date': current_period_end,
-                                },
-                                {
-                                    'items': [{'price': plan['stripe_price_id']}],
-                                    'start_date': current_period_end,
-                                }
-                            ]
-                        )
-                    else:
-                        # Create a schedule from the existing subscription
-                        schedule = stripe.SubscriptionSchedule.create(
-                            from_subscription=profile.stripe_subscription_id
-                        )
-                        # Update the schedule with the new phase
-                        stripe.SubscriptionSchedule.modify(
-                            schedule.id,
-                            phases=[
-                                {
-                                    'items': [{'price': subscription['items']['data'][0]['price']['id']}],
-                                    'start_date': subscription.get('current_period_start'),
-                                    'end_date': current_period_end,
-                                },
-                                {
-                                    'items': [{'price': plan['stripe_price_id']}],
-                                    'start_date': current_period_end,
-                                }
-                            ]
-                        )
-                    
-                    # Role will be updated by webhook when subscription.updated fires at period end
+                    # Note: User keeps current role until period end
+                    # The webhook will check metadata and apply downgrade on renewal
                     
                     print(f"User {profile.username} scheduled downgrade from {current_role} to {plan_id} at period end")
                     
@@ -171,42 +130,28 @@ class CreateCheckoutSessionView(APIView):
                     print(f"Error scheduling downgrade: {e}")
                     return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-            # UPGRADE: Modify existing subscription with proration (immediate access, prorated charge)
+            # UPGRADE: Modify subscription with proration (Stripe handles payment automatically)
             if is_upgrade and profile.stripe_subscription_id:
                 try:
                     subscription = stripe.Subscription.retrieve(profile.stripe_subscription_id)
                     subscription_item_id = subscription['items']['data'][0]['id']
                     
-                    # Modify subscription with proration
+                    # Modify subscription - Stripe automatically:
+                    # 1. Creates prorated invoice with credit + charge
+                    # 2. Attempts payment immediately with error_if_incomplete
+                    # 3. Updates subscription to new price
                     updated_subscription = stripe.Subscription.modify(
                         profile.stripe_subscription_id,
                         items=[{
                             'id': subscription_item_id,
                             'price': plan['stripe_price_id'],
                         }],
-                        proration_behavior='create_prorations',
-                        payment_behavior='error_if_incomplete',
+                        proration_behavior='always_invoice',  # Invoice proration immediately
+                        payment_behavior='error_if_incomplete',  # Fail if payment fails
+                        metadata={'pending_downgrade': ''}  # Clear any pending downgrade
                     )
                     
-                    # Create and pay an invoice immediately to charge the proration now
-                    # This prevents abuse (upgrade, use PRO, cancel before billing)
-                    try:
-                        invoice = stripe.Invoice.create(
-                            customer=profile.stripe_customer_id,
-                            subscription=profile.stripe_subscription_id,
-                            auto_advance=True,  # Finalize and attempt payment
-                        )
-                        # Finalize and pay the invoice immediately
-                        if invoice.status == 'draft':
-                            invoice = stripe.Invoice.finalize_invoice(invoice.id)
-                        if invoice.status == 'open':
-                            invoice = stripe.Invoice.pay(invoice.id)
-                        print(f"Proration invoice {invoice.id} paid: {invoice.status}")
-                    except stripe.error.StripeError as invoice_error:
-                        # Log but don't fail - proration will still be collected eventually
-                        print(f"Could not invoice immediately: {invoice_error}")
-                    
-                    # Update user role
+                    # Update user role immediately
                     profile.role = plan_id
                     profile.subscription_cancel_at_period_end = False
                     profile.save(update_fields=['role', 'subscription_cancel_at_period_end'])
@@ -409,10 +354,71 @@ def stripe_webhook(request):
         handle_subscription_updated(data)
     elif event_type == 'customer.subscription.deleted':
         handle_subscription_deleted(data)
+    elif event_type == 'invoice.paid':
+        handle_invoice_paid(data)
     elif event_type == 'invoice.payment_failed':
         handle_payment_failed(data)
 
     return HttpResponse(status=200)
+
+
+def handle_invoice_paid(invoice):
+    """Apply pending downgrades when subscription renews"""
+    from apps.authentication.models import UserProfile
+    
+    # Only process subscription renewal invoices (not proration invoices)
+    subscription_id = invoice.get('subscription')
+    billing_reason = invoice.get('billing_reason', '')
+    
+    # subscription_cycle = regular billing cycle renewal
+    if billing_reason != 'subscription_cycle' or not subscription_id:
+        return
+    
+    try:
+        # Get subscription to check for pending downgrade
+        stripe.api_key = settings.STRIPE_SECRET_KEY
+        subscription = stripe.Subscription.retrieve(subscription_id)
+        pending_downgrade = subscription.get('metadata', {}).get('pending_downgrade', '')
+        
+        if pending_downgrade:
+            customer_id = subscription.get('customer')
+            profile = UserProfile.objects.get(stripe_customer_id=customer_id)
+            
+            # Get new price ID
+            if pending_downgrade == 'community':
+                new_price_id = getattr(settings, 'STRIPE_COMMUNITY_PRICE_ID', None)
+            elif pending_downgrade == 'free':
+                # Cancel subscription for free tier
+                stripe.Subscription.cancel(subscription_id)
+                profile.role = 'free'
+                profile.stripe_subscription_id = None
+                profile.save(update_fields=['role', 'stripe_subscription_id'])
+                print(f"User {profile.username} downgraded to free")
+                return
+            else:
+                return
+            
+            # Apply the downgrade
+            subscription_item_id = subscription['items']['data'][0]['id']
+            stripe.Subscription.modify(
+                subscription_id,
+                items=[{
+                    'id': subscription_item_id,
+                    'price': new_price_id,
+                }],
+                proration_behavior='none',
+                metadata={'pending_downgrade': ''}  # Clear the pending downgrade
+            )
+            
+            # Update user role
+            profile.role = pending_downgrade
+            profile.save(update_fields=['role'])
+            print(f"User {profile.username} downgraded to {pending_downgrade} on renewal")
+            
+    except UserProfile.DoesNotExist:
+        print(f"No profile for subscription {subscription_id}")
+    except stripe.error.StripeError as e:
+        print(f"Error applying pending downgrade: {e}")
 
 
 def handle_checkout_completed(session):
