@@ -172,6 +172,99 @@ export const PricingPage = () => {
     </div>
   `
 
+  // Check URL for success/cancel from Stripe redirect FIRST (before any async operations)
+  const urlParams = new URLSearchParams(window.location.search)
+  const showSuccessBanner = urlParams.get('success') === 'true'
+  const showCanceledBanner = urlParams.get('canceled') === 'true'
+
+  // Clean URL immediately to prevent re-showing on reload
+  if (showSuccessBanner || showCanceledBanner) {
+    window.history.replaceState({}, '', window.location.pathname + '#pricing')
+  }
+
+  // Store current user plan for detecting upgrades
+  let currentUserPlan = 'free'
+
+  // Show upgrade confirmation modal
+  const showUpgradeConfirmation = async (plan, button, onConfirm) => {
+    const originalText = button.innerHTML
+    button.disabled = true
+    button.innerHTML = `<span class="flex items-center justify-center"><svg class="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg></span>`
+
+    try {
+      // Get proration preview
+      const preview = await api.post('/subscriptions/preview-upgrade/', { plan })
+      const { plan_name, credit_amount, total_due, currency } = preview.data
+
+      // Create modal
+      const modal = document.createElement('div')
+      modal.className = 'fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4'
+      modal.innerHTML = `
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl">
+          <h3 class="text-xl font-bold text-slate-900 mb-4">Confirm Upgrade to ${plan_name}</h3>
+          <div class="space-y-3 mb-6">
+            ${credit_amount > 0 ? `
+              <div class="flex justify-between text-sm">
+                <span class="text-slate-600">Credit for unused ${currentUserPlan} time</span>
+                <span class="text-green-600 font-medium">-$${credit_amount.toFixed(2)}</span>
+              </div>
+            ` : ''}
+            <div class="flex justify-between text-sm border-t pt-3">
+              <span class="text-slate-900 font-semibold">Amount due now</span>
+              <span class="text-slate-900 font-bold">$${total_due.toFixed(2)} ${currency}</span>
+            </div>
+          </div>
+          <p class="text-xs text-slate-500 mb-6">This will be charged to your card on file. Your ${plan_name} access starts immediately.</p>
+          <div class="flex gap-3">
+            <button id="modal-cancel" class="flex-1 py-2.5 px-4 rounded-xl border-2 border-slate-200 text-slate-700 font-semibold hover:bg-slate-50">Cancel</button>
+            <button id="modal-confirm" class="flex-1 py-2.5 px-4 rounded-xl bg-primary-600 text-white font-semibold hover:bg-primary-700">Upgrade Now</button>
+          </div>
+        </div>
+      `
+      document.body.appendChild(modal)
+
+      // Handle modal buttons
+      modal.querySelector('#modal-cancel').onclick = () => {
+        modal.remove()
+        button.disabled = false
+        button.innerHTML = originalText
+      }
+
+      modal.querySelector('#modal-confirm').onclick = async () => {
+        modal.querySelector('#modal-confirm').innerHTML = '<svg class="animate-spin h-4 w-4 mx-auto" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>'
+        modal.querySelector('#modal-confirm').disabled = true
+        modal.querySelector('#modal-cancel').disabled = true
+        await onConfirm()
+        modal.remove()
+      }
+
+      // Close on backdrop click
+      modal.onclick = (e) => {
+        if (e.target === modal) {
+          modal.remove()
+          button.disabled = false
+          button.innerHTML = originalText
+        }
+      }
+
+    } catch (error) {
+      console.error('Preview error:', error)
+      button.disabled = false
+      button.innerHTML = originalText
+      alert('Failed to get upgrade details. Please try again.')
+    }
+  }
+
+  // Open billing portal to update payment method
+  const openPortalForPayment = async () => {
+    try {
+      const res = await api.post('/subscriptions/portal/')
+      if (res.data.portal_url) window.location.href = res.data.portal_url
+    } catch (err) {
+      console.error('Failed to open portal', err)
+    }
+  }
+
   // Checkout handlers
   const handleCheckout = async (plan, button) => {
     if (!isAuthenticated()) {
@@ -179,7 +272,22 @@ export const PricingPage = () => {
       return
     }
 
-    // Show loading state
+    const planHierarchy = { free: 0, community: 1, pro: 2 }
+    const isUpgrade = planHierarchy[currentUserPlan] > 0 && planHierarchy[plan] > planHierarchy[currentUserPlan]
+
+    // Show confirmation modal for upgrades
+    if (isUpgrade) {
+      showUpgradeConfirmation(plan, button, async () => {
+        await executeCheckout(plan, button)
+      })
+      return
+    }
+
+    // Direct checkout for new subscriptions or downgrades
+    await executeCheckout(plan, button)
+  }
+
+  const executeCheckout = async (plan, button) => {
     const originalText = button.innerHTML
     button.disabled = true
     button.innerHTML = `<span class="flex items-center justify-center"><svg class="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>Loading...</span>`
@@ -187,7 +295,7 @@ export const PricingPage = () => {
     try {
       const response = await api.post('/subscriptions/checkout/', { plan })
 
-      // Handle scheduled downgrade (no checkout needed)
+      // Handle scheduled downgrade
       if (response.data.scheduled_change) {
         const plansGrid = container.querySelector('#plans-grid')
         const successBanner = document.createElement('div')
@@ -205,7 +313,7 @@ export const PricingPage = () => {
         return
       }
 
-      // Handle prorated upgrade (immediate access)
+      // Handle prorated upgrade
       if (response.data.upgraded) {
         const plansGrid = container.querySelector('#plans-grid')
         const successBanner = document.createElement('div')
@@ -218,7 +326,6 @@ export const PricingPage = () => {
           </div>
         `
         plansGrid.before(successBanner)
-        // Reload to update UI with new plan
         setTimeout(() => window.location.reload(), 1500)
         return
       }
@@ -230,14 +337,25 @@ export const PricingPage = () => {
     } catch (error) {
       console.error('Checkout error:', error)
 
-      // Handle payment failure specifically
+      // Handle payment failure with option to update card
       if (error.response?.data?.payment_failed) {
-        alert(error.response.data.error)
+        const plansGrid = container.querySelector('#plans-grid')
+        const errorBanner = document.createElement('div')
+        errorBanner.className = 'bg-red-50 border border-red-200 rounded-xl p-4 mb-8 flex items-start gap-3'
+        errorBanner.innerHTML = `
+          <svg class="w-6 h-6 text-red-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <div>
+            <p class="font-semibold text-red-800">Payment failed</p>
+            <p class="text-sm text-red-600 mb-2">${error.response.data.error}</p>
+            <button id="update-payment-btn" class="text-sm font-medium text-red-700 hover:text-red-900 underline">Update payment method →</button>
+          </div>
+        `
+        plansGrid.before(errorBanner)
+        errorBanner.querySelector('#update-payment-btn').onclick = openPortalForPayment
       } else {
-        alert('Failed to start checkout. Please try again.')
+        alert('Failed to process subscription. Please try again.')
       }
 
-      // Restore button
       button.disabled = false
       button.innerHTML = originalText
     }
@@ -258,9 +376,11 @@ export const PricingPage = () => {
           const proBtn = container.querySelector('#checkout-pro')
           const plansGrid = container.querySelector('#plans-grid')
 
-          // Check URL for success/cancel from Stripe redirect
-          const urlParams = new URLSearchParams(window.location.search)
-          if (urlParams.get('success') === 'true') {
+          // Update currentUserPlan for upgrade detection
+          currentUserPlan = status.plan
+
+          // Show success/cancel banners (using pre-captured flags from before async)
+          if (showSuccessBanner) {
             const successBanner = document.createElement('div')
             successBanner.className = 'bg-green-50 border border-green-200 rounded-xl p-4 mb-8 flex items-center gap-3'
             successBanner.innerHTML = `
@@ -271,9 +391,7 @@ export const PricingPage = () => {
               </div>
             `
             plansGrid.before(successBanner)
-            // Clean URL - remove query params completely
-            window.history.replaceState({}, '', window.location.pathname + '#pricing')
-          } else if (urlParams.get('canceled') === 'true') {
+          } else if (showCanceledBanner) {
             const cancelBanner = document.createElement('div')
             cancelBanner.className = 'bg-amber-50 border border-amber-200 rounded-xl p-4 mb-8 flex items-center gap-3'
             cancelBanner.innerHTML = `
@@ -284,7 +402,6 @@ export const PricingPage = () => {
               </div>
             `
             plansGrid.before(cancelBanner)
-            window.history.replaceState({}, '', window.location.pathname + '#pricing')
           }
 
           // Admin users have PRO-level access

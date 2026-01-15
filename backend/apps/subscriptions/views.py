@@ -214,9 +214,67 @@ class CustomerPortalView(APIView):
         try:
             portal_session = stripe.billing_portal.Session.create(
                 customer=profile.stripe_customer_id,
-                return_url=f"{settings.FRONTEND_URL}/#account",
+                return_url=f"{settings.FRONTEND_URL}/#pricing",
             )
             return Response({'portal_url': portal_session.url})
+
+        except stripe.error.StripeError as e:
+            return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class PreviewUpgradeView(APIView):
+    """Preview the prorated cost of upgrading subscription"""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        plan_id = request.data.get('plan')
+        
+        if plan_id not in PLANS:
+            return Response({'error': 'Invalid plan'}, status=status.HTTP_400_BAD_REQUEST)
+
+        plan = PLANS[plan_id]
+        stripe.api_key = settings.STRIPE_SECRET_KEY
+        profile = request.user.profile
+
+        if not profile.stripe_subscription_id:
+            return Response({'error': 'No active subscription'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            # Get current subscription
+            subscription = stripe.Subscription.retrieve(profile.stripe_subscription_id)
+            subscription_item_id = subscription['items']['data'][0]['id']
+            
+            # Use Stripe's upcoming invoice API to preview proration
+            upcoming_invoice = stripe.Invoice.upcoming(
+                customer=profile.stripe_customer_id,
+                subscription=profile.stripe_subscription_id,
+                subscription_items=[{
+                    'id': subscription_item_id,
+                    'price': plan['stripe_price_id'],
+                }],
+                subscription_proration_behavior='create_prorations',
+            )
+            
+            # Calculate amounts (convert from cents to dollars)
+            total_amount = upcoming_invoice.amount_due / 100
+            
+            # Find proration line items
+            credit_amount = 0
+            charge_amount = 0
+            for line in upcoming_invoice.lines.data:
+                if line.proration:
+                    if line.amount < 0:
+                        credit_amount += abs(line.amount) / 100
+                    else:
+                        charge_amount += line.amount / 100
+            
+            return Response({
+                'plan_name': plan['name'],
+                'credit_amount': round(credit_amount, 2),
+                'charge_amount': round(charge_amount, 2),
+                'total_due': round(total_amount, 2),
+                'currency': upcoming_invoice.currency.upper(),
+            })
 
         except stripe.error.StripeError as e:
             return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
