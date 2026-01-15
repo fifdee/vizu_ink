@@ -245,7 +245,7 @@ class PreviewUpgradeView(APIView):
             subscription_item_id = subscription['items']['data'][0]['id']
             
             # Use Stripe's upcoming invoice API to preview proration
-            upcoming_invoice = stripe.Invoice.upcoming(
+            upcoming_invoice = stripe.Invoice.retrieve_upcoming(
                 customer=profile.stripe_customer_id,
                 subscription=profile.stripe_subscription_id,
                 subscription_items=[{
