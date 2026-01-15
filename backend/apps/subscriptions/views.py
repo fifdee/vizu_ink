@@ -243,38 +243,75 @@ class PreviewUpgradeView(APIView):
             # Get current subscription
             subscription = stripe.Subscription.retrieve(profile.stripe_subscription_id)
             subscription_item_id = subscription['items']['data'][0]['id']
+            current_price_id = subscription['items']['data'][0]['price']['id']
             
-            # Use Stripe's upcoming invoice API to preview proration
-            upcoming_invoice = stripe.Invoice.retrieve_upcoming(
-                customer=profile.stripe_customer_id,
-                subscription=profile.stripe_subscription_id,
-                subscription_items=[{
-                    'id': subscription_item_id,
-                    'price': plan['stripe_price_id'],
-                }],
-                subscription_proration_behavior='create_prorations',
-            )
+            # Try to preview upcoming invoice with proration
+            # Different Stripe library versions use different method names
+            upcoming_invoice = None
+            try:
+                # Try newer API first (create_preview)
+                upcoming_invoice = stripe.Invoice.create_preview(
+                    customer=profile.stripe_customer_id,
+                    subscription=profile.stripe_subscription_id,
+                    subscription_details={
+                        'items': [{
+                            'id': subscription_item_id,
+                            'price': plan['stripe_price_id'],
+                        }],
+                        'proration_behavior': 'create_prorations',
+                    },
+                )
+            except AttributeError:
+                try:
+                    # Try legacy API (upcoming)
+                    upcoming_invoice = stripe.Invoice.upcoming(
+                        customer=profile.stripe_customer_id,
+                        subscription=profile.stripe_subscription_id,
+                        subscription_items=[{
+                            'id': subscription_item_id,
+                            'price': plan['stripe_price_id'],
+                        }],
+                        subscription_proration_behavior='create_prorations',
+                    )
+                except AttributeError:
+                    pass
             
-            # Calculate amounts (convert from cents to dollars)
-            total_amount = upcoming_invoice.amount_due / 100
-            
-            # Find proration line items
-            credit_amount = 0
-            charge_amount = 0
-            for line in upcoming_invoice.lines.data:
-                if line.proration:
-                    if line.amount < 0:
-                        credit_amount += abs(line.amount) / 100
-                    else:
-                        charge_amount += line.amount / 100
-            
-            return Response({
-                'plan_name': plan['name'],
-                'credit_amount': round(credit_amount, 2),
-                'charge_amount': round(charge_amount, 2),
-                'total_due': round(total_amount, 2),
-                'currency': upcoming_invoice.currency.upper(),
-            })
+            if upcoming_invoice:
+                # Calculate amounts (convert from cents to dollars)
+                total_amount = upcoming_invoice.amount_due / 100
+                
+                # Find proration line items
+                credit_amount = 0
+                charge_amount = 0
+                for line in upcoming_invoice.lines.data:
+                    if getattr(line, 'proration', False):
+                        if line.amount < 0:
+                            credit_amount += abs(line.amount) / 100
+                        else:
+                            charge_amount += line.amount / 100
+                
+                return Response({
+                    'plan_name': plan['name'],
+                    'credit_amount': round(credit_amount, 2),
+                    'charge_amount': round(charge_amount, 2),
+                    'total_due': round(total_amount, 2),
+                    'currency': upcoming_invoice.currency.upper(),
+                })
+            else:
+                # Fallback: estimate based on price difference
+                # Get current plan price
+                current_price = 4 if current_price_id == getattr(settings, 'STRIPE_COMMUNITY_PRICE_ID', None) else 9
+                new_price = plan['price']
+                estimated_diff = max(0, new_price - current_price)
+                
+                return Response({
+                    'plan_name': plan['name'],
+                    'credit_amount': 0,
+                    'charge_amount': round(estimated_diff, 2),
+                    'total_due': round(estimated_diff, 2),
+                    'currency': 'USD',
+                    'estimated': True,
+                })
 
         except stripe.error.StripeError as e:
             return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
