@@ -305,6 +305,38 @@ export const PricingPage = () => {
               }
             }
           }
+
+          // Show cancellation warning if subscription is scheduled to cancel
+          if (status.cancel_at_period_end && status.subscription_end_date) {
+            const endDate = new Date(status.subscription_end_date)
+            const formattedDate = endDate.toLocaleDateString('en-US', {
+              year: 'numeric',
+              month: 'long',
+              day: 'numeric'
+            })
+
+            const cancelBanner = document.createElement('div')
+            cancelBanner.className = 'bg-amber-50 border border-amber-200 rounded-xl p-4 mb-8 flex items-start gap-3'
+            cancelBanner.innerHTML = `
+              <svg class="w-6 h-6 text-amber-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+              <div>
+                <p class="font-semibold text-amber-800">Your subscription is scheduled to cancel</p>
+                <p class="text-sm text-amber-600">You'll have access until <strong>${formattedDate}</strong>. After that, you'll be downgraded to the Free plan.</p>
+                <button id="reactivate-btn" class="mt-2 text-sm font-medium text-amber-700 hover:text-amber-900 underline">Reactivate subscription →</button>
+              </div>
+            `
+            plansGrid.before(cancelBanner)
+
+            // Reactivate button opens billing portal
+            cancelBanner.querySelector('#reactivate-btn').onclick = async () => {
+              try {
+                const res = await api.post('/subscriptions/portal/')
+                if (res.data.portal_url) window.location.href = res.data.portal_url
+              } catch (err) {
+                console.error('Failed to open portal', err)
+              }
+            }
+          }
         } catch (e) {
           console.warn('Failed to get subscription status', e)
           // On error, show default states

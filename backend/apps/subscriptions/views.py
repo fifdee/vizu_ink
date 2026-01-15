@@ -169,7 +169,8 @@ class SubscriptionStatusView(APIView):
                 'can_create': can_create
             },
             'subscription_end_date': profile.subscription_end_date,
-            'has_subscription': bool(profile.stripe_subscription_id)
+            'has_subscription': bool(profile.stripe_subscription_id),
+            'cancel_at_period_end': profile.subscription_cancel_at_period_end
         })
 
 
@@ -229,20 +230,56 @@ def handle_checkout_completed(session):
 
 
 def handle_subscription_updated(subscription):
-    """Handle plan changes"""
+    """Handle plan changes and cancellation status"""
     from apps.authentication.models import UserProfile
+    from django.utils import timezone
     from datetime import datetime
 
     customer_id = subscription.get('customer')
     subscription_end = subscription.get('current_period_end')
+    cancel_at_period_end = subscription.get('cancel_at_period_end', False)
+    subscription_status = subscription.get('status')  # active, past_due, canceled, etc.
+
+    # Get plan from subscription items
+    items = subscription.get('items', {}).get('data', [])
+    new_plan = None
+    if items:
+        price_id = items[0].get('price', {}).get('id')
+        # Map price ID to plan
+        if price_id == getattr(settings, 'STRIPE_PRO_PRICE_ID', None):
+            new_plan = 'pro'
+        elif price_id == getattr(settings, 'STRIPE_COMMUNITY_PRICE_ID', None):
+            new_plan = 'community'
 
     try:
         profile = UserProfile.objects.get(stripe_customer_id=customer_id)
+        fields_to_update = []
+
+        # Update subscription end date (timezone-aware)
         if subscription_end:
-            profile.subscription_end_date = datetime.fromtimestamp(subscription_end)
-            profile.save(update_fields=['subscription_end_date'])
+            profile.subscription_end_date = datetime.fromtimestamp(subscription_end, tz=timezone.utc)
+            fields_to_update.append('subscription_end_date')
+
+        # Update cancel_at_period_end status
+        if profile.subscription_cancel_at_period_end != cancel_at_period_end:
+            profile.subscription_cancel_at_period_end = cancel_at_period_end
+            fields_to_update.append('subscription_cancel_at_period_end')
+            if cancel_at_period_end:
+                print(f"User {profile.username} scheduled cancellation at period end")
+            else:
+                print(f"User {profile.username} reactivated subscription")
+
+        # Update plan if changed (e.g., Pro to Community via Stripe portal)
+        if new_plan and profile.role != new_plan and subscription_status == 'active':
+            profile.role = new_plan
+            fields_to_update.append('role')
+            print(f"User {profile.username} plan changed to {new_plan}")
+
+        if fields_to_update:
+            profile.save(update_fields=fields_to_update)
+
     except UserProfile.DoesNotExist:
-        pass
+        print(f"No profile found for customer {customer_id}")
 
 
 def handle_subscription_deleted(subscription):
@@ -256,7 +293,8 @@ def handle_subscription_deleted(subscription):
         profile.role = 'free'
         profile.stripe_subscription_id = None
         profile.subscription_end_date = None
-        profile.save(update_fields=['role', 'stripe_subscription_id', 'subscription_end_date'])
+        profile.subscription_cancel_at_period_end = False  # Clear cancellation flag
+        profile.save(update_fields=['role', 'stripe_subscription_id', 'subscription_end_date', 'subscription_cancel_at_period_end'])
         print(f"User {profile.username} downgraded to free")
     except UserProfile.DoesNotExist:
         pass

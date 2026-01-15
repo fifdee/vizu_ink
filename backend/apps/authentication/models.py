@@ -28,6 +28,7 @@ class UserProfile(models.Model):
     stripe_customer_id = models.CharField(max_length=255, blank=True, null=True)
     stripe_subscription_id = models.CharField(max_length=255, blank=True, null=True)
     subscription_end_date = models.DateTimeField(blank=True, null=True)
+    subscription_cancel_at_period_end = models.BooleanField(default=False)
 
     # Usage Tracking
     custom_templates_count = models.IntegerField(default=0)
