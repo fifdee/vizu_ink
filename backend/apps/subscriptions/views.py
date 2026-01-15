@@ -83,12 +83,17 @@ class CreateCheckoutSessionView(APIView):
         profile = request.user.profile
         current_role = profile.role
 
-        # Determine if this is a downgrade
+        # Determine if this is a downgrade or upgrade
         plan_hierarchy = {'free': 0, 'community': 1, 'pro': 2, 'admin': 3}
-        is_downgrade = (
-            profile.stripe_subscription_id and 
-            plan_hierarchy.get(current_role, 0) > plan_hierarchy.get(plan_id, 0)
-        )
+        current_level = plan_hierarchy.get(current_role, 0)
+        target_level = plan_hierarchy.get(plan_id, 0)
+        
+        # Prevent admins from changing their plan
+        if current_role == 'admin':
+            return Response({'error': 'Admin accounts cannot modify subscription'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        is_downgrade = profile.stripe_subscription_id and current_level > target_level
+        is_upgrade = profile.stripe_subscription_id and current_level < target_level and current_level > 0
 
         try:
             # Create or get Stripe customer
@@ -100,14 +105,12 @@ class CreateCheckoutSessionView(APIView):
                 profile.stripe_customer_id = customer.id
                 profile.save(update_fields=['stripe_customer_id'])
 
-            # DOWNGRADE: Modify existing subscription to change at period end
+            # DOWNGRADE: Modify existing subscription to change at period end (no charge)
             if is_downgrade and profile.stripe_subscription_id:
                 try:
-                    # Get current subscription to find the item ID
                     subscription = stripe.Subscription.retrieve(profile.stripe_subscription_id)
                     subscription_item_id = subscription['items']['data'][0]['id']
                     
-                    # Update subscription to change price at period end (no proration)
                     stripe.Subscription.modify(
                         profile.stripe_subscription_id,
                         items=[{
@@ -115,13 +118,9 @@ class CreateCheckoutSessionView(APIView):
                             'price': plan['stripe_price_id'],
                         }],
                         proration_behavior='none',  # Don't prorate - charge new price from next period
-                        billing_cycle_anchor='unchanged',  # Keep same billing date
+                        billing_cycle_anchor='unchanged',
                         metadata={'pending_plan': plan_id}
                     )
-                    
-                    # Note: We keep the current role until the subscription.updated webhook 
-                    # fires at period end with the new price. But we can track it's pending.
-                    # For now, the user keeps PRO access until their billing period ends.
                     
                     print(f"User {profile.username} scheduled downgrade from {current_role} to {plan_id}")
                     
@@ -135,9 +134,50 @@ class CreateCheckoutSessionView(APIView):
                     print(f"Error scheduling downgrade: {e}")
                     return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-            # UPGRADE or NEW SUBSCRIPTION: Create checkout session
-            old_subscription_id = profile.stripe_subscription_id
-            
+            # UPGRADE: Modify existing subscription with proration (immediate access, prorated charge)
+            if is_upgrade and profile.stripe_subscription_id:
+                try:
+                    subscription = stripe.Subscription.retrieve(profile.stripe_subscription_id)
+                    subscription_item_id = subscription['items']['data'][0]['id']
+                    
+                    # Modify subscription with proration - Stripe automatically:
+                    # 1. Credits unused portion of current plan
+                    # 2. Charges prorated amount for new plan
+                    # 3. Gives immediate access to new plan
+                    updated_subscription = stripe.Subscription.modify(
+                        profile.stripe_subscription_id,
+                        items=[{
+                            'id': subscription_item_id,
+                            'price': plan['stripe_price_id'],
+                        }],
+                        proration_behavior='create_prorations',  # Automatic proration
+                        payment_behavior='error_if_incomplete',  # Fail if payment fails
+                    )
+                    
+                    # Immediately update user role since proration was successful
+                    profile.role = plan_id
+                    profile.subscription_cancel_at_period_end = False
+                    profile.save(update_fields=['role', 'subscription_cancel_at_period_end'])
+                    
+                    print(f"User {profile.username} upgraded from {current_role} to {plan_id} (prorated)")
+                    
+                    return Response({
+                        'success': True,
+                        'message': f'Successfully upgraded to {plan["name"]}! You\'ve been credited for your unused {current_role.title()} time.',
+                        'upgraded': True
+                    })
+                    
+                except stripe.error.CardError as e:
+                    print(f"Card error during upgrade: {e}")
+                    return Response({
+                        'error': 'Payment failed. Please update your payment method and try again.',
+                        'payment_failed': True
+                    }, status=status.HTTP_402_PAYMENT_REQUIRED)
+                except stripe.error.StripeError as e:
+                    print(f"Error during upgrade: {e}")
+                    return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+            # NEW SUBSCRIPTION (from free): Create checkout session
             checkout_session = stripe.checkout.Session.create(
                 customer=profile.stripe_customer_id,
                 payment_method_types=['card'],
@@ -151,7 +191,6 @@ class CreateCheckoutSessionView(APIView):
                 metadata={
                     'user_id': request.user.id,
                     'plan': plan_id,
-                    'old_subscription_id': old_subscription_id or ''
                 }
             )
 
@@ -249,34 +288,22 @@ def stripe_webhook(request):
 
 
 def handle_checkout_completed(session):
-    """Upgrade user after successful checkout"""
-    import stripe
+    """Upgrade user after successful checkout (new subscriptions from free plan)"""
     from apps.authentication.models import UserProfile
 
     customer_id = session.get('customer')
     subscription_id = session.get('subscription')
     metadata = session.get('metadata', {})
     plan = metadata.get('plan', 'community')
-    old_subscription_id = metadata.get('old_subscription_id')
 
     try:
         profile = UserProfile.objects.get(stripe_customer_id=customer_id)
-        
-        # Cancel old subscription AFTER new one is confirmed
-        if old_subscription_id and old_subscription_id != subscription_id:
-            try:
-                stripe.api_key = settings.STRIPE_SECRET_KEY
-                stripe.Subscription.cancel(old_subscription_id)
-                print(f"Canceled old subscription {old_subscription_id} after successful plan change")
-            except stripe.error.StripeError as e:
-                print(f"Error canceling old subscription: {e}")
-                # Continue anyway - old subscription may already be canceled
         
         profile.stripe_subscription_id = subscription_id
         profile.role = plan
         profile.subscription_cancel_at_period_end = False  # Clear any pending cancellation
         profile.save(update_fields=['stripe_subscription_id', 'role', 'subscription_cancel_at_period_end'])
-        print(f"User {profile.username} upgraded to {plan}")
+        print(f"User {profile.username} subscribed to {plan}")
     except UserProfile.DoesNotExist:
         print(f"No profile found for customer {customer_id}")
 
@@ -339,9 +366,17 @@ def handle_subscription_deleted(subscription):
     from apps.authentication.models import UserProfile
 
     customer_id = subscription.get('customer')
+    deleted_subscription_id = subscription.get('id')
 
     try:
         profile = UserProfile.objects.get(stripe_customer_id=customer_id)
+        
+        # IMPORTANT: Only downgrade if the deleted subscription is still the user's current subscription
+        # This prevents race conditions when upgrading (old sub deleted, but new sub already active)
+        if profile.stripe_subscription_id and profile.stripe_subscription_id != deleted_subscription_id:
+            print(f"Ignoring deletion of old subscription {deleted_subscription_id} - user has new subscription {profile.stripe_subscription_id}")
+            return
+        
         profile.role = 'free'
         profile.stripe_subscription_id = None
         profile.subscription_end_date = None

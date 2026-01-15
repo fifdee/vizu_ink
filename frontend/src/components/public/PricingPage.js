@@ -189,7 +189,6 @@ export const PricingPage = () => {
 
       // Handle scheduled downgrade (no checkout needed)
       if (response.data.scheduled_change) {
-        // Show success message and reload to reflect changes
         const plansGrid = container.querySelector('#plans-grid')
         const successBanner = document.createElement('div')
         successBanner.className = 'bg-green-50 border border-green-200 rounded-xl p-4 mb-8 flex items-center gap-3'
@@ -206,13 +205,38 @@ export const PricingPage = () => {
         return
       }
 
+      // Handle prorated upgrade (immediate access)
+      if (response.data.upgraded) {
+        const plansGrid = container.querySelector('#plans-grid')
+        const successBanner = document.createElement('div')
+        successBanner.className = 'bg-green-50 border border-green-200 rounded-xl p-4 mb-8 flex items-center gap-3'
+        successBanner.innerHTML = `
+          <svg class="w-6 h-6 text-green-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <div>
+            <p class="font-semibold text-green-800">Upgrade successful!</p>
+            <p class="text-sm text-green-600">${response.data.message}</p>
+          </div>
+        `
+        plansGrid.before(successBanner)
+        // Reload to update UI with new plan
+        setTimeout(() => window.location.reload(), 1500)
+        return
+      }
+
       // Handle normal checkout redirect
       if (response.data.checkout_url) {
         window.location.href = response.data.checkout_url
       }
     } catch (error) {
       console.error('Checkout error:', error)
-      alert('Failed to start checkout. Please try again.')
+
+      // Handle payment failure specifically
+      if (error.response?.data?.payment_failed) {
+        alert(error.response.data.error)
+      } else {
+        alert('Failed to start checkout. Please try again.')
+      }
+
       // Restore button
       button.disabled = false
       button.innerHTML = originalText
