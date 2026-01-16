@@ -78,13 +78,11 @@ def social_share_home(request):
     title = "Vizu Mockups - Create High Quality Product Mockups"
     description = "Free online mockup generator. Create professional product mockups for your print on demand business in seconds. Thousands of high-quality templates."
     
-    # Use a generic social image if available, or just leave it for platform to pick from og:image
-    image_url = "https://assets.vizu.ink/static/social-preview.jpg" 
-
-    frontend_base = getattr(settings, 'FRONTEND_URL', '')
+    # Use a generic social image from the frontend
+    frontend_base = getattr(settings, 'FRONTEND_URL', 'https://vizu.ink')
     if frontend_base.endswith('/'):
         frontend_base = frontend_base[:-1]
-
+    image_url = f"{frontend_base}/images/placeholder.webp"
     redirect_url = f"{frontend_base}/"
     
     html = f"""<!DOCTYPE html>

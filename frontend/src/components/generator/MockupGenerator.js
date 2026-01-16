@@ -848,7 +848,7 @@ export const MockupGenerator = () => {
 
     header.querySelector('#home-share-pin').onclick = (e) => {
       e.preventDefault()
-      const mediaUrl = encodeURIComponent('https://assets.vizu.ink/static/social-preview.jpg')
+      const mediaUrl = encodeURIComponent(`${window.location.origin}/images/placeholder.webp`)
       window.open(`https://pinterest.com/pin/create/button/?url=${homeUrl}&media=${mediaUrl}&description=${homeText}`, '_blank')
     }
 
@@ -1836,10 +1836,17 @@ export const MockupGenerator = () => {
           })
         }
 
+        // URL for copy-to-clipboard (direct frontend link)
         const getShareUrl = () => {
-          // Use slug if available, fallback to id
           const identifier = mockup.slug || mockup.id
           return `${window.location.origin}/#templates/${identifier}`
+        }
+
+        // URL for social platforms (backend proxy with proper OG tags)
+        const getSocialShareUrl = () => {
+          const apiBaseUrl = (import.meta.env.VITE_API_URL || 'http://localhost:8000/api').replace(/\/api\/?$/, '')
+          const identifier = mockup.slug || mockup.id
+          return `${apiBaseUrl}/share/template/${identifier}/`
         }
 
         const shareFbBtn = card.querySelector('.share-fb-btn')
@@ -1847,7 +1854,7 @@ export const MockupGenerator = () => {
           shareFbBtn.addEventListener('click', (e) => {
             e.preventDefault()
             e.stopPropagation()
-            const url = encodeURIComponent(getShareUrl())
+            const url = encodeURIComponent(getSocialShareUrl())
             window.open(`https://www.facebook.com/sharer/sharer.php?u=${url}`, '_blank')
           })
         }
@@ -1857,7 +1864,7 @@ export const MockupGenerator = () => {
           shareXBtn.addEventListener('click', (e) => {
             e.preventDefault()
             e.stopPropagation()
-            const url = encodeURIComponent(getShareUrl())
+            const url = encodeURIComponent(getSocialShareUrl())
             const text = encodeURIComponent(`Check out this ${mockup.seo_title || 'Mockup'} template!`)
             window.open(`https://twitter.com/intent/tweet?url=${url}&text=${text}`, '_blank')
           })
@@ -1868,7 +1875,7 @@ export const MockupGenerator = () => {
           shareLiBtn.addEventListener('click', (e) => {
             e.preventDefault()
             e.stopPropagation()
-            const url = encodeURIComponent(getShareUrl())
+            const url = encodeURIComponent(getSocialShareUrl())
             window.open(`https://www.linkedin.com/sharing/share-offsite/?url=${url}`, '_blank')
           })
         }
@@ -1878,7 +1885,7 @@ export const MockupGenerator = () => {
           sharePinBtn.addEventListener('click', (e) => {
             e.preventDefault()
             e.stopPropagation()
-            const url = encodeURIComponent(getShareUrl())
+            const url = encodeURIComponent(getSocialShareUrl())
             // Use the signed URL from the serializer for the image
             const mediaUrl = encodeURIComponent(mockup.upscaled_base_image_url || mockup.base_image_url || mockup.thumbnail_url || '')
             // Build description: title + description for better Pinterest SEO
