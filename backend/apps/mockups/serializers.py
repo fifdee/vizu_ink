@@ -259,7 +259,8 @@ class MockupListSerializer(serializers.ModelSerializer):
         fields = ('id', 'tags', 'thumbnail_path', 'thumbnail_url', 
                   'preview_thumbnail_path', 'preview_thumbnail_url', 
                   'base_image_path', 'base_image_url', 'medium_base_image_path', 'medium_base_image_url', 'upscaled_base_image_path', 'upscaled_base_image_url',
-                  'is_public', 'created_at', 'creator_username', 'status', 'layers', 'is_favorited', 'upscale_status', 'auto_mask_status')
+                  'is_public', 'created_at', 'creator_username', 'status', 'layers', 'is_favorited', 'upscale_status', 'auto_mask_status',
+                  'seo_title', 'seo_description', 'slug')
         read_only_fields = fields
 
     def get_base_image_url(self, obj):
@@ -302,7 +303,8 @@ class PublicMockupSerializer(serializers.ModelSerializer):
         fields = ('id', 'tags', 'base_image_path', 'base_image_url', 'medium_base_image_path', 'medium_base_image_url', 'upscaled_base_image_path', 'upscaled_base_image_url',
                   'thumbnail_path', 'thumbnail_url', 
                   'preview_thumbnail_path', 'preview_thumbnail_url',
-                  'created_at', 'creator_username', 'status', 'layers', 'is_favorited', 'upscale_status', 'auto_mask_status')
+                  'created_at', 'creator_username', 'status', 'layers', 'is_favorited', 'upscale_status', 'auto_mask_status',
+                  'seo_title', 'seo_description', 'slug')
         read_only_fields = fields
 
     def get_base_image_url(self, obj):

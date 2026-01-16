@@ -1837,7 +1837,9 @@ export const MockupGenerator = () => {
         }
 
         const getShareUrl = () => {
-          return `${window.location.origin}/share/template/${mockup.id}/`
+          // Use slug if available, fallback to id
+          const identifier = mockup.slug || mockup.id
+          return `${window.location.origin}/#templates/${identifier}`
         }
 
         const shareFbBtn = card.querySelector('.share-fb-btn')
@@ -1877,18 +1879,14 @@ export const MockupGenerator = () => {
             e.preventDefault()
             e.stopPropagation()
             const url = encodeURIComponent(getShareUrl())
-            const media = encodeURIComponent(mockup.upscaled_base_image_path || mockup.base_image_path || '') // We would need signed URL here, but path might work if public bucket or handled by share proxy
-            // Actually for Pinterest media, we need a public URL. The frontend doesn't have signed URL handy in this loop easily without checking.
-            // Let's use the thumbnail URL if available effectively, or the share proxy image if possible.
-            // Simpler: Use the signed URL from the serializer if we had it. 
-            // The `mockup` object in `renderMockups` comes from `getPublicMockups` or `getAllMockups`. 
-            // Let's assume `mockup.thumbnail_url` or `mockup.base_image_url` is available if using PublicSerializer.
-            // If not, we might fall back to a generic one or try to construct it.
-            // Looking at `PublicMockupSerializer`, we have `thumbnail_url`.
-
-            const mediaUrl = encodeURIComponent(mockup.upscaled_base_image_url || mockup.base_image_url || '')
-            const desc = encodeURIComponent(mockup.seo_title || 'Vizu Mockup')
-            window.open(`https://pinterest.com/pin/create/button/?url=${url}&media=${mediaUrl}&description=${desc}`, '_blank')
+            // Use the signed URL from the serializer for the image
+            const mediaUrl = encodeURIComponent(mockup.upscaled_base_image_url || mockup.base_image_url || mockup.thumbnail_url || '')
+            // Build description: title + description for better Pinterest SEO
+            const title = mockup.seo_title || 'Vizu Mockup Template'
+            const desc = mockup.seo_description
+              ? `${title} - ${mockup.seo_description}`
+              : `${title} - Create stunning product mockups with Vizu.ink`
+            window.open(`https://pinterest.com/pin/create/button/?url=${url}&media=${mediaUrl}&description=${encodeURIComponent(desc)}`, '_blank')
           })
         }
 
