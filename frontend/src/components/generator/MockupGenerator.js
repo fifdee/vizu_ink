@@ -2384,6 +2384,22 @@ export const MockupGenerator = () => {
         } catch (e) {
           console.warn('Failed to check subscription status', e)
         }
+      } else {
+        // Anonymous user: Disable 4K
+        const resolution4kOption = sidebar.querySelector('#resolution-4k-option')
+        const upgrade4kLink = sidebar.querySelector('#upgrade-4k-link')
+        const resolutionSelect = sidebar.querySelector('#output-resolution')
+
+        if (resolution4kOption) resolution4kOption.disabled = true
+        if (upgrade4kLink) upgrade4kLink.classList.remove('hidden')
+
+        // Block 4K selection for anonymous users
+        resolutionSelect?.addEventListener('change', (e) => {
+          if (e.target.value === '4k') {
+            e.target.value = '2k'
+            showToast('4K resolution requires PRO plan', 'warning')
+          }
+        })
       }
     })()
 
