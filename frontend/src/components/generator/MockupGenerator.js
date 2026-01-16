@@ -48,7 +48,12 @@ export const MockupGenerator = () => {
   <div class="flex-1 lg:overflow-y-auto p-6 space-y-6">
     <!-- 1. Upload Product -->
     <div>
-      <label class="block text-sm font-medium text-gray-700 mb-2">1. Upload Graphic</label>
+      <div class="flex items-center justify-between mb-2">
+        <label class="text-sm font-medium text-gray-700">1. Upload Graphic</label>
+        <button id="load-samples-btn" class="text-xs text-primary-600 hover:text-primary-700 hover:underline transition-colors">
+          sample images
+        </button>
+      </div>
       <div class="relative group">
         <input type="file" id="product-upload" accept="image/*" multiple
           class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
@@ -403,6 +408,96 @@ export const MockupGenerator = () => {
 
     // Re-render grid to show new cards
     renderMockups(state.mockups)
+  }
+
+  // --- LOAD SAMPLE IMAGES ---
+  const loadSamplesBtn = sidebar.querySelector('#load-samples-btn')
+
+  async function loadSampleImages() {
+    try {
+      // Fetch both sample images from public folder
+      const sampleUrls = ['/images/sample1.webp', '/images/sample2.webp']
+      const responses = await Promise.all(sampleUrls.map(url => fetch(url)))
+
+      // Convert to blobs and then to files
+      const files = await Promise.all(responses.map(async (response, index) => {
+        if (!response.ok) throw new Error(`Failed to load sample${index + 1}.webp`)
+        const blob = await response.blob()
+        return new File([blob], `sample${index + 1}.webp`, { type: 'image/webp' })
+      }))
+
+      // Use the same logic as handleFileSelect
+      state.productFiles = files
+      state.productUrls = files.map(f => URL.createObjectURL(f))
+
+      // Reset batch processor
+      batchProcessor.stop()
+      batchProcessor.reset()
+      stopBtn.classList.add('hidden')
+      progressContainer.classList.add('hidden')
+      generateBtn.disabled = false
+
+      // Reset generation history
+      state.generatedMockups.clear()
+      downloadZipBtn.classList.add('hidden')
+
+      // Update Preview to show count
+      previewImg.classList.add('hidden')
+      placeholder.classList.remove('hidden')
+      placeholder.innerHTML = `
+        <div class="text-primary-600 font-bold text-xl">${files.length}</div>
+        <p class="text-xs text-gray-500">Sample Graphics</p>
+      `
+      dropZone.classList.add('border-primary-500', 'bg-primary-50')
+
+      // Re-render grid
+      renderMockups(state.mockups)
+      showToast('Sample images loaded!', 'success', 2000)
+    } catch (err) {
+      console.error('Failed to load sample images', err)
+      showToast('Failed to load sample images', 'error', 3000)
+    }
+  }
+
+  // Bind Load Samples button
+  if (loadSamplesBtn) {
+    loadSamplesBtn.addEventListener('click', loadSampleImages)
+  }
+
+  // Custom toast with "Load samples" action
+  function showToastWithSamples(message, clientX, clientY) {
+    // Create custom toast element
+    const toast = document.createElement('div')
+    toast.className = 'fixed z-[9999] px-4 py-3 rounded-lg shadow-xl text-sm font-medium flex items-center space-x-3 animate-fade-in bg-amber-500 text-white'
+    toast.style.left = `${clientX}px`
+    toast.style.top = `${clientY - 60}px`
+    toast.style.transform = 'translateX(-50%)'
+
+    toast.innerHTML = `
+      <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+      </svg>
+      <span>${message}</span>
+      <button class="ml-2 px-2 py-1 bg-white text-amber-600 rounded text-xs font-bold hover:bg-amber-50 transition-colors load-samples-action">
+        Load samples
+      </button>
+    `
+
+    document.body.appendChild(toast)
+
+    // Load samples action
+    const loadBtn = toast.querySelector('.load-samples-action')
+    loadBtn.addEventListener('click', () => {
+      toast.remove()
+      loadSampleImages()
+    })
+
+    // Auto-remove after 5 seconds
+    setTimeout(() => {
+      toast.style.opacity = '0'
+      toast.style.transition = 'opacity 0.3s ease'
+      setTimeout(() => toast.remove(), 300)
+    }, 5000)
   }
 
   // 2. Search & Filter
@@ -1705,7 +1800,7 @@ export const MockupGenerator = () => {
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                         </svg>
                     </button>
-                    <button class="p-2 bg-white rounded-full hover:bg-gray-100 text-gray-900 shadow-lg config-btn ${isGenerated ? '' : 'hidden'} transform hover:scale-110 transition-transform" title="Configure">
+                    <button class="p-2 bg-white rounded-full hover:bg-gray-100 text-gray-900 shadow-lg config-btn hidden transform hover:scale-110 transition-transform" title="Configure">
                         <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.96-.584 1.724-1.065 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
                         </svg>
@@ -1830,7 +1925,7 @@ export const MockupGenerator = () => {
           // Get files from card config - files[0] is null if no graphic uploaded
           const primaryFile = files[0]
           if (!primaryFile) {
-            showToast('Please upload a graphic first (Step 1)', 'warning', 3000, { x: e.clientX, y: e.clientY })
+            showToastWithSamples('Please upload a graphic first (Step 1)', e.clientX, e.clientY)
             return
           }
 
@@ -1865,8 +1960,7 @@ export const MockupGenerator = () => {
             state.generatedMockups.add(cardId)
             generateSingleBtn.classList.add('hidden')
 
-            const configBtn = card.querySelector('.config-btn')
-            if (configBtn) configBtn.classList.remove('hidden')
+            // Config button hidden for now - needs polishing
 
           } catch (err) {
             console.error(err)
@@ -1931,7 +2025,7 @@ export const MockupGenerator = () => {
           </svg>
         </div>
         <h3 class="text-lg font-medium text-gray-900 mb-1">Create Custom Template</h3>
-        <p class="text-sm text-gray-500 text-center">Design your own mockup template with Vizu assistance.</p>
+        <p class="text-sm text-gray-500 text-center">Quickly design your own mockup template with Vizu assistance.</p>
       `
       createCard.addEventListener('click', async () => {
         // Full screen loading overlay
