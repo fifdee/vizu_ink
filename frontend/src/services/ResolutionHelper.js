@@ -45,6 +45,8 @@ export async function ensureResolution(mockup, resolution) {
 
         console.log(`[ResolutionHelper] Generating 2K asset for Mockup ${mockup.id}...`)
 
+        let blobUrl = null
+
         try {
             // 1. Download 4K
             // We use the URL which should be a presigned GET
@@ -78,51 +80,44 @@ export async function ensureResolution(mockup, resolution) {
             // Let's use JPEG 95% for efficiency unless it was PNG (transparency).
             // But base images are usually JPEGs in this system.
             const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.95))
+
+            // Create blob URL immediately - we'll use this if upload fails
+            blobUrl = URL.createObjectURL(blob)
+
             const file = new File([blob], `medium_${mockup.id}.webp`, { type: 'image/webp' })
 
-            // 4. Upload to R2 (Direct Put)
-            // We need to implement a helper for this similar to createMockup
-            // We'll reuse the logic from mockupApi but we need to do it here or expose it.
-            // Let's assume we can use the `getUploadUrl` from api.
+            // 4. Try to upload to R2 (may fail for anonymous users)
+            try {
+                const folder = 'base'
+                // Construct filename with .webp extension
+                const baseName = mockup.base_image_path.split('/').pop().split('.')[0]
+                const filename = `medium_${baseName}.webp`
+                const { url, key } = await getUploadUrl(filename, file.type, folder)
 
-            const folder = 'base'
-            // Construct filename with .webp extension
-            const baseName = mockup.base_image_path.split('/').pop().split('.')[0]
-            const filename = `medium_${baseName}.webp`
-            const { url, key } = await getUploadUrl(filename, file.type, folder)
+                await fetch(url, {
+                    method: 'PUT',
+                    body: file,
+                    headers: { 'Content-Type': file.type }
+                })
 
-            await fetch(url, {
-                method: 'PUT',
-                body: file,
-                headers: { 'Content-Type': file.type }
-            })
+                // 5. Update Mockup Record
+                await updateMockup(mockup.id, { medium_base_image_path: key })
+                console.log(`[ResolutionHelper] 2K asset generated and saved to R2.`)
+            } catch (uploadError) {
+                // Upload failed (likely 401 for anonymous users) - but we still have the blob
+                console.log('[ResolutionHelper] Could not upload 2K to R2 (user may not be logged in). Using client-side generated 2K.')
+            }
 
-            // 5. Update Mockup Record
-            // We update ONLY the medium_base_image_path.
-            await updateMockup(mockup.id, { medium_base_image_path: key })
-
-            // 6. Return new URL (we can construct it or just use the object URL for now to be fast)
-            // But the system expects a URL that might be used for caching or whatever.
-            // `updateMockup` returns the updated object, but sometimes we just want to proceed.
-            // Let's return the blob URL for immediate use to avoid waiting for S3 consistency?
-            // Actually, we should probably just return the URL we just uploaded TO? No, that's a PUT url.
-            // We need a GET url. The backend `updateMockup` response will have the new `medium_base_image_url` (presigned).
-
-            // Let's refetch/use response
-            // const updatedMockup = await updateMockup(...)
-            // return updatedMockup.medium_base_image_url
-
-            // Re-fetch to be safe and get fresh presigned URL
-            // Or just return URL.createObjectURL(blob) for this session's render to save bandwidth?
-            // "it should use the medium version to models.py so it can store medium resolution filename"
-            // We did store it.
-
-            console.log(`[ResolutionHelper] 2K asset generated and saved.`)
-            return URL.createObjectURL(blob)
+            // 6. Return blob URL (works regardless of whether upload succeeded)
+            return blobUrl
 
         } catch (e) {
-            console.error("[ResolutionHelper] Failed to generate 2K asset", e)
-            return mockup.base_image_url // Fallback
+            console.error("[ResolutionHelper] Failed to generate 2K asset from 4K source", e)
+            // If we have a blobUrl, use it. Otherwise fall back to base.
+            if (blobUrl) {
+                return blobUrl
+            }
+            return mockup.base_image_url // Fallback to 1K only if 4K download failed
         }
     }
 }
