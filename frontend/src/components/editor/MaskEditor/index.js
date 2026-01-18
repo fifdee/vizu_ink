@@ -157,7 +157,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         }
 
         // Initialize canvas context
-        layer.maskCtx = layer.maskCanvas.getContext('2d')
+        layer.maskCtx = layer.maskCanvas.getContext('2d', { willReadFrequently: true })
 
         // Parse config to populate properties
         if (layer.config) {
@@ -322,7 +322,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
 
     ui = createEditorUI(callbacks)
     const { container, sidebar, canvas, loadingOverlay, toast, elements } = ui
-    const ctx = canvas.getContext('2d')
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
 
     // Mask Canvas (Offscreen) - Swapped per layer
     let maskCanvas = state.layers[0].maskCanvas
@@ -2543,7 +2543,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         state.layers.forEach(l => {
             l.maskCanvas.width = w
             l.maskCanvas.height = h
-            l.maskCtx = l.maskCanvas.getContext('2d')
+            l.maskCtx = l.maskCanvas.getContext('2d', { willReadFrequently: true })
             l.imageLoaded = false // Force reload since canvas is cleared
         })
 

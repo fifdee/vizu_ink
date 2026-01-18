@@ -54,7 +54,7 @@ export class HistoryManager {
 }
 
 export function captureState(editorState, maskCanvas, sidebar) {
-    const maskCtx = maskCanvas.getContext('2d')
+    const maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true })
 
     // 1. Capture Mask Data
     const maskData = maskCtx.getImageData(0, 0, maskCanvas.width, maskCanvas.height)
@@ -76,7 +76,7 @@ export function captureState(editorState, maskCanvas, sidebar) {
     // 4. Capture Fold Exclusion Mask
     let foldExclusionData = null
     if (editorState.foldExclusionCanvas) {
-        const ctx = editorState.foldExclusionCanvas.getContext('2d')
+        const ctx = editorState.foldExclusionCanvas.getContext('2d', { willReadFrequently: true })
         foldExclusionData = ctx.getImageData(0, 0, editorState.foldExclusionCanvas.width, editorState.foldExclusionCanvas.height)
     }
 
@@ -140,11 +140,11 @@ export function restoreState(savedState, editorState, maskCtx, sidebar, callback
 
     // 5. Restore Fold Exclusion Mask
     if (savedState.foldExclusionData && editorState.foldExclusionCanvas) {
-        const ctx = editorState.foldExclusionCanvas.getContext('2d')
+        const ctx = editorState.foldExclusionCanvas.getContext('2d', { willReadFrequently: true })
         ctx.putImageData(savedState.foldExclusionData, 0, 0)
     } else if (editorState.foldExclusionCanvas) {
         // Clear if no data
-        const ctx = editorState.foldExclusionCanvas.getContext('2d')
+        const ctx = editorState.foldExclusionCanvas.getContext('2d', { willReadFrequently: true })
         ctx.clearRect(0, 0, editorState.foldExclusionCanvas.width, editorState.foldExclusionCanvas.height)
     }
 }

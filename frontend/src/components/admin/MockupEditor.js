@@ -185,7 +185,7 @@ function renderEditor(card, mockup, searchParams) {
           <label class="block text-sm font-medium text-gray-700 mb-2">Visibility</label>
           ${publicCheckboxHtml}
         </div>
-        <div class="col-span-full">
+        <div class="col-span-full hidden">
           <label class="block text-sm font-medium text-gray-700 mb-2">Tags (comma separated)</label>
           <div class="flex gap-2">
             <input type="text" id="tags" class="input-field flex-1" value="${tagsString}" placeholder="e.g. t-shirt, summer, cotton" ${isLocked ? 'disabled' : ''} />
@@ -193,6 +193,7 @@ function renderEditor(card, mockup, searchParams) {
         </div>
       </div>
   `
+
   form.appendChild(basicInfo)
 
   if (isLocked) {
@@ -285,7 +286,7 @@ function renderEditor(card, mockup, searchParams) {
   aiGenModal.className = 'fixed inset-0 z-[70] hidden'
   aiGenModal.innerHTML = `
     <div class="absolute inset-0 bg-black bg-opacity-75 backdrop-blur-sm flex items-center justify-center p-4">
-        <div id="ai-modal-content" class="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden transition-all duration-300">
+        <div id="ai-modal-content" class="bg-white rounded-xl shadow-2xl max-w-3xl w-full overflow-hidden transition-all duration-300 max-h-[90vh] overflow-y-auto">
             <div class="p-6 border-b border-gray-100 flex justify-between items-center">
                 <div>
                     <h3 class="text-lg font-bold text-gray-900">Generate Base Image for Mockup Template</h3>
@@ -313,7 +314,22 @@ function renderEditor(card, mockup, searchParams) {
                 <div id="ai-tab-prompt" class="ai-tab-content">
                     <label class="block text-sm font-medium text-gray-700 mb-1">Describe the product</label>
                     <textarea id="ai-prompt" rows="3" class="w-full rounded-lg border-gray-300 focus:ring-purple-500 focus:border-purple-500" placeholder="e.g. A plain white t-shirt on a wooden hanger, studio lighting"></textarea>
-                    <p class="text-xs text-gray-500 mt-1">The AI will automatically optimize your prompt for the best mockup results.</p>
+                    <div class="flex items-center mt-3">
+                        <input type="checkbox" id="ai-enhance-prompt" checked class="h-4 w-4 text-purple-600 focus:ring-purple-500 border-gray-300 rounded accent-purple-600" />
+                        <label for="ai-enhance-prompt" class="ml-2 block text-sm text-gray-700">Enhance prompt with AI</label>
+                        <span class="ml-1 text-gray-400 cursor-help" title="Uses AI to expand your basic prompt into a detailed, professional description with lighting, camera settings, and varied styles.">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        </span>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-2">When enabled, AI will expand your simple description into a detailed, varied prompt with lighting, camera settings, and professional styling.</p>
+
+                    <!-- Popular Categories -->
+                    <div class="mt-6 border-t border-gray-100 pt-4">
+                        <label class="block text-sm font-medium text-gray-700 mb-3">Popular Mockup Types</label>
+                        <div id="ai-categories-container" class="space-y-4">
+                            <!-- Categories will be rendered here by JS -->
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Tab Content: Upload -->
@@ -367,6 +383,84 @@ function renderEditor(card, mockup, searchParams) {
   `
   document.body.appendChild(aiGenModal)
 
+
+  // --- RENDER CATEGORIES ---
+  const mockupCategories = [
+    {
+      name: 'Apparel',
+      color: 'blue',
+      items: ['T-shirt Mockup', 'Hoodie Mockup', 'Sweatshirt Mockup', 'Tote Bag Mockup', 'Cap Mockup', 'Socks Mockup', 'Leggings Mockup']
+    },
+    {
+      name: 'Devices',
+      color: 'purple',
+      items: ['iPhone Mockup', 'MacBook Mockup', 'iPad Mockup', 'Smartwatch Mockup', 'Multi-Device Scene']
+    },
+    {
+      name: 'Print',
+      color: 'green',
+      items: ['Business Card Mockup', 'Flyer Mockup', 'Book Cover Mockup', 'Magazine Mockup', 'Sticker Mockup', 'Notebook Mockup']
+    },
+    {
+      name: 'Home',
+      color: 'orange',
+      items: ['Wall Art Mockup', 'Mug Mockup', 'Pillow Mockup', 'Bedding Mockup', 'Candle Mockup']
+    },
+    {
+      name: 'Packaging',
+      color: 'pink',
+      items: ['Box Mockup', 'Bottle Mockup', 'Cosmetic Jar Mockup', 'Pouch Mockup', 'Can Mockup']
+    },
+    {
+      name: 'Outdoor',
+      color: 'teal',
+      items: ['Billboard Mockup', 'Bus Stop Mockup', 'Signage Mockup', 'Vehicle Wrap Mockup']
+    }
+  ];
+
+  const categoriesContainer = aiGenModal.querySelector('#ai-categories-container');
+  if (categoriesContainer) {
+    mockupCategories.forEach(cat => {
+      const catDiv = document.createElement('div');
+
+      // Category Title
+      const title = document.createElement('h4');
+      title.className = `text-xs font-semibold text-${cat.color}-600 uppercase tracking-wider mb-2`;
+      title.textContent = cat.name;
+      catDiv.appendChild(title);
+
+      // Chips Container
+      const chipsDiv = document.createElement('div');
+      chipsDiv.className = 'flex flex-wrap gap-2';
+
+      cat.items.forEach(item => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `px-3 py-1 text-xs font-medium rounded-full bg-${cat.color}-50 text-${cat.color}-700 hover:bg-${cat.color}-100 border border-${cat.color}-100 transition-colors`;
+        btn.textContent = item;
+
+        btn.onclick = () => {
+          // Set prompt
+          const promptInput = aiGenModal.querySelector('#ai-prompt');
+          if (promptInput) promptInput.value = item;
+
+          // Ensure enhance is checked
+          const enhanceCheck = aiGenModal.querySelector('#ai-enhance-prompt');
+          if (enhanceCheck) enhanceCheck.checked = true;
+
+          // Auto-submit
+          const submitBtn = aiGenModal.querySelector('#ai-generate-submit');
+          if (submitBtn) submitBtn.click();
+        };
+        chipsDiv.appendChild(btn);
+      });
+
+      catDiv.appendChild(chipsDiv);
+      categoriesContainer.appendChild(catDiv);
+    });
+  }
+
+
   // --- TRANSITION OVERLAY ---
   const transitionOverlay = document.createElement('div')
   transitionOverlay.className = 'fixed inset-0 z-[80] hidden'
@@ -375,7 +469,7 @@ function renderEditor(card, mockup, searchParams) {
          <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-white mb-4"></div>
          <p class="text-white text-lg font-medium" id="transition-text">Preparing Editor...</p>
     </div>
-  `
+    `
   document.body.appendChild(transitionOverlay)
 
   // Inject Turnstile Script if not present
@@ -630,7 +724,7 @@ function renderEditor(card, mockup, searchParams) {
         const used = usage.used || 0
         const period = usage.period || 'day'
         const remaining = usage.remaining ?? Math.max(0, limit - used)
-        usageDisplay.textContent = `${remaining} of ${limit} templates remaining (resets ${period === 'day' ? 'daily' : 'monthly'})`
+        usageDisplay.textContent = `${remaining} of ${limit} templates remaining(resets ${period === 'day' ? 'daily' : 'monthly'})`
         usageDisplay.className = remaining > 0 ? 'text-xs text-gray-500 mt-1' : 'text-xs text-red-500 mt-1 font-medium'
       }
     } catch (e) {
@@ -760,7 +854,7 @@ function renderEditor(card, mockup, searchParams) {
 
     // Reset size
     aiModalContent.classList.remove('max-w-5xl')
-    aiModalContent.classList.add('max-w-lg')
+    aiModalContent.classList.add('max-w-3xl')
 
     // Clean up Turnstile widget to ensure fresh render on reopen
     if (turnstileWidgetId && window.turnstile) {
@@ -784,6 +878,9 @@ function renderEditor(card, mockup, searchParams) {
         return
       }
       payload.prompt = prompt
+      // Check if enhance prompt checkbox is checked
+      const enhanceCheckbox = aiGenModal.querySelector('#ai-enhance-prompt')
+      payload.enhance_prompt = enhanceCheckbox ? enhanceCheckbox.checked : false
     } else if (activeInputTab === 'upload') {
       if (!uploadedImageBase64) {
         aiGenError.textContent = 'Please upload an image.'
@@ -808,7 +905,7 @@ function renderEditor(card, mockup, searchParams) {
     }
 
     aiGenerateSubmit.disabled = true
-    aiGenerateSubmit.innerHTML = `<div class="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div> ${activeInputTab === 'prompt' ? 'Starting...' : 'Analyzing image...'}`
+    aiGenerateSubmit.innerHTML = `<div class="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div>${activeInputTab === 'prompt' ? 'Starting...' : 'Analyzing image...'}`
     aiGenError.classList.add('hidden')
 
     // Status element
@@ -869,7 +966,7 @@ function renderEditor(card, mockup, searchParams) {
             aiGenModal.querySelector('#turnstile-container').classList.add('hidden')
 
             // Expand modal
-            aiModalContent.classList.remove('max-w-lg')
+            aiModalContent.classList.remove('max-w-3xl')
             aiModalContent.classList.add('max-w-5xl')
 
             // Perform prompt update if necessary

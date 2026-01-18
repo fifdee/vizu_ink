@@ -2,7 +2,7 @@
 /*
  * Mockup Generator - Bulk Generation Version
  */
-import { getPublicMockups, getAllMockups, getMockupDetail, getPublicMockupDetail, toggleFavorite, approveMockup, createTemplate } from '../../services/mockupApi.js'
+import { getPublicMockups, getAllMockups, getMockupDetail, getPublicMockupDetail, toggleFavorite, approveMockup, rejectMockup, createTemplate } from '../../services/mockupApi.js'
 import { isAuthenticated, getUserRole } from '../../services/auth.js'
 import { BatchProcessor } from '../../services/BatchProcessor.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
@@ -1810,6 +1810,12 @@ export const MockupGenerator = () => {
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
                         </svg>
                     </button>
+                    <button class="p-2 bg-red-600 rounded-full hover:bg-red-700 text-white shadow-lg reject-btn transform hover:scale-110 transition-transform ${getUserRole() === 'admin' && mockup.status !== 'approved' ? '' : 'hidden'}" title="Reject Template">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+
                 </div>
 
                 <div class="absolute top-2 right-2 status-badge ${isGenerated ? '' : 'hidden'} z-30">
@@ -2007,6 +2013,9 @@ export const MockupGenerator = () => {
               await approveMockup(mockup.id)
               mockup.status = 'approved'
               approveBtn.remove()
+              // Also remove reject button
+              const rejectBtn = card.querySelector('.reject-btn')
+              if (rejectBtn) rejectBtn.remove()
               showToast('Template approved!', 'success', 3000, { x: e.clientX, y: e.clientY })
             } catch (err) {
               console.error('Approval failed', err)
@@ -2014,6 +2023,24 @@ export const MockupGenerator = () => {
             }
           })
         }
+
+        const rejectBtn = card.querySelector('.reject-btn')
+        if (rejectBtn) {
+          rejectBtn.addEventListener('click', async (e) => {
+            e.stopPropagation()
+            try {
+              await rejectMockup(mockup.id)
+              mockup.status = 'rejected'
+              // Remove the card from view as rejected templates are hidden from admin
+              card.remove()
+              showToast('Template rejected', 'warning', 3000, { x: e.clientX, y: e.clientY })
+            } catch (err) {
+              console.error('Rejection failed', err)
+              showToast('Failed to reject template', 'error', 3000, { x: e.clientX, y: e.clientY })
+            }
+          })
+        }
+
 
         grid.appendChild(card)
       })

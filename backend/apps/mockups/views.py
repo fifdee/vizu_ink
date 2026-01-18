@@ -166,7 +166,9 @@ class AdminMockupViewSet(viewsets.ModelViewSet):
         return MockupSerializer
 
     def get_queryset(self):
-        return Mockup.objects.all()
+        # Exclude rejected templates from listing - they remain visible only to their authors
+        return Mockup.objects.exclude(status='rejected')
+
 
     def perform_create(self, serializer):
         serializer.save(creator=self.request.user)
@@ -181,10 +183,79 @@ import json
 import uuid
 import threading
 import base64
+import random
 from io import BytesIO
 from PIL import Image
 from django.conf import settings
 from rest_framework.views import APIView
+
+
+def enhance_prompt_with_gemini(base_prompt):
+    """
+    Use Google Gemini to enhance a basic prompt into a detailed, professional mockup-ready prompt.
+    Returns an enhanced prompt string with varied styles.
+    """
+    if not settings.GOOGLE_GEMINI_API_KEY:
+        print("GOOGLE_GEMINI_API_KEY not configured, returning original prompt")
+        return base_prompt
+    
+    try:
+        from google import genai
+        
+        client = genai.Client(api_key=settings.GOOGLE_GEMINI_API_KEY)
+        
+        # Randomly select a style direction for variety
+        styles = [
+            "professional magazine editorial style with clean, polished look",
+            "cheerful and colorful lifestyle photography with warm, inviting atmosphere",
+            "minimalist modern aesthetic with clean backgrounds and soft shadows",
+            "vibrant commercial photography with dynamic energy",
+            "cozy lifestyle scene with natural, authentic feel",
+            "high-end luxury brand aesthetic with sophisticated lighting",
+            "casual everyday lifestyle with relatable, approachable vibe"
+        ]
+        selected_style = random.choice(styles)
+        
+        system_instruction = f"""You are an AI assistant that enhances basic product mockup prompts into detailed, professional image generation prompts.
+
+Your task is to take a simple description and expand it into a comprehensive, detailed prompt suitable for AI image generation.
+
+CRITICAL REQUIREMENTS:
+1. PRODUCT COLOR: The product (t-shirt, mug, poster, etc.) MUST always be described as BLANK WHITE - no prints, logos, or graphics. This is essential because we need a clean surface for mockup overlays.
+
+2. INCLUDE ALL THESE ELEMENTS:
+   - Product type and material (e.g., "soft cotton white t-shirt", "ceramic white mug")
+   - If people are present: ethnicity/race (e.g., African American, Caucasian, Asian, Hispanic, Mixed), approximate age, gender, body type, expression
+   - Lighting setup (e.g., "soft natural window light from the left", "studio three-point lighting", "golden hour sunlight")
+   - Camera settings feel (e.g., "shallow depth of field", "85mm portrait lens perspective", "wide angle shot")
+   - Background/environment details
+   - Overall mood and atmosphere
+
+3. STYLE DIRECTION FOR THIS PROMPT: {selected_style}
+
+4. OUTPUT: Return ONLY the enhanced prompt text, nothing else. No explanations, no JSON, just the prompt.
+
+5. QUALITY MARKERS: Include "high quality", "photorealistic", "4K resolution", "no watermarks" at the end.
+
+Example input: "white t-shirt on a woman"
+Example output: "A young Caucasian woman in her late 20s with wavy brown hair, wearing a soft cotton blank white t-shirt, standing casually with hands in jean pockets. She has a warm, genuine smile. Shot in a bright, airy loft studio with large windows, soft natural daylight streaming from the left creating gentle shadows. The background shows blurred exposed brick walls and green plants. Shallow depth of field, 85mm portrait lens perspective, eye-level framing from mid-thigh up. Clean printable area on the t-shirt with no text or graphics. High quality, photorealistic, 4K resolution, no watermarks."
+"""
+
+        full_prompt = f"{system_instruction}\n\nEnhance this basic mockup prompt: {base_prompt}"
+        
+        response = client.models.generate_content(
+            model="gemini-3-flash-preview",
+            contents=full_prompt,
+        )
+        
+        enhanced_prompt = response.text.strip()
+        print(f"[Gemini] Enhanced prompt: {enhanced_prompt}")
+        return enhanced_prompt
+        
+    except Exception as e:
+        print(f"Gemini prompt enhancement error: {e}")
+        # Fall back to original prompt if enhancement fails
+        return base_prompt
 
 
 def describe_image_for_mockup(image_base64):
@@ -524,6 +595,7 @@ class GenerateImageAPIView(APIView):
         reference_image = request.data.get('reference_image')  # base64
         reference_image_url = request.data.get('reference_image_url')
         turnstile_token = request.data.get('turnstile_token')
+        enhance_prompt = request.data.get('enhance_prompt', False)  # New parameter
 
         if not turnstile_token:
             return Response({'error': 'Turnstile token is required.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -554,6 +626,11 @@ class GenerateImageAPIView(APIView):
                 
             except Exception as e:
                 return Response({'error': f'Failed to process reference image: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        elif enhance_prompt and prompt:
+            # Enhance the custom prompt using Gemini (only for text prompts, not reference images)
+            print(f'[Gemini] Enhancing prompt: {prompt}')
+            prompt = enhance_prompt_with_gemini(prompt)
 
         # Create Task
         task = GenerationTask.objects.create(prompt=prompt)

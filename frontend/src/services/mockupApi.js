@@ -140,3 +140,8 @@ export const approveMockup = async (id) => {
   const response = await api.patch(`/admin/mockups/${id}/`, { status: 'approved' })
   return response.data
 }
+
+export const rejectMockup = async (id) => {
+  const response = await api.patch(`/admin/mockups/${id}/`, { status: 'rejected' })
+  return response.data
+}

@@ -1,7 +1,7 @@
 /*
  * Mockup List component for admin users.
  */
-import { getAllMockups, deleteMockup, createTemplate, approveMockup } from '../../services/mockupApi.js'
+import { getAllMockups, deleteMockup, createTemplate, approveMockup, rejectMockup } from '../../services/mockupApi.js'
 import api from '../../services/api.js'
 import { showToast } from '../../utils/toast.js'
 import { showConfirm } from '../../utils/confirm.js'
@@ -362,13 +362,17 @@ function createMockupCard(mockup) {
     actions.appendChild(deleteBtn)
   }
 
-  // Admin Approve Button (Always available if pending/draft/etc for admins)
+  // Admin Approve/Reject Buttons (Always available if pending/draft/etc for admins)
   if (isAdmin() && mockup.status !== 'approved') {
+    const adminActions = document.createElement('div')
+    adminActions.className = 'flex space-x-2 mt-2'
+
+    // Approve Button
     const approveBtn = document.createElement('button')
-    approveBtn.className = 'w-full mt-2 bg-green-100 text-green-700 hover:bg-green-200 rounded text-xs py-1.5 flex items-center justify-center transition-colors'
+    approveBtn.className = 'flex-1 bg-green-50 text-green-700 hover:bg-green-100 rounded text-xs py-1.5 flex items-center justify-center transition-colors'
     approveBtn.innerHTML = `
       <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
-      Approve Template
+      Approve
     `
     approveBtn.onclick = async (e) => {
       try {
@@ -382,18 +386,42 @@ function createMockupCard(mockup) {
           statusBadge.textContent = 'Approved'
         }
 
-        // Remove Button
-        approveBtn.remove()
-        // Optional: Reload or disable edit/delete buttons if you want to enforce "approved=locked" immediately without refresh
-        // But since admin can do anything, it might not be strictly necessary to lock it for THEM instantly visually.
+        // Remove Buttons
+        adminActions.remove()
         showToast('Template approved!', 'success', 3000, { x: e.clientX, y: e.clientY })
       } catch (err) {
         console.error('Approval failed', err)
         showToast('Failed to approve template', 'error', 3000, { x: e.clientX, y: e.clientY })
       }
     }
-    content.appendChild(approveBtn) // Add below the row of buttons
+
+    // Reject Button
+    const rejectBtn = document.createElement('button')
+    rejectBtn.className = 'flex-1 bg-red-50 text-red-600 hover:bg-red-100 rounded text-xs py-1.5 flex items-center justify-center transition-colors'
+    rejectBtn.innerHTML = `
+      <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+      Reject
+    `
+    rejectBtn.onclick = async (e) => {
+      if (await showConfirm('Are you sure you want to reject this template? It will be hidden from the admin list.', 'Reject Template', 'Reject')) {
+        try {
+          await rejectMockup(mockup.id)
+          mockup.status = 'rejected'
+          // Remove card from view
+          card.remove()
+          showToast('Template rejected', 'warning', 3000, { x: e.clientX, y: e.clientY })
+        } catch (err) {
+          console.error('Rejection failed', err)
+          showToast('Failed to reject template', 'error', 3000, { x: e.clientX, y: e.clientY })
+        }
+      }
+    }
+
+    adminActions.appendChild(approveBtn)
+    adminActions.appendChild(rejectBtn)
+    content.appendChild(adminActions)
   }
+
 
   content.appendChild(header)
   content.appendChild(meta)
