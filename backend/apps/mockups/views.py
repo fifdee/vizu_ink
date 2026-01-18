@@ -36,6 +36,14 @@ class PublicMockupViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         queryset = Mockup.objects.filter(is_public=True, status='approved')
+        
+        # Optimize for N+1 queries
+        queryset = queryset.select_related('creator').prefetch_related('layers')
+        
+        # Prefetch favorites for is_favorited check (only if user is authenticated)
+        if self.request.user.is_authenticated:
+            queryset = queryset.prefetch_related('favorites')
+        
         favorites_only = self.request.query_params.get('favorites_only')
         if favorites_only == 'true' and self.request.user.is_authenticated:
             queryset = queryset.filter(favorites=self.request.user)
