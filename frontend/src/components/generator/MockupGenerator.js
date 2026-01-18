@@ -1730,7 +1730,7 @@ export const MockupGenerator = () => {
         const isGenerated = state.generatedMockups.has(cardId)
 
         const card = document.createElement('div')
-        card.className = 'bg-white rounded-lg border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col animate-fade-in'
+        card.className = 'bg-white rounded-lg border border-gray-200 overflow-visible shadow-sm hover:shadow-md transition-all flex flex-col animate-fade-in relative hover:z-50'
         card.dataset.id = cardId
         card.dataset.isMix = isMix
         card.dataset.fileIndices = JSON.stringify(indices)
@@ -1739,7 +1739,7 @@ export const MockupGenerator = () => {
         const showBadge = badgeLabel && files[0] !== null
 
         card.innerHTML = `
-  <div class="relative bg-gray-100 overflow-hidden group w-full pt-[100%]">
+  <div class="relative bg-gray-100 overflow-visible group w-full pt-[100%]">
                 <div class="absolute inset-0 flex items-center justify-center z-0">
                     <div class="animate-spin rounded-full h-8 w-8 border-4 border-gray-200 border-t-primary-600"></div>
                 </div>
@@ -1757,7 +1757,7 @@ export const MockupGenerator = () => {
                         <button class="p-2 bg-white rounded-full hover:bg-gray-100 text-gray-900 shadow-lg share-btn transform hover:scale-110 transition-transform" title="Share Template">
                              <svg class="h-5 w-5 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
                         </button>
-                        <div class="absolute left-1/2 -translate-x-1/2 top-full pt-2 w-48 hidden group-hover/share:block z-50">
+                        <div class="absolute left-1/2 -translate-x-1/2 top-full pt-2 w-48 hidden group-hover/share:block z-[9999]">
                             <div class="bg-white rounded-xl shadow-xl border border-gray-100 overflow-hidden text-sm">
                                 <button class="share-copy-btn w-full text-left px-4 py-2 hover:bg-gray-50 flex items-center text-gray-700 transition-colors">
                                     <svg class="w-4 h-4 mr-2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" /></svg>
