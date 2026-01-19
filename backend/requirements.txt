@@ -18,4 +18,4 @@ opencv-contrib-python-headless
 stripe
 sentry-sdk[django]
 whitenoise
-google-generativeai
+google-genai
