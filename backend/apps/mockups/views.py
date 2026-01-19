@@ -8,7 +8,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
 from django.db import models
 
-from .models import Mockup, GenerationTask
+from .models import Mockup, GenerationTask, TaskStatistic
 from .serializers import (
     MockupSerializer,
     MockupCreateSerializer,
@@ -1201,3 +1201,60 @@ class AutoMaskAPIView(APIView):
         thread.start()
         
         return Response({'status': 'processing', 'message': 'Auto-masking started'}, status=status.HTTP_202_ACCEPTED)
+
+
+class RecordStatisticAPIView(APIView):
+    """
+    Record a task timing statistic.
+    POST /api/statistics/
+    Body: { "task_type": "prompt_enhance"|"image_generation"|"auto_mask", "duration_seconds": float }
+    """
+    permission_classes = [permissions.AllowAny]
+    
+    def post(self, request):
+        task_type = request.data.get('task_type')
+        duration = request.data.get('duration_seconds')
+        
+        valid_types = [t[0] for t in TaskStatistic.TASK_TYPES]
+        if task_type not in valid_types:
+            return Response({'error': f'Invalid task_type. Must be one of: {valid_types}'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            duration = float(duration)
+            if duration < 0:
+                raise ValueError()
+        except (TypeError, ValueError):
+            return Response({'error': 'duration_seconds must be a positive number'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        TaskStatistic.objects.create(task_type=task_type, duration_seconds=duration)
+        return Response({'status': 'recorded'}, status=status.HTTP_201_CREATED)
+
+
+class GetStatisticMedianAPIView(APIView):
+    """
+    Get median duration for last 25 records of a task type.
+    GET /api/statistics/median/<task_type>/
+    """
+    permission_classes = [permissions.AllowAny]
+    
+    def get(self, request, task_type):
+        valid_types = [t[0] for t in TaskStatistic.TASK_TYPES]
+        if task_type not in valid_types:
+            return Response({'error': f'Invalid task_type. Must be one of: {valid_types}'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Get last 25 records
+        records = TaskStatistic.objects.filter(task_type=task_type).order_by('-created_at')[:25]
+        durations = [r.duration_seconds for r in records]
+        
+        if not durations:
+            return Response({'median': None, 'count': 0})
+        
+        # Calculate median
+        sorted_durations = sorted(durations)
+        n = len(sorted_durations)
+        if n % 2 == 0:
+            median = (sorted_durations[n//2 - 1] + sorted_durations[n//2]) / 2
+        else:
+            median = sorted_durations[n//2]
+        
+        return Response({'median': round(median, 1), 'count': n})

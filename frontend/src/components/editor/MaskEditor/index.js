@@ -18,9 +18,9 @@ const HELP_TIPS = {
         title: 'Clipping Mask & Layers',
         content: `
       <ul class="list-disc pl-3 text-xs opacity-90">
-        <li><strong>Auto-Gen:</strong> Review auto-generated layers & masks to ensure no background is included.</li>
+        <li><strong>Clipping Mask:</strong> Define exactly the area of the product. Use Shape Tools to define the mask.</li>
         <li><strong>Layers:</strong> Separate masks & transformations for different products (e.g. Wall art #1, Wall art #2).</li>
-        <li><strong>Clipping Mask:</strong> Define exactly where the design should appear (or where the product color can be changed). Use Shape Tools to define the mask.</li>
+        <li><strong>Auto-Gen:</strong> Review auto-generated layers & masks to ensure no background is included.</li>
         <li><strong>Next step:</strong> Open Transformation tab.</li>
       </ul>`
     },
@@ -113,6 +113,27 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
     // Init Fold Exclusion Canvas (This needs to be per layer too, but we can reuse the element and swap content if needed. 
     // For simplicity, let's keep one generic canvas helper and swap data.)
     state.foldExclusionCanvas = document.createElement('canvas')
+
+    // Preload sample images for auto-preview
+    const preloadedSampleImages = {
+        perspectiveWarping: null, // sample1.webp
+        fitArea: null             // sample2.webp
+    }
+
+    // Preload sample images
+    const preloadSampleImage = (src) => {
+        return new Promise((resolve) => {
+            const img = new Image()
+            img.crossOrigin = 'anonymous'
+            img.onload = () => resolve(img)
+            img.onerror = () => resolve(null)
+            img.src = src
+        })
+    }
+
+    // Start preloading sample images
+    preloadSampleImage('/images/sample1.webp').then(img => { preloadedSampleImages.perspectiveWarping = img })
+    preloadSampleImage('/images/sample2.webp').then(img => { preloadedSampleImages.fitArea = img })
 
     // --- Layer Initialization ---
     // If 'layers' prop provided, use it. Else use configJson/maskImageUrl (legacy).
@@ -859,6 +880,11 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
 
         if (state.activeTransformMode === 'printArea') {
             if (!state.printArea) state.printArea = { x: 0, y: 0, w: 1, h: 1 }
+            // Auto-apply sample2.webp for fit area preview
+            if (preloadedSampleImages.fitArea) {
+                state.sampleImage = preloadedSampleImages.fitArea
+                elements.sampleToggle.checked = true
+            }
         } else if (state.activeTransformMode === 'warping') {
             state.activeWarpTool = null
             // Initialize warp box if not set (defaults to full quad)
@@ -872,6 +898,21 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                 btn.className = 'flex-1 py-1.5 px-2 text-xs font-medium rounded border bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
             })
             elements.eraserSizeSection.classList.add('hidden')
+            // Auto-apply sample1.webp for warping preview
+            if (preloadedSampleImages.perspectiveWarping) {
+                state.sampleImage = preloadedSampleImages.perspectiveWarping
+                elements.sampleToggle.checked = true
+            }
+        } else if (state.activeTransformMode === 'perspective') {
+            // Auto-apply sample1.webp for perspective preview
+            if (preloadedSampleImages.perspectiveWarping) {
+                state.sampleImage = preloadedSampleImages.perspectiveWarping
+                elements.sampleToggle.checked = true
+            }
+        } else if (state.activeTransformMode === 'none') {
+            // Clear sample image when exiting edit modes
+            state.sampleImage = null
+            elements.sampleToggle.checked = false
         }
 
         needsPerspectiveUpdate = true

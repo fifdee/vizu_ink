@@ -147,3 +147,26 @@ def cleanup_layer_files(sender, instance, **kwargs):
     ]
     delete_objects_async(keys_to_delete)
 
+
+class TaskStatistic(models.Model):
+    """
+    Records timing statistics for various AI tasks to calculate ETA.
+    """
+    TASK_TYPES = [
+        ('prompt_enhance', 'Prompt Enhancement'),
+        ('image_generation', 'Image Generation'),
+        ('auto_mask', 'Auto Masking'),
+    ]
+    
+    task_type = models.CharField(max_length=50, choices=TASK_TYPES, db_index=True)
+    duration_seconds = models.FloatField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['task_type', 'created_at']),
+        ]
+    
+    def __str__(self):
+        return f"{self.get_task_type_display()}: {self.duration_seconds:.1f}s"

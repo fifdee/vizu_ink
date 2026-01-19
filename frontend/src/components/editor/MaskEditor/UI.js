@@ -391,9 +391,9 @@ export function createEditorUI(callbacks) {
 
 
 
-  // Sample Image
+  // Sample Image (hidden - auto-applied based on active mode)
   const sampleSection = document.createElement('div')
-  sampleSection.className = 'pt-2'
+  sampleSection.className = 'pt-2 hidden'
   sampleSection.appendChild(createSectionHeader('Sample image (display only)'))
   const sampleToggleLabel = document.createElement('label')
   sampleToggleLabel.className = 'flex items-center cursor-pointer mb-3'

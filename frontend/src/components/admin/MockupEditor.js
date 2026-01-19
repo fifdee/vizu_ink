@@ -256,7 +256,130 @@ function renderEditor(card, mockup, searchParams) {
   document.querySelectorAll('#ai-generation-modal').forEach(el => el.remove())
   document.querySelectorAll('#ai-transition-overlay').forEach(el => el.remove())
 
-  // --- AI LOADING OVERLAY ---
+  // --- AI GENERATION PROGRESS OVERLAY ---
+  const genProgressOverlay = document.createElement('div')
+  genProgressOverlay.id = 'gen-progress-overlay'
+  genProgressOverlay.className = 'fixed inset-0 z-[75] hidden'
+  genProgressOverlay.innerHTML = `
+    <div class="absolute inset-0 bg-black bg-opacity-90 backdrop-blur-sm flex flex-col items-center justify-center p-4">
+      <div class="bg-white rounded-2xl p-10 max-w-lg w-full text-center shadow-2xl">
+        <div class="mb-6 relative">
+          <div class="w-20 h-20 bg-gradient-to-br from-purple-100 to-purple-200 rounded-full flex items-center justify-center mx-auto">
+            <svg class="w-10 h-10 text-purple-600 animate-spin" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+          </div>
+        </div>
+        
+        <h3 id="gen-progress-title" class="text-2xl font-bold text-gray-900 mb-3">Generating...</h3>
+        <p id="gen-progress-desc" class="text-gray-600 mb-6">AI is working on your request</p>
+        
+        <div class="flex items-center justify-center gap-6 mb-6">
+          <div class="text-center">
+            <div id="gen-elapsed-time" class="text-4xl font-bold text-purple-600">0s</div>
+            <div class="text-xs text-gray-500 uppercase tracking-wide mt-1">Elapsed</div>
+          </div>
+          <div id="gen-eta-container" class="text-center hidden">
+            <div id="gen-eta-time" class="text-4xl font-bold text-gray-400">~15s</div>
+            <div class="text-xs text-gray-500 uppercase tracking-wide mt-1">Typical</div>
+          </div>
+        </div>
+        
+        <div class="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
+          <div id="gen-progress-bar" class="bg-gradient-to-r from-purple-500 to-purple-600 h-2 rounded-full transition-all duration-500" style="width: 30%"></div>
+        </div>
+        
+        <p class="text-xs text-gray-400 mt-4" id="gen-progress-step">Step 1 of 2</p>
+      </div>
+    </div>
+  `
+  document.body.appendChild(genProgressOverlay)
+
+  // --- Generation Progress State ---
+  let genStartTime = null
+  let genTimerInterval = null
+  let medianTimes = { prompt_enhance: null, image_generation: null, auto_mask: null }
+
+  // Fetch median times from API
+  async function fetchMedianTimes() {
+    const types = ['prompt_enhance', 'image_generation', 'auto_mask']
+    for (const type of types) {
+      try {
+        const res = await fetch(`${API_URL}/statistics/median/${type}/`)
+        if (res.ok) {
+          const data = await res.json()
+          medianTimes[type] = data.median
+        }
+      } catch (e) { /* ignore */ }
+    }
+  }
+  fetchMedianTimes() // Fetch on load
+
+  // Record timing to API
+  async function recordTiming(taskType, durationSeconds) {
+    try {
+      await fetch(`${API_URL}/statistics/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ task_type: taskType, duration_seconds: durationSeconds })
+      })
+      // Refresh medians after recording
+      fetchMedianTimes()
+    } catch (e) { /* ignore */ }
+  }
+
+  function showGenProgress(title, description, step, taskType) {
+    genProgressOverlay.classList.remove('hidden')
+    genProgressOverlay.querySelector('#gen-progress-title').textContent = title
+    genProgressOverlay.querySelector('#gen-progress-desc').textContent = description
+    genProgressOverlay.querySelector('#gen-progress-step').textContent = step
+
+    // Show ETA if available
+    const etaContainer = genProgressOverlay.querySelector('#gen-eta-container')
+    const etaTime = genProgressOverlay.querySelector('#gen-eta-time')
+    if (medianTimes[taskType] !== null) {
+      etaContainer.classList.remove('hidden')
+      etaTime.textContent = `~${Math.round(medianTimes[taskType])}s`
+    } else {
+      etaContainer.classList.add('hidden')
+    }
+
+    // Start timer
+    genStartTime = Date.now()
+    const elapsedEl = genProgressOverlay.querySelector('#gen-elapsed-time')
+    const progressBar = genProgressOverlay.querySelector('#gen-progress-bar')
+
+    if (genTimerInterval) clearInterval(genTimerInterval)
+    genTimerInterval = setInterval(() => {
+      const elapsed = Math.floor((Date.now() - genStartTime) / 1000)
+      elapsedEl.textContent = `${elapsed}s`
+
+      // Animate progress bar based on ETA
+      if (medianTimes[taskType]) {
+        const progress = Math.min(95, (elapsed / medianTimes[taskType]) * 100)
+        progressBar.style.width = `${progress}%`
+      } else {
+        // Slow infinite progress
+        const progress = Math.min(90, 30 + (elapsed * 2))
+        progressBar.style.width = `${progress}%`
+      }
+    }, 100)
+  }
+
+  function hideGenProgress() {
+    genProgressOverlay.classList.add('hidden')
+    if (genTimerInterval) {
+      clearInterval(genTimerInterval)
+      genTimerInterval = null
+    }
+  }
+
+  function getElapsedSeconds() {
+    return genStartTime ? (Date.now() - genStartTime) / 1000 : 0
+  }
+
+  // --- AI LOADING OVERLAY (for local processing like image analysis) ---
   const aiOverlay = document.createElement('div')
   aiOverlay.id = 'ai-loading-overlay'
   aiOverlay.className = 'fixed inset-0 z-[60] hidden'
@@ -420,12 +543,41 @@ function renderEditor(card, mockup, searchParams) {
 
   const categoriesContainer = aiGenModal.querySelector('#ai-categories-container');
   if (categoriesContainer) {
+    // Define explicit color classes to avoid Tailwind purging dynamic classes
+    const colorClasses = {
+      blue: {
+        title: 'text-blue-600',
+        chip: 'bg-blue-50 text-blue-700 hover:bg-blue-100 border-blue-100'
+      },
+      purple: {
+        title: 'text-purple-600',
+        chip: 'bg-purple-50 text-purple-700 hover:bg-purple-100 border-purple-100'
+      },
+      green: {
+        title: 'text-green-600',
+        chip: 'bg-green-50 text-green-700 hover:bg-green-100 border-green-100'
+      },
+      orange: {
+        title: 'text-orange-600',
+        chip: 'bg-orange-50 text-orange-700 hover:bg-orange-100 border-orange-100'
+      },
+      pink: {
+        title: 'text-pink-600',
+        chip: 'bg-pink-50 text-pink-700 hover:bg-pink-100 border-pink-100'
+      },
+      teal: {
+        title: 'text-teal-600',
+        chip: 'bg-teal-50 text-teal-700 hover:bg-teal-100 border-teal-100'
+      }
+    };
+
     mockupCategories.forEach(cat => {
       const catDiv = document.createElement('div');
+      const colors = colorClasses[cat.color] || colorClasses.blue;
 
       // Category Title
       const title = document.createElement('h4');
-      title.className = `text-xs font-semibold text-${cat.color}-600 uppercase tracking-wider mb-2`;
+      title.className = `text-xs font-semibold ${colors.title} uppercase tracking-wider mb-2`;
       title.textContent = cat.name;
       catDiv.appendChild(title);
 
@@ -436,7 +588,7 @@ function renderEditor(card, mockup, searchParams) {
       cat.items.forEach(item => {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `px-3 py-1 text-xs font-medium rounded-full bg-${cat.color}-50 text-${cat.color}-700 hover:bg-${cat.color}-100 border border-${cat.color}-100 transition-colors`;
+        btn.className = `px-3 py-1 text-xs font-medium rounded-full ${colors.chip} border transition-colors`;
         btn.textContent = item;
 
         btn.onclick = () => {
@@ -908,7 +1060,18 @@ function renderEditor(card, mockup, searchParams) {
     aiGenerateSubmit.innerHTML = `<div class="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div>${activeInputTab === 'prompt' ? 'Starting...' : 'Analyzing image...'}`
     aiGenError.classList.add('hidden')
 
-    // Status element
+    // Hide modal and show fullscreen overlay
+    aiGenModal.classList.add('hidden')
+    const isPromptMode = activeInputTab === 'prompt' && payload.enhance_prompt
+    showGenProgress(
+      isPromptMode ? 'Enhancing Prompt' : 'Generating Image',
+      isPromptMode ? 'AI is optimizing your prompt for best results...' : 'AI is generating your mockup base image...',
+      'Step 1 of 2',
+      isPromptMode ? 'prompt_enhance' : 'image_generation'
+    )
+    let currentTaskType = isPromptMode ? 'prompt_enhance' : 'image_generation'
+
+    // Status element (for cleanup reference)
     let aiGenStatus = aiGenModal.querySelector('#ai-gen-status')
     if (!aiGenStatus) {
       aiGenStatus = document.createElement('div')
@@ -916,8 +1079,7 @@ function renderEditor(card, mockup, searchParams) {
       aiGenStatus.className = 'text-center text-gray-600 text-sm mt-2'
       aiGenerateSubmit.parentNode.insertBefore(aiGenStatus, aiGenerateSubmit.nextSibling)
     }
-    aiGenStatus.textContent = activeInputTab === 'prompt' ? 'Initializing...' : 'AI is analyzing your reference image...'
-    aiGenStatus.classList.remove('hidden')
+    aiGenStatus.classList.add('hidden')
 
     try {
       const res = await fetch(`${API_URL}/generate-image/`, {
@@ -954,6 +1116,14 @@ function renderEditor(card, mockup, searchParams) {
 
           if (statusData.status === 'COMPLETED') {
             clearInterval(pollInterval)
+
+            // Record timing
+            const elapsed = getElapsedSeconds()
+            recordTiming('image_generation', elapsed)
+            hideGenProgress()
+
+            // Show modal again with results
+            aiGenModal.classList.remove('hidden')
             aiGenStatus.classList.add('hidden')
 
             aiGeneratedImg.src = statusData.image_url
@@ -982,16 +1152,15 @@ function renderEditor(card, mockup, searchParams) {
 
           } else if (statusData.status === 'FAILED') {
             clearInterval(pollInterval)
+            hideGenProgress()
+            aiGenModal.classList.remove('hidden')
             aiGenStatus.classList.add('hidden')
             throw new Error(statusData.error || 'Generation failed')
-          } else {
-            // Update Status Text
-            aiGenerateSubmit.innerHTML = `<div class="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div> Generating...`
-            if (statusData.status === 'PROCESSING') {
-              aiGenStatus.textContent = 'AI is working magic... (This may take 10-20s)'
-            } else {
-              aiGenStatus.textContent = 'Queued...'
-            }
+          } else if (statusData.status === 'PROCESSING') {
+            // Update overlay to show image generation step
+            genProgressOverlay.querySelector('#gen-progress-title').textContent = 'Generating Image'
+            genProgressOverlay.querySelector('#gen-progress-desc').textContent = 'AI is creating your mockup base image...'
+            genProgressOverlay.querySelector('#gen-progress-step').textContent = 'Step 2 of 2'
           }
 
           if (attempts >= maxAttempts) {
@@ -1002,6 +1171,8 @@ function renderEditor(card, mockup, searchParams) {
 
         } catch (pollError) {
           clearInterval(pollInterval)
+          hideGenProgress()
+          aiGenModal.classList.remove('hidden')
           aiGenStatus.classList.add('hidden')
           console.error(pollError)
           aiGenError.textContent = pollError.message
@@ -1052,8 +1223,13 @@ function renderEditor(card, mockup, searchParams) {
   }
 
   aiAcceptBtn.onclick = async () => {
-    // Show transition overlay immediately
-    transitionOverlay.classList.remove('hidden')
+    // Show progress overlay immediately for saving step
+    showGenProgress(
+      'Saving Image',
+      'Processing and uploading your mockup base image...',
+      'Step 1 of 2',
+      'image_generation'
+    )
 
     // Save the generated image as base image
     const imgUrl = aiGeneratedImg.src
@@ -1109,12 +1285,17 @@ function renderEditor(card, mockup, searchParams) {
       aiGenModal.classList.add('hidden')
 
       // --- AUTO MASKING ---
-      // Update Transition Text
-      const transitionText = transitionOverlay.querySelector('#transition-text')
-      if (transitionText) transitionText.textContent = "Analyzing & creating masks..."
-
       if (currentMaskingProducts) {
         try {
+          // Hide any old overlays and show auto-mask overlay with timer
+          transitionOverlay.classList.add('hidden')
+          showGenProgress(
+            'Creating Masks',
+            'AI is analyzing the product and generating mask layers...',
+            'Final Step',
+            'auto_mask'
+          )
+
           const autoMaskRes = await fetch(`${API_URL}/auto-mask/`, {
             method: 'POST',
             headers: {
@@ -1128,15 +1309,19 @@ function renderEditor(card, mockup, searchParams) {
           })
 
           if (autoMaskRes.ok || autoMaskRes.status === 202) {
-            // Start Polling
-            await pollAutoMaskStatus(mockup.id, transitionOverlay, async () => {
+            // Start Polling with timer overlay
+            await pollAutoMaskStatus(mockup.id, genProgressOverlay, async () => {
+              // Record timing
+              const elapsed = getElapsedSeconds()
+              recordTiming('auto_mask', elapsed)
+              hideGenProgress()
+
               // Refresh Mockup Data
               const updatedMockup = await getMockupDetail(mockup.id)
               mockup.layers = updatedMockup.layers
               mockup.auto_mask_status = updatedMockup.auto_mask_status
 
               showMessage(`Auto-generated masks completed`, 'success')
-              transitionOverlay.classList.add('hidden')
 
               // Open Mask Editor
               openMaskEditor()
@@ -1146,17 +1331,17 @@ function renderEditor(card, mockup, searchParams) {
             return
           } else {
             console.error("Auto mask failed but proceeding", await autoMaskRes.text())
-            transitionOverlay.classList.add('hidden')
+            hideGenProgress()
             openMaskEditor()
           }
 
         } catch (e) {
           console.error("Auto mask error", e)
-          transitionOverlay.classList.add('hidden')
+          hideGenProgress()
           openMaskEditor()
         }
       } else {
-        transitionOverlay.classList.add('hidden')
+        hideGenProgress()
         openMaskEditor()
       }
 
@@ -1165,13 +1350,13 @@ function renderEditor(card, mockup, searchParams) {
       showMessage(error.message, 'error')
       aiAcceptBtn.disabled = false
       aiAcceptBtn.textContent = 'Use this Image'
-      transitionOverlay.classList.add('hidden')
+      hideGenProgress()
     }
   }
 
   // --- POLLING HELPER ---
   async function pollAutoMaskStatus(mockupId, overlay, onComplete) {
-    const transitionText = overlay.querySelector('#transition-text')
+    const progressDesc = overlay.querySelector('#gen-progress-desc')
     let attempts = 0
     const maxAttempts = 120 // 2 minutes (it involves upscaling and runware)
 
@@ -1186,16 +1371,16 @@ function renderEditor(card, mockup, searchParams) {
           await onComplete()
         } else if (status === 'failed') {
           clearInterval(poll)
-          overlay.classList.add('hidden')
+          hideGenProgress()
           showMessage('Auto-masking failed. Please configure manually.', 'error')
           openMaskEditor()
         } else {
-          if (transitionText) transitionText.textContent = `Analyzing & creating masks...`
+          if (progressDesc) progressDesc.textContent = `AI is analyzing and generating mask layers...`
         }
 
         if (attempts >= maxAttempts) {
           clearInterval(poll)
-          overlay.classList.add('hidden')
+          hideGenProgress()
           showMessage('Auto-masking timed out.', 'error')
           openMaskEditor()
         }

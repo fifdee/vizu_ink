@@ -14,6 +14,8 @@ from .views import (
     UpscaleMockupView,
     AutoMaskAPIView,
     PublicMockupDetailView,
+    RecordStatisticAPIView,
+    GetStatisticMedianAPIView,
 )
 
 router = DefaultRouter()
@@ -29,4 +31,6 @@ urlpatterns = [
     path('upload-url/', UploadUrlView.as_view(), name='upload-url'),
     path('mockups/<int:pk>/upscale/', UpscaleMockupView.as_view(), name='upscale-mockup'),
     path('auto-mask/', AutoMaskAPIView.as_view(), name='auto-mask'),
+    path('statistics/', RecordStatisticAPIView.as_view(), name='record-statistic'),
+    path('statistics/median/<str:task_type>/', GetStatisticMedianAPIView.as_view(), name='statistic-median'),
 ]
