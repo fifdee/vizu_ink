@@ -2,8 +2,10 @@
 Admin configuration for mockups app.
 """
 from django.contrib import admin
-from .models import Mockup, MockupLayer
+from .models import Mockup, MockupLayer, TaskStatistic
 
+
+admin.site.register(TaskStatistic)
 
 class MockupLayerInline(admin.TabularInline):
     model = MockupLayer
