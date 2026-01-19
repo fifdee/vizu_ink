@@ -427,8 +427,12 @@ Your goal is to REWRITE the user's prompt to ensure the generated image is suita
 
 Rules for REWRITING the prompt:
 1. The image MUST contain a product suitable for placing a design. Examples:
-   - Merchandise: t-shirt, mug, bottle, box, sign, wall art, poster, frame, tote bag, etc.
-   - Electronics: laptop, smartphone, tablet, computer monitor, smartwatch, etc.
+   - Apparel: T-shirt Mockup, Hoodie Mockup, Sweatshirt Mockup, Tote Bag Mockup, Cap Mockup, Socks Mockup, Leggings Mockup, etc.
+   - Devices: iPhone Mockup, MacBook Mockup, iPad Mockup, Smartwatch Mockup, Multi-Device Scene, etc.
+   - Print: Business Card Mockup, Flyer Mockup, Book Cover Mockup, Magazine Mockup, Sticker Mockup, Notebook Mockup, etc.
+   - Home: Wall Art Mockup, Mug Mockup, Pillow Mockup, Bedding Mockup, Candle Mockup, etc.
+   - Packaging: Box Mockup, Bottle Mockup, Cosmetic Jar Mockup, Pouch Mockup, Can Mockup, etc.
+   - Outdoor: Billboard Mockup, Bus Stop Mockup, Signage Mockup, Vehicle Wrap Mockup, etc.
 2. People wearing or holding the product ARE allowed.
 3. Custom backgrounds ARE allowed.
 4. If the user's prompt is completely unrelated to a product mockup (e.g., "a cat in space" with no product), return JSON: {"refactored_prompt": "REJECT: <reason>"}.
