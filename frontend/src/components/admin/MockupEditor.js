@@ -299,11 +299,11 @@ function renderEditor(card, mockup, searchParams) {
   // --- Generation Progress State ---
   let genStartTime = null
   let genTimerInterval = null
-  let medianTimes = { prompt_enhance: null, image_generation: null, auto_mask: null }
+  let medianTimes = { prompt_enhance: null, image_generation: null, auto_mask: null, base_image_upload: null }
 
   // Fetch median times from API
   async function fetchMedianTimes() {
-    const types = ['prompt_enhance', 'image_generation', 'auto_mask']
+    const types = ['prompt_enhance', 'image_generation', 'auto_mask', 'base_image_upload']
     for (const type of types) {
       try {
         const res = await fetch(`${API_URL}/statistics/median/${type}/`)
@@ -335,12 +335,22 @@ function renderEditor(card, mockup, searchParams) {
     genProgressOverlay.querySelector('#gen-progress-desc').textContent = description
     genProgressOverlay.querySelector('#gen-progress-step').textContent = step
 
-    // Show ETA if available
+    // Show ETA - use median if available, otherwise use reasonable defaults
     const etaContainer = genProgressOverlay.querySelector('#gen-eta-container')
     const etaTime = genProgressOverlay.querySelector('#gen-eta-time')
-    if (medianTimes[taskType] !== null) {
+
+    // Default fallback estimates for each task type (in seconds)
+    const defaultEstimates = {
+      prompt_enhance: 5,
+      image_generation: 15,
+      auto_mask: 20,
+      base_image_upload: 3
+    }
+
+    const estimatedTime = medianTimes[taskType] !== null ? medianTimes[taskType] : defaultEstimates[taskType]
+    if (estimatedTime) {
       etaContainer.classList.remove('hidden')
-      etaTime.textContent = `~${Math.round(medianTimes[taskType])}s`
+      etaTime.textContent = `~${Math.round(estimatedTime)}s`
     } else {
       etaContainer.classList.add('hidden')
     }
@@ -355,15 +365,9 @@ function renderEditor(card, mockup, searchParams) {
       const elapsed = Math.floor((Date.now() - genStartTime) / 1000)
       elapsedEl.textContent = `${elapsed}s`
 
-      // Animate progress bar based on ETA
-      if (medianTimes[taskType]) {
-        const progress = Math.min(95, (elapsed / medianTimes[taskType]) * 100)
-        progressBar.style.width = `${progress}%`
-      } else {
-        // Slow infinite progress
-        const progress = Math.min(90, 30 + (elapsed * 2))
-        progressBar.style.width = `${progress}%`
-      }
+      // Animate progress bar based on ETA (use estimatedTime which includes fallback)
+      const progress = Math.min(95, (elapsed / estimatedTime) * 100)
+      progressBar.style.width = `${progress}%`
     }, 100)
   }
 
@@ -1126,7 +1130,7 @@ function renderEditor(card, mockup, searchParams) {
             aiGenModal.classList.remove('hidden')
             aiGenStatus.classList.add('hidden')
 
-            aiGeneratedImg.src = statusData.image_url
+            aiGeneratedImg.src = statusData.image_url + (statusData.image_url.includes('?') ? '&' : '?') + 't=' + Date.now()
             aiGenPreview.classList.remove('hidden')
             aiGenerateSubmit.classList.add('hidden')
 
@@ -1157,10 +1161,20 @@ function renderEditor(card, mockup, searchParams) {
             aiGenStatus.classList.add('hidden')
             throw new Error(statusData.error || 'Generation failed')
           } else if (statusData.status === 'PROCESSING') {
-            // Update overlay to show image generation step
-            genProgressOverlay.querySelector('#gen-progress-title').textContent = 'Generating Image'
-            genProgressOverlay.querySelector('#gen-progress-desc').textContent = 'AI is creating your mockup base image...'
-            genProgressOverlay.querySelector('#gen-progress-step').textContent = 'Step 2 of 2'
+            // Update overlay to show image generation step - if we're transitioning from prompt_enhance
+            if (currentTaskType === 'prompt_enhance') {
+              // Record prompt enhance timing
+              const promptElapsed = getElapsedSeconds()
+              recordTiming('prompt_enhance', promptElapsed)
+              currentTaskType = 'image_generation'
+              // Fully update the progress overlay with correct ETA
+              showGenProgress(
+                'Generating Image',
+                'AI is creating your mockup base image...',
+                'Step 2 of 2',
+                'image_generation'
+              )
+            }
           }
 
           if (attempts >= maxAttempts) {
@@ -1207,9 +1221,9 @@ function renderEditor(card, mockup, searchParams) {
     const aiGenStatus = aiGenModal.querySelector('#ai-gen-status')
     if (aiGenStatus) aiGenStatus.classList.add('hidden')
 
-    // Reset size
+    // Reset size to original width
     aiModalContent.classList.remove('max-w-5xl')
-    aiModalContent.classList.add('max-w-lg')
+    aiModalContent.classList.add('max-w-3xl')
 
     // Restore input elements - show tab nav and active tab content
     aiGenModal.querySelector('#ai-tab-nav').classList.remove('hidden')
@@ -1228,7 +1242,7 @@ function renderEditor(card, mockup, searchParams) {
       'Saving Image',
       'Processing and uploading your mockup base image...',
       'Step 1 of 2',
-      'image_generation'
+      'base_image_upload'
     )
 
     // Save the generated image as base image
