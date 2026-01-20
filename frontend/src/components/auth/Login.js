@@ -13,7 +13,7 @@ export const Login = () => {
   const header = document.createElement('div')
   header.className = 'text-center'
   header.innerHTML = `
-    <img src="/images/logo.webp" alt="Vizu.ink" class="h-16 mx-auto mb-4" />
+    <img src="/images/logo.webp" alt="Vizu.ink" class="h-16 mx-auto mb-4" width="64" height="64" />
     <p class="text-sm text-slate-600">Sign in to your account to continue</p>
   `
 
@@ -206,7 +206,7 @@ export const Register = () => {
   const header = document.createElement('div')
   header.className = 'text-center'
   header.innerHTML = `
-    <img src="/images/logo.webp" alt="Vizu.ink" class="h-16 mx-auto mb-4" />
+    <img src="/images/logo.webp" alt="Vizu.ink" class="h-16 mx-auto mb-4" width="64" height="64" />
     <p class="text-sm text-slate-600">Get started with your free account</p>
   `
 

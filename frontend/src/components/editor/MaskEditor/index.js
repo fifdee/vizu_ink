@@ -887,11 +887,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             }
         } else if (state.activeTransformMode === 'warping') {
             state.activeWarpTool = null
-            // Initialize warp box if not set (defaults to full quad)
+            // Initialize warp box if not set (defaults to full quad, same as perspective)
             if (!state.warpBox) {
-                // Auto-detect: For cylindrical products, try to shrink horizontally
-                // Simple heuristic: check if mask has significant gaps on sides
-                state.warpBox = autoDetectWarpBox()
+                state.warpBox = { x: 0, y: 0, w: 1, h: 1 }
             }
             // Reset tool selection UI
             sidebar.querySelectorAll('#warping-tools button[data-warp-tool]').forEach(btn => {

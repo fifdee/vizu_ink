@@ -501,7 +501,7 @@ function renderEditor(card, mockup, searchParams) {
                     </div>
                 </div>
 
-                <button id="ai-generate-submit" class="w-full bg-purple-600 text-white py-3 rounded-lg hover:bg-purple-700 font-medium flex justify-center items-center disabled:opacity-50 disabled:cursor-not-allowed">
+                <button id="ai-generate-submit" disabled class="w-full bg-purple-600 text-white py-3 rounded-lg hover:bg-purple-700 font-medium flex justify-center items-center disabled:opacity-50 disabled:cursor-not-allowed">
                     <span>Generate Image</span>
                 </button>
             </div>
@@ -592,8 +592,9 @@ function renderEditor(card, mockup, searchParams) {
       cat.items.forEach(item => {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `px-3 py-1 text-xs font-medium rounded-full ${colors.chip} border transition-colors`;
+        btn.className = `mockup-chip px-3 py-1 text-xs font-medium rounded-full ${colors.chip} border transition-colors disabled:opacity-50 disabled:cursor-not-allowed`;
         btn.textContent = item;
+        btn.disabled = true; // Disabled until turnstile verified
 
         btn.onclick = () => {
           // Set prompt
@@ -817,6 +818,14 @@ function renderEditor(card, mockup, searchParams) {
     renderTurnstileRetries = 0
     container.innerHTML = '' // Clear loading text
 
+    // Helper to enable/disable generation controls based on turnstile state
+    const updateGenerationControls = (enabled) => {
+      aiGenerateSubmit.disabled = !enabled
+      aiGenModal.querySelectorAll('.mockup-chip').forEach(chip => {
+        chip.disabled = !enabled
+      })
+    }
+
     // Ensure container has minimum height for widget
     container.style.minHeight = '70px'
 
@@ -831,14 +840,17 @@ function renderEditor(card, mockup, searchParams) {
           console.log('Turnstile token received')
           turnstileToken = token
           aiGenError.classList.add('hidden')
+          updateGenerationControls(true)
         },
         'expired-callback': function () {
           console.log('Turnstile token expired')
           turnstileToken = null
+          updateGenerationControls(false)
         },
         'error-callback': function (err) {
           console.error('Turnstile error:', err)
           turnstileToken = null
+          updateGenerationControls(false)
         },
       })
       console.log('Turnstile widget ID:', turnstileWidgetId)

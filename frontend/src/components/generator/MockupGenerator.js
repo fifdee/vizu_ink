@@ -55,6 +55,7 @@ export const MockupGenerator = () => {
         </button>
       </div>
       <div class="relative group">
+        <label for="product-upload" class="sr-only">Upload graphic files</label>
         <input type="file" id="product-upload" accept="image/*" multiple
           class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
         <div class="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-primary-500 transition-colors" id="drop-zone">
@@ -64,7 +65,7 @@ export const MockupGenerator = () => {
             </svg>
             <p class="mt-1 text-xs text-gray-500">Click or drag image</p>
           </div>
-          <img id="product-preview" class="hidden max-h-32 mx-auto rounded shadow-sm object-contain" />
+          <img id="product-preview" class="hidden max-h-32 mx-auto rounded shadow-sm object-contain" alt="Uploaded graphic preview" />
         </div>
       </div>
     </div>
@@ -80,9 +81,10 @@ export const MockupGenerator = () => {
       </div>
 
       <div class="relative">
+        <label for="tag-search" class="sr-only">Search templates by tag</label>
         <input type="text" id="tag-search" placeholder="Search tags (e.g. mug, shirt)..."
           class="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500" />
-        <svg class="absolute left-3 top-2.5 h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="absolute left-3 top-2.5 h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
         </svg>
       </div>
@@ -225,8 +227,8 @@ export const MockupGenerator = () => {
             </svg>
             <span>Generate All</span>
           </button>
-          <button id="stop-btn" class="hidden px-4 py-2 bg-red-100 text-red-700 rounded hover:bg-red-200 transition-colors font-medium flex items-center justify-center" title="Stop Generation">
-            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+          <button id="stop-btn" class="hidden px-4 py-2 bg-red-100 text-red-700 rounded hover:bg-red-200 transition-colors font-medium flex items-center justify-center" title="Stop Generation" aria-label="Stop generation">
+            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
 

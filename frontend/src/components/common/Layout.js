@@ -19,7 +19,7 @@ export const Layout = (content) => {
   const logoDiv = document.createElement('div')
   logoDiv.className = 'flex items-center justify-center h-16 border-b border-slate-200 space-x-2'
   logoDiv.innerHTML = `
-    <img src="/images/logo.webp" alt="vizu.ink" class="h-16 w-auto" />
+    <img src="/images/logo.webp" alt="vizu.ink" class="h-16 w-auto" width="64" height="64" />
   `
   sidebar.appendChild(logoDiv)
 
@@ -181,10 +181,10 @@ export const Layout = (content) => {
   mobileHeader.className = 'md:hidden flex items-center justify-between bg-white border-b border-slate-200 px-4 py-2'
   mobileHeader.innerHTML = `
     <div class="flex items-center justify-center h-16 space-x-2">
-      <img src="/images/logo.webp" alt="vizu.ink" class="h-16 w-auto" />
+      <img src="/images/logo.webp" alt="vizu.ink" class="h-16 w-auto" width="64" height="64" />
     </div>
-    <button id="mobile-menu-btn" class="p-2 rounded-md text-slate-400 hover:text-slate-500 hover:bg-slate-100">
-      <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <button id="mobile-menu-btn" class="p-2 rounded-md text-slate-400 hover:text-slate-500 hover:bg-slate-100" aria-label="Open navigation menu">
+      <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
       </svg>
     </button>
@@ -207,6 +207,19 @@ export const Layout = (content) => {
   // Main Content
   const main = document.createElement('main')
   main.className = 'flex-1 flex flex-col overflow-hidden focus:outline-none'
+  main.id = 'main-content'
+  main.setAttribute('tabindex', '-1')
+
+  // Skip Link (for keyboard accessibility)
+  const skipLink = document.createElement('a')
+  skipLink.href = '#main-content'
+  skipLink.className = 'sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 bg-primary-600 text-white px-4 py-2 rounded-lg z-[100] font-medium shadow-lg'
+  skipLink.textContent = 'Skip to main content'
+  skipLink.onclick = (e) => {
+    e.preventDefault()
+    main.focus()
+  }
+  container.insertBefore(skipLink, container.firstChild)
 
   if (content instanceof Node) {
     main.appendChild(content)
