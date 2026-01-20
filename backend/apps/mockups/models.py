@@ -156,6 +156,7 @@ class TaskStatistic(models.Model):
         ('prompt_enhance', 'Prompt Enhancement'),
         ('image_generation', 'Image Generation'),
         ('auto_mask', 'Auto Masking'),
+        ('base_image_upload', 'Base Image Upload'),
     ]
     
     task_type = models.CharField(max_length=50, choices=TASK_TYPES, db_index=True)
