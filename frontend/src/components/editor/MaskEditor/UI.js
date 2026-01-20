@@ -160,6 +160,60 @@ export function createEditorUI(callbacks) {
   clipActions.appendChild(clearBtn)
   clippingControls.appendChild(clipActions)
 
+  // --- Split Layers Section ---
+  const splitLayersSection = document.createElement('div')
+  splitLayersSection.id = 'split-layers-section'
+  splitLayersSection.className = 'pt-4 border-t border-gray-100 space-y-3'
+
+  const splitHeader = document.createElement('h4')
+  splitHeader.className = 'text-sm font-semibold text-gray-900 mb-2'
+  splitHeader.textContent = 'Split Layers'
+  splitLayersSection.appendChild(splitHeader)
+
+  // Selection Tool Button
+  const splitSelectionBtn = document.createElement('button')
+  splitSelectionBtn.id = 'split-selection-tool'
+  splitSelectionBtn.className = 'w-full py-2 px-3 text-sm font-medium rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-700 transition-colors flex items-center justify-center gap-2'
+  splitSelectionBtn.innerHTML = `
+    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2l8 6-3 10H7L4 8l8-6z" />
+    </svg>
+    <span>Select Region</span>
+  `
+  splitLayersSection.appendChild(splitSelectionBtn)
+
+  // Instructions text (shown when selection mode is active)
+  const splitInstructions = document.createElement('div')
+  splitInstructions.id = 'split-instructions'
+  splitInstructions.className = 'text-xs text-gray-500 italic hidden'
+  splitInstructions.textContent = 'Click to add points. Close polygon by clicking near the first point.'
+  splitLayersSection.appendChild(splitInstructions)
+
+  // Action Buttons Container (hidden until selection is complete)
+  const splitActionsContainer = document.createElement('div')
+  splitActionsContainer.id = 'split-actions'
+  splitActionsContainer.className = 'space-y-2 hidden'
+
+  const splitToLayerBtn = document.createElement('button')
+  splitToLayerBtn.id = 'split-to-layer-btn'
+  splitToLayerBtn.className = 'w-full py-2 px-3 text-sm font-medium rounded-lg bg-primary-50 border border-primary-200 hover:bg-primary-100 text-primary-700 transition-colors flex items-center justify-center gap-2'
+  splitToLayerBtn.innerHTML = `
+    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+    </svg>
+    <span>Split to New Layer</span>
+  `
+  splitActionsContainer.appendChild(splitToLayerBtn)
+
+  const cancelSplitBtn = document.createElement('button')
+  cancelSplitBtn.id = 'split-cancel-btn'
+  cancelSplitBtn.className = 'w-full py-1.5 px-3 text-xs text-gray-600 hover:text-gray-900 underline'
+  cancelSplitBtn.textContent = 'Cancel Selection'
+  splitActionsContainer.appendChild(cancelSplitBtn)
+
+  splitLayersSection.appendChild(splitActionsContainer)
+  clippingControls.appendChild(splitLayersSection)
+
   contentContainer.appendChild(clippingControls)
 
   // --- Transformation Controls ---
@@ -595,7 +649,13 @@ export function createEditorUI(callbacks) {
       addLayerBtn,
       removeLayerBtn,
       layerList,
-      helpBar
+      helpBar,
+      // Split Layers elements
+      splitSelectionBtn,
+      splitInstructions,
+      splitActionsContainer,
+      splitToLayerBtn,
+      cancelSplitBtn
     }
   }
 

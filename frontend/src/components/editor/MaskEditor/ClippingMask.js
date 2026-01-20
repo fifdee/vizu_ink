@@ -159,3 +159,68 @@ export function handleFloodFill(x, y, img, maskCtx, maskCanvas, settings, callba
     saveState()
     draw()
 }
+
+/**
+ * Draw a polygon path with optional Bezier curve control points for each edge.
+ * @param {CanvasRenderingContext2D} ctx - The canvas context to draw on
+ * @param {Array<{x: number, y: number}>} points - Array of corner points
+ * @param {Array<{x: number, y: number}|null>} controlPoints - Array of control points for each edge (null = straight line)
+ */
+export function drawWarpedPolygonPath(ctx, points, controlPoints) {
+    if (points.length < 3) return
+
+    ctx.beginPath()
+    ctx.moveTo(points[0].x, points[0].y)
+
+    for (let i = 0; i < points.length; i++) {
+        const nextIndex = (i + 1) % points.length
+        const cp = controlPoints && controlPoints[i]
+
+        if (cp) {
+            // Quadratic Bezier curve through control point
+            ctx.quadraticCurveTo(cp.x, cp.y, points[nextIndex].x, points[nextIndex].y)
+        } else {
+            // Straight line
+            ctx.lineTo(points[nextIndex].x, points[nextIndex].y)
+        }
+    }
+
+    ctx.closePath()
+}
+
+/**
+ * Cut (erase) a warped polygon region from a mask canvas.
+ * @param {Array<{x: number, y: number}>} points - Polygon corner points
+ * @param {Array<{x: number, y: number}|null>} controlPoints - Control points for curved edges
+ * @param {CanvasRenderingContext2D} maskCtx - The mask canvas context to cut from
+ */
+export function cutWarpedPolygon(points, controlPoints, maskCtx) {
+    maskCtx.globalCompositeOperation = 'destination-out'
+    maskCtx.fillStyle = 'black'
+    drawWarpedPolygonPath(maskCtx, points, controlPoints)
+    maskCtx.fill()
+    maskCtx.globalCompositeOperation = 'source-over'
+}
+
+/**
+ * Extract a warped polygon region from a source mask canvas into a new canvas.
+ * @param {Array<{x: number, y: number}>} points - Polygon corner points
+ * @param {Array<{x: number, y: number}|null>} controlPoints - Control points for curved edges
+ * @param {HTMLCanvasElement} sourceMaskCanvas - The source mask canvas
+ * @returns {HTMLCanvasElement} - New canvas containing only the selected region
+ */
+export function extractWarpedPolygon(points, controlPoints, sourceMaskCanvas) {
+    const resultCanvas = document.createElement('canvas')
+    resultCanvas.width = sourceMaskCanvas.width
+    resultCanvas.height = sourceMaskCanvas.height
+    const resultCtx = resultCanvas.getContext('2d')
+
+    // Draw clipping path
+    drawWarpedPolygonPath(resultCtx, points, controlPoints)
+    resultCtx.clip()
+
+    // Draw the source mask within the clipped region
+    resultCtx.drawImage(sourceMaskCanvas, 0, 0)
+
+    return resultCanvas
+}

@@ -8,7 +8,7 @@ import { transformEngine } from '../../../services/transformEngine.js'
 import { showConfirm } from '../../../utils/confirm.js'
 import { createEditorUI } from './UI.js'
 import { HistoryManager, captureState, restoreState } from './History.js'
-import { drawOnMask, drawPoly, drawShape, handleFloodFill } from './ClippingMask.js'
+import { drawOnMask, drawPoly, drawShape, handleFloodFill, cutWarpedPolygon, extractWarpedPolygon, drawWarpedPolygonPath } from './ClippingMask.js'
 import { fitTransformToMask, generatePreview, fitPrintAreaToMask } from './Transformation.js'
 import { getPointAtUV, getShapeBoundingBox, checkMaskCoverage, drawSmoothPath, getUVAtPoint, calculateBoundaryPoints } from './Shared.js'
 import { upscaleMockup, getMockupDetail } from '../../../services/mockupApi.js'
@@ -105,7 +105,15 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         foldEraserSize: 20,
 
         // Product Color (Per Layer)
-        productColor: '#c36dbe'
+        productColor: '#c36dbe',
+
+        // Split Selection State (for splitting layer regions)
+        splitSelectionActive: false,       // Whether selection mode is active
+        splitSelectionPoints: [],          // Polygon points for selection
+        splitSelectionComplete: false,     // Whether polygon is closed
+        splitSelectionWarpCPs: [],         // Bezier control points for each edge (after closing)
+        splitSelectedCorner: null,         // Index of corner being dragged
+        splitSelectedWarpCP: null          // Index of warp control point being dragged
     }
 
     state.img.crossOrigin = 'anonymous'
@@ -1019,6 +1027,84 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             })
             ctx.restore()
         }
+
+        // Draw Split Selection Polygon
+        if (state.splitSelectionActive || state.splitSelectionComplete) {
+            ctx.save()
+            const points = state.splitSelectionPoints
+            const controlPoints = state.splitSelectionWarpCPs
+
+            if (points.length > 0) {
+                // Draw the polygon path
+                ctx.strokeStyle = '#F59E0B' // Amber color for split selection
+                ctx.lineWidth = 2 / state.scale
+                ctx.fillStyle = 'rgba(245, 158, 11, 0.2)'
+
+                ctx.beginPath()
+                ctx.moveTo(points[0].x, points[0].y)
+
+                if (state.splitSelectionComplete && controlPoints.length === points.length) {
+                    // Draw with warp curves
+                    for (let i = 0; i < points.length; i++) {
+                        const nextIndex = (i + 1) % points.length
+                        const cp = controlPoints[i]
+                        if (cp) {
+                            ctx.quadraticCurveTo(cp.x, cp.y, points[nextIndex].x, points[nextIndex].y)
+                        } else {
+                            ctx.lineTo(points[nextIndex].x, points[nextIndex].y)
+                        }
+                    }
+                    ctx.closePath()
+                } else {
+                    // Draw simple lines while creating polygon
+                    for (let i = 1; i < points.length; i++) {
+                        ctx.lineTo(points[i].x, points[i].y)
+                    }
+                    // Draw line to cursor if still drawing
+                    if (state.splitSelectionActive && state.lastDrawPos && !state.splitSelectionComplete) {
+                        ctx.lineTo(state.lastDrawPos.x, state.lastDrawPos.y)
+                    }
+                    if (state.splitSelectionComplete) {
+                        ctx.closePath()
+                    }
+                }
+
+                ctx.fill()
+                ctx.stroke()
+
+                // Draw corner handles
+                points.forEach((p, i) => {
+                    ctx.beginPath()
+                    ctx.arc(p.x, p.y, 6 / state.scale, 0, Math.PI * 2)
+                    ctx.fillStyle = state.splitSelectedCorner === i ? '#F59E0B' : '#fff'
+                    ctx.strokeStyle = '#F59E0B'
+                    ctx.lineWidth = 2 / state.scale
+                    ctx.fill()
+                    ctx.stroke()
+                })
+
+                // Draw warp control point handles (edge midpoints) when selection is complete
+                if (state.splitSelectionComplete && points.length >= 3) {
+                    for (let i = 0; i < points.length; i++) {
+                        const nextIndex = (i + 1) % points.length
+                        const cp = controlPoints[i]
+
+                        // Calculate midpoint position (or use control point if set)
+                        const midX = cp ? cp.x : (points[i].x + points[nextIndex].x) / 2
+                        const midY = cp ? cp.y : (points[i].y + points[nextIndex].y) / 2
+
+                        ctx.beginPath()
+                        ctx.arc(midX, midY, 5 / state.scale, 0, Math.PI * 2)
+                        ctx.fillStyle = state.splitSelectedWarpCP === i ? '#10B981' : '#fff'
+                        ctx.strokeStyle = '#10B981' // Green for warp handles
+                        ctx.lineWidth = 2 / state.scale
+                        ctx.fill()
+                        ctx.stroke()
+                    }
+                }
+            }
+            ctx.restore()
+        }
     }
 
     function drawControls() {
@@ -1657,6 +1743,125 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         }
     }
 
+    // --- Split Selection Functions ---
+    function activateSplitSelection() {
+        state.splitSelectionActive = true
+        state.splitSelectionPoints = []
+        state.splitSelectionComplete = false
+        state.splitSelectionWarpCPs = []
+        state.splitSelectedCorner = null
+        state.splitSelectedWarpCP = null
+
+        // Update UI
+        elements.splitSelectionBtn.classList.add('bg-primary-50', 'border-primary-500', 'text-primary-700')
+        elements.splitSelectionBtn.classList.remove('border-gray-200', 'text-gray-700')
+        elements.splitInstructions.classList.remove('hidden')
+        elements.splitActionsContainer.classList.add('hidden')
+
+        draw()
+    }
+
+    function cancelSplitSelection() {
+        state.splitSelectionActive = false
+        state.splitSelectionPoints = []
+        state.splitSelectionComplete = false
+        state.splitSelectionWarpCPs = []
+        state.splitSelectedCorner = null
+        state.splitSelectedWarpCP = null
+
+        // Update UI
+        elements.splitSelectionBtn.classList.remove('bg-primary-50', 'border-primary-500', 'text-primary-700')
+        elements.splitSelectionBtn.classList.add('border-gray-200', 'text-gray-700')
+        elements.splitInstructions.classList.add('hidden')
+        elements.splitActionsContainer.classList.add('hidden')
+
+        draw()
+    }
+
+    function completeSplitSelection() {
+        if (state.splitSelectionPoints.length < 3) {
+            ui.showToast('Need at least 3 points to create a selection', 'warning')
+            return
+        }
+
+        state.splitSelectionComplete = true
+        state.splitSelectionActive = false
+        // Initialize control points array with nulls (one per edge)
+        state.splitSelectionWarpCPs = state.splitSelectionPoints.map(() => null)
+
+        // Update UI
+        elements.splitSelectionBtn.classList.remove('bg-primary-50', 'border-primary-500', 'text-primary-700')
+        elements.splitSelectionBtn.classList.add('border-gray-200', 'text-gray-700')
+        elements.splitInstructions.classList.add('hidden')
+        elements.splitActionsContainer.classList.remove('hidden')
+
+        draw()
+    }
+
+    async function performSplitToNewLayer() {
+        if (!state.splitSelectionComplete || state.splitSelectionPoints.length < 3) {
+            ui.showToast('No valid selection to split', 'warning')
+            return
+        }
+
+        const points = state.splitSelectionPoints
+        const controlPoints = state.splitSelectionWarpCPs
+
+        // Extract the selected region to a new canvas
+        const extractedCanvas = extractWarpedPolygon(points, controlPoints, maskCanvas)
+
+        // Cut the region from the current mask
+        cutWarpedPolygon(points, controlPoints, maskCtx)
+
+        // Save state before adding layer
+        syncStateToLayer(state.activeLayerIndex)
+
+        // Create new layer with extracted mask
+        const newIndex = state.layers.length
+        const newLayer = initLayerObject({ id: `split-${Date.now()}` }, newIndex)
+        newLayer.name = `Layer ${newIndex + 1} (Split)`
+
+        // Resize and copy extracted mask
+        newLayer.maskCanvas.width = extractedCanvas.width
+        newLayer.maskCanvas.height = extractedCanvas.height
+        newLayer.maskCtx.drawImage(extractedCanvas, 0, 0)
+
+        state.layers.push(newLayer)
+
+        // Clear split selection state
+        cancelSplitSelection()
+
+        // Save current layer state and redraw
+        saveEditorState()
+        draw()
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+
+        // Update layer list
+        renderLayerList()
+
+        ui.showToast(`Selection split to Layer ${newIndex + 1}`, 'info')
+    }
+
+    // Split Selection Event Listeners
+    elements.splitSelectionBtn.onclick = () => {
+        if (state.splitSelectionActive) {
+            cancelSplitSelection()
+        } else if (state.splitSelectionComplete) {
+            // Already have a complete selection, toggle to edit it
+            cancelSplitSelection()
+        } else {
+            if (isMaskEmpty()) {
+                ui.showToast('Please create a mask first before splitting', 'warning')
+                return
+            }
+            activateSplitSelection()
+        }
+    }
+
+    elements.splitToLayerBtn.onclick = () => performSplitToNewLayer()
+    elements.cancelSplitBtn.onclick = () => cancelSplitSelection()
+
     // Transform Tools
     elements.perspectiveBtn.onclick = () => setActiveTransformMode('perspective')
     elements.warpingBtn.onclick = () => setActiveTransformMode('warping')
@@ -1880,6 +2085,57 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         const { x, y } = getMousePos(e)
 
         if (state.mode === 'clipping') {
+            // Handle split selection first (priority over regular tools)
+            if (state.splitSelectionActive) {
+                // Adding points to polygon
+                if (state.splitSelectionPoints.length > 2) {
+                    const start = state.splitSelectionPoints[0]
+                    const dist = Math.sqrt((x - start.x) ** 2 + (y - start.y) ** 2)
+                    if (dist < 15 / state.scale) {
+                        // Close polygon
+                        completeSplitSelection()
+                        return
+                    }
+                }
+                state.splitSelectionPoints.push({ x, y })
+                draw()
+                return
+            }
+
+            if (state.splitSelectionComplete) {
+                const points = state.splitSelectionPoints
+                const controlPoints = state.splitSelectionWarpCPs
+
+                // Check if clicking on a corner handle
+                for (let i = 0; i < points.length; i++) {
+                    const dist = Math.sqrt((x - points[i].x) ** 2 + (y - points[i].y) ** 2)
+                    if (dist < 10 / state.scale) {
+                        state.splitSelectedCorner = i
+                        canvas.style.cursor = 'grabbing'
+                        return
+                    }
+                }
+
+                // Check if clicking on a warp control point (edge midpoint)
+                for (let i = 0; i < points.length; i++) {
+                    const nextIndex = (i + 1) % points.length
+                    const cp = controlPoints[i]
+                    const midX = cp ? cp.x : (points[i].x + points[nextIndex].x) / 2
+                    const midY = cp ? cp.y : (points[i].y + points[nextIndex].y) / 2
+
+                    const dist = Math.sqrt((x - midX) ** 2 + (y - midY) ** 2)
+                    if (dist < 10 / state.scale) {
+                        // Initialize control point if not set
+                        if (!controlPoints[i]) {
+                            state.splitSelectionWarpCPs[i] = { x: midX, y: midY }
+                        }
+                        state.splitSelectedWarpCP = i
+                        canvas.style.cursor = 'grabbing'
+                        return
+                    }
+                }
+            }
+
             state.isDrawing = true
             state.lastDrawPos = { x, y }
             if (state.drawingTool === 'rect' || state.drawingTool === 'circle') {
@@ -2174,6 +2430,24 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         }
 
         if (state.mode === 'clipping') {
+            // Handle split selection corner/warp CP dragging
+            if (state.splitSelectedCorner !== null) {
+                state.splitSelectionPoints[state.splitSelectedCorner] = { x, y }
+                draw()
+                return
+            }
+
+            if (state.splitSelectedWarpCP !== null) {
+                state.splitSelectionWarpCPs[state.splitSelectedWarpCP] = { x, y }
+                draw()
+                return
+            }
+
+            // Update cursor for split selection hover
+            if (state.splitSelectionComplete) {
+                draw() // Redraw to update hover states
+            }
+
             if (state.isDrawing) {
                 if (state.drawingTool === 'brush' || state.drawingTool === 'erase') {
                     drawOnMask(x, y, maskCtx, { drawMode: state.drawMode, brushSize: state.brushSize })
@@ -2445,6 +2719,15 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             return
         }
 
+        // Handle split selection handle release
+        if (state.splitSelectedCorner !== null || state.splitSelectedWarpCP !== null) {
+            state.splitSelectedCorner = null
+            state.splitSelectedWarpCP = null
+            canvas.style.cursor = 'crosshair'
+            draw()
+            return
+        }
+
         if (state.mode === 'clipping' && state.isDrawing) {
             if (state.drawingTool === 'rect' || state.drawingTool === 'circle') {
                 drawShape(state.shapeStartPos, state.lastDrawPos, state.drawingTool, maskCtx, { drawMode: state.drawMode })
@@ -2494,6 +2777,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         }
         state.selectedPoint = null
         state.draggedControlPoint = null
+        state.splitSelectedCorner = null
+        state.splitSelectedWarpCP = null
         canvas.style.cursor = 'crosshair'
     })
 
