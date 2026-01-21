@@ -11,14 +11,6 @@ export const PrivacyPolicy = () => {
       <h1>Privacy Policy</h1>
       <p class="text-sm text-gray-500">Last updated: ${new Date().toLocaleDateString()}</p>
   
-      <div class="bg-blue-50 border-l-4 border-blue-500 p-4 my-6">
-        <p class="text-blue-700 font-medium m-0">
-          <strong>Open Beta Notice:</strong> This website is currently in Open Beta. All features are currently free to use. 
-          Please note that in the future, some advanced features may become part of a paid subscription plan. 
-          I will notify users of any changes to the pricing model in advance.
-        </p>
-      </div>
-  
       <h2>1. Introduction</h2>
       <p>
         Welcome to <strong>Kamil Nowicki</strong> ("I," "my," or "me"). I respect your privacy and am committed to protecting your personal data. 

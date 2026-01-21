@@ -11,14 +11,6 @@ export const TermsOfUse = () => {
       <h1>Terms of Use</h1>
       <p class="text-sm text-gray-500">Last updated: ${new Date().toLocaleDateString()}</p>
   
-      <div class="bg-blue-50 border-l-4 border-blue-500 p-4 my-6">
-        <p class="text-blue-700 font-medium m-0">
-          <strong>Open Beta Notice:</strong> This website is currently in Open Beta ("Beta"). 
-          The Service is provided "AS IS" and "AS AVAILABLE" for testing and feedback purposes. 
-          All features are currently free, but I reserve the right to introduce paid subscription plans for certain features in the future.
-        </p>
-      </div>
-
       <div class="bg-green-50 border-l-4 border-green-500 p-4 my-6">
         <h3 class="text-green-800 font-bold text-lg mt-0 mb-2">Commercial Use Allowed</h3>
         <p class="text-green-700 font-medium m-0">
@@ -47,7 +39,7 @@ export const TermsOfUse = () => {
       <div class="bg-amber-50 border-l-4 border-amber-500 p-4 my-4">
         <p class="text-amber-700 font-medium m-0">
           <strong>Public Community License:</strong> 
-          Currently, and for all users on the Free/Open Beta plan, any Mockup Template you create is <strong>public by default</strong>. 
+          For users on the Free Tier or Community plan, any Mockup Template you create is <strong>public by default</strong>. 
           This means your templates become part of the community library and can be used by other users.
         </p>
       </div>
@@ -81,9 +73,14 @@ export const TermsOfUse = () => {
   
       <h2>5. Payment Terms</h2>
       <p>
-        While the Service is currently in Open Beta and free of charge, I reserve the right to charge fees for future access to certain features. 
-        If I do so, you will be notified in advance. All payments will be processed securely through my payment provider, Stripe. 
-        By providing a payment method, you expressly authorize me to charge the applicable fees via Stripe.
+        The Service offers three subscription tiers: Free Tier (free forever), Community, and PRO (paid monthly subscriptions). 
+        All payments are processed securely through my payment provider, Stripe. 
+        By providing a payment method, you expressly authorize me to charge the applicable subscription fees via Stripe.
+      </p>
+      <p>
+        Subscription fees are billed in advance on a monthly basis. You may cancel your subscription at any time, 
+        and you will continue to have access to paid features until the end of your current billing period. 
+        I reserve the right to modify pricing with at least 30 days' notice to existing subscribers.
       </p>
   
       <h2>6. Disclaimer of Warranties</h2>
