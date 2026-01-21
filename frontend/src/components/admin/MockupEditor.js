@@ -413,7 +413,7 @@ function renderEditor(card, mockup, searchParams) {
   aiGenModal.className = 'fixed inset-0 z-[70] hidden'
   aiGenModal.innerHTML = `
     <div class="absolute inset-0 bg-black bg-opacity-75 backdrop-blur-sm flex items-center justify-center p-4">
-        <div id="ai-modal-content" class="bg-white rounded-xl shadow-2xl max-w-3xl w-full overflow-hidden transition-all duration-300 max-h-[90vh] overflow-y-auto">
+        <div id="ai-modal-content" class="bg-white rounded-xl shadow-2xl max-w-4xl w-full overflow-hidden transition-all duration-300 max-h-[90vh] overflow-y-auto">
             <div class="p-6 border-b border-gray-100 flex justify-between items-center">
                 <div>
                     <h3 class="text-lg font-bold text-gray-900">Generate Base Image for Mockup Template</h3>
@@ -441,14 +441,8 @@ function renderEditor(card, mockup, searchParams) {
                 <div id="ai-tab-prompt" class="ai-tab-content">
                     <label class="block text-sm font-medium text-gray-700 mb-1">Describe the product</label>
                     <textarea id="ai-prompt" rows="3" class="w-full rounded-lg border-gray-300 focus:ring-purple-500 focus:border-purple-500" placeholder="e.g. A plain white t-shirt on a wooden hanger, studio lighting"></textarea>
-                    <div class="flex items-center mt-3">
-                        <input type="checkbox" id="ai-enhance-prompt" checked class="h-4 w-4 text-purple-600 focus:ring-purple-500 border-gray-300 rounded accent-purple-600" />
-                        <label for="ai-enhance-prompt" class="ml-2 block text-sm text-gray-700">Enhance prompt with AI</label>
-                        <span class="ml-1 text-gray-400 cursor-help" title="Uses AI to expand your basic prompt into a detailed, professional description with lighting, camera settings, and varied styles.">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                        </span>
-                    </div>
-                    <p class="text-xs text-gray-500 mt-2">When enabled, AI will expand your simple description into a detailed, varied prompt with lighting, camera settings, and professional styling.</p>
+                    <!-- Hidden checkbox - enhancement is always enabled internally -->
+                    <input type="checkbox" id="ai-enhance-prompt" checked class="hidden" />
 
                     <!-- Popular Categories -->
                     <div class="mt-6 border-t border-gray-100 pt-4">
@@ -1078,14 +1072,14 @@ function renderEditor(card, mockup, searchParams) {
 
     // Hide modal and show fullscreen overlay
     aiGenModal.classList.add('hidden')
-    const isPromptMode = activeInputTab === 'prompt' && payload.enhance_prompt
+    // Single unified step - Gemini handles enhancement + validation, then Runware generates
     showGenProgress(
-      isPromptMode ? 'Enhancing Prompt' : 'Generating Image',
-      isPromptMode ? 'AI is optimizing your prompt for best results...' : 'AI is generating your mockup base image...',
-      'Step 1 of 2',
-      isPromptMode ? 'prompt_enhance' : 'image_generation'
+      activeInputTab === 'prompt' ? 'Preparing & Generating' : 'Analyzing & Generating',
+      activeInputTab === 'prompt' ? 'AI is enhancing your prompt and generating the mockup...' : 'AI is analyzing your image and generating the mockup...',
+      'Please wait...',
+      'image_generation'
     )
-    let currentTaskType = isPromptMode ? 'prompt_enhance' : 'image_generation'
+    let currentTaskType = 'image_generation'
 
     // Status element (for cleanup reference)
     let aiGenStatus = aiGenModal.querySelector('#ai-gen-status')
@@ -1173,20 +1167,7 @@ function renderEditor(card, mockup, searchParams) {
             aiGenStatus.classList.add('hidden')
             throw new Error(statusData.error || 'Generation failed')
           } else if (statusData.status === 'PROCESSING') {
-            // Update overlay to show image generation step - if we're transitioning from prompt_enhance
-            if (currentTaskType === 'prompt_enhance') {
-              // Record prompt enhance timing
-              const promptElapsed = getElapsedSeconds()
-              recordTiming('prompt_enhance', promptElapsed)
-              currentTaskType = 'image_generation'
-              // Fully update the progress overlay with correct ETA
-              showGenProgress(
-                'Generating Image',
-                'AI is creating your mockup base image...',
-                'Step 2 of 2',
-                'image_generation'
-              )
-            }
+            // Still processing - no step transition needed since it's a unified flow
           }
 
           if (attempts >= maxAttempts) {

@@ -198,14 +198,21 @@ from django.conf import settings
 from rest_framework.views import APIView
 
 
-def enhance_prompt_with_gemini(base_prompt):
+def enhance_and_validate_prompt_with_gemini(base_prompt):
     """
-    Use Google Gemini to enhance a basic prompt into a detailed, professional mockup-ready prompt.
-    Returns an enhanced prompt string with varied styles.
+    Use Google Gemini to:
+    1. Enhance a basic prompt into a detailed, professional mockup-ready prompt
+    2. Validate it's suitable for mockup generation
+    3. Generate masking_products for auto-masking
+    
+    Returns a dict with 'enhanced_prompt' and 'masking_products', or None if rejected.
     """
     if not settings.GOOGLE_GEMINI_API_KEY:
         print("GOOGLE_GEMINI_API_KEY not configured, returning original prompt")
-        return base_prompt
+        return {
+            'enhanced_prompt': base_prompt,
+            'masking_products': None
+        }
     
     try:
         from google import genai
@@ -224,133 +231,277 @@ def enhance_prompt_with_gemini(base_prompt):
         ]
         selected_style = random.choice(styles)
         
-        system_instruction = f"""You are an AI assistant that enhances basic product mockup prompts into detailed, professional image generation prompts.
+        system_instruction = f"""You are an AI assistant that prepares prompts for product mockup image generation.
 
-Your task is to take a simple description and expand it into a comprehensive, detailed prompt suitable for AI image generation.
+Your task is to:
+1. ENHANCE the user's basic description into a detailed, professional prompt
+2. VALIDATE it's suitable for a mockup (reject if not)
+3. IDENTIFY the correct products/surfaces for masking
 
-CRITICAL REQUIREMENTS:
-1. PRODUCT COLOR: The product (t-shirt, mug, poster, etc.) MUST always be described as BLANK WHITE - no prints, logos, or graphics. This is essential because we need a clean surface for mockup overlays.
+## PROMPT ENHANCEMENT RULES:
+- Add lighting details (studio, natural, golden hour, etc.)
+- Add camera/lens perspective (shallow DoF, 85mm portrait, wide angle, etc.)
+- Add atmosphere/mood descriptors
+- If people are present: add ethnicity/race (e.g., African American, Caucasian, Asian, Hispanic), approximate age, gender, body type, expression
+- CRITICAL: Products MUST be described as BLANK WHITE with no logos, text, or graphics
+- CRITICAL: If the product is light-colored (cream, beige, off-white, light gray), describe it as "white" instead
+- Add quality markers at the end: "high quality, photorealistic, 4K resolution, no watermarks"
+- STYLE DIRECTION: {selected_style}
 
-2. INCLUDE ALL THESE ELEMENTS:
-   - Product type and material (e.g., "soft cotton white t-shirt", "ceramic white mug")
-   - If people are present: ethnicity/race (e.g., African American, Caucasian, Asian, Hispanic, Mixed), approximate age, gender, body type, expression
-   - Lighting setup (e.g., "soft natural window light from the left", "studio three-point lighting", "golden hour sunlight")
-   - Camera settings feel (e.g., "shallow depth of field", "85mm portrait lens perspective", "wide angle shot")
-   - Background/environment details
-   - Overall mood and atmosphere
+## MOCKUP VALIDATION:
+Valid mockup products include:
+- Apparel: T-shirt, Hoodie, Sweatshirt, Tote Bag, Cap, Socks, Leggings, etc.
+- Devices: iPhone, MacBook, iPad, Smartwatch, Multi-Device scenes, etc.
+- Print: Business Card, Flyer, Book Cover, Magazine, Sticker, Notebook, etc.
+- Home: Wall Art, Mug, Pillow, Bedding, Candle, etc.
+- Packaging: Box, Bottle, Cosmetic Jar, Pouch, Can, etc.
+- Outdoor: Billboard, Bus Stop, Signage, Vehicle Wrap, etc.
 
-3. STYLE DIRECTION FOR THIS PROMPT: {selected_style}
+Rules:
+- People wearing/holding products ARE allowed
+- Custom backgrounds ARE allowed
+- If the request is completely unrelated to any product (e.g., "a cat in space" with no product), return: {{"enhanced_prompt": "REJECT: <reason>", "masking_products": null}}
 
-4. OUTPUT: Return ONLY the enhanced prompt text, nothing else. No explanations, no JSON, just the prompt.
+## MASKING PRODUCTS - CRITICAL GUIDANCE:
+This identifies WHAT SURFACES should change color for mask generation.
+Target the APPLIQUÉABLE SURFACE where a design would be printed/applied, NOT the entire object.
 
-5. QUALITY MARKERS: Include "high quality", "photorealistic", "4K resolution", "no watermarks" at the end.
+### Specific Rules by Category:
 
-Example input: "white t-shirt on a woman"
-Example output: "A young Caucasian woman in her late 20s with wavy brown hair, wearing a soft cotton blank white t-shirt, standing casually with hands in jean pockets. She has a warm, genuine smile. Shot in a bright, airy loft studio with large windows, soft natural daylight streaming from the left creating gentle shadows. The background shows blurred exposed brick walls and green plants. Shallow depth of field, 85mm portrait lens perspective, eye-level framing from mid-thigh up. Clean printable area on the t-shirt with no text or graphics. High quality, photorealistic, 4K resolution, no watermarks."
+**Apparel:**
+- T-shirt → "t-shirt"
+- Hoodie → "hoodie" 
+- Sweatshirt → "sweatshirt"
+- Tote Bag → "tote bag"
+- Cap/Hat → "cap"
+- Socks → "socks"
+- Leggings → "leggings"
+
+**Devices (CRITICAL - target SCREEN only, never the device):**
+- iPhone/Phone → "screen"
+- MacBook/Laptop → "screen"
+- iPad/Tablet → "screen"
+- Smartwatch → "watch face"
+- Multi-Device → "screen" (for all screens)
+
+**Print:**
+- Business Card → "business card"
+- Flyer → "flyer"
+- Book Cover → "book cover"
+- Magazine → "magazine cover"
+- Sticker → "sticker"
+- Notebook → "notebook cover"
+
+**Home (CRITICAL for wall art - target canvas only, never frame):**
+- Wall Art/Poster/Frame → "canvas" (NEVER include "frame")
+- Mug → "mug body"
+- Pillow → "pillow"
+- Bedding → "bedding"
+- Candle → "candle label"
+
+**Packaging:**
+- Box → "box surface"
+- Bottle → "bottle label"
+- Cosmetic Jar → "jar label"
+- Pouch → "pouch surface"
+- Can → "can surface"
+
+**Outdoor (CRITICAL for vehicles - target paint surface, never entire vehicle):**
+- Billboard → "billboard surface"
+- Bus Stop Ad → "ad panel"
+- Signage → "sign surface"
+- Vehicle Wrap → "painted body panels" (NEVER "van", "car", "truck" - this would select entire vehicle including windows/wheels)
+
+**Multiple Products:**
+Use comma-separated list: "t-shirt, mug body"
+
+## OUTPUT FORMAT:
+Return ONLY valid JSON (no markdown, no code blocks):
+{{"enhanced_prompt": "...", "masking_products": "..."}}
 """
-
-        full_prompt = f"{system_instruction}\n\nEnhance this basic mockup prompt: {base_prompt}"
+        
+        full_prompt = f"{system_instruction}\n\nEnhance and validate this mockup prompt: {base_prompt}"
         
         response = client.models.generate_content(
             model="gemini-3-flash-preview",
             contents=full_prompt,
         )
         
-        enhanced_prompt = response.text.strip()
-        print(f"[Gemini] Enhanced prompt: {enhanced_prompt}")
-        return enhanced_prompt
+        result_text = response.text.strip()
+        print(f"[Gemini] Raw response: {result_text}")
+        
+        # Extract JSON from response
+        import re
+        # Remove markdown code blocks if present
+        if result_text.startswith('```'):
+            result_text = re.sub(r'^```(?:json)?\s*', '', result_text)
+            result_text = re.sub(r'\s*```$', '', result_text)
+        
+        json_match = re.search(r'\{.*\}', result_text, re.DOTALL)
+        if json_match:
+            data = json.loads(json_match.group(0))
+            enhanced_prompt = data.get('enhanced_prompt', base_prompt)
+            masking_products = data.get('masking_products')
+            
+            print(f"[Gemini] Enhanced prompt: {enhanced_prompt}")
+            print(f"[Gemini] Masking products: {masking_products}")
+            
+            return {
+                'enhanced_prompt': enhanced_prompt,
+                'masking_products': masking_products
+            }
+        else:
+            print(f"[Gemini] No JSON found in response, using as plain text")
+            return {
+                'enhanced_prompt': result_text,
+                'masking_products': None
+            }
         
     except Exception as e:
         print(f"Gemini prompt enhancement error: {e}")
         # Fall back to original prompt if enhancement fails
-        return base_prompt
+        return {
+            'enhanced_prompt': base_prompt,
+            'masking_products': None
+        }
 
 
-def describe_image_for_mockup(image_base64):
+
+
+def analyze_reference_image_with_gemini(image_base64):
     """
-    Use Nova Lite vision to describe an image for mockup generation.
-    Returns a prompt string suitable for image generation.
+    Use Gemini Vision to analyze a reference image and generate:
+    1. An enhanced prompt describing the composition
+    2. The masking_products for auto-masking
+    
+    Returns a dict with 'enhanced_prompt' and 'masking_products'.
     """
+    if not settings.GOOGLE_GEMINI_API_KEY:
+        raise Exception("GOOGLE_GEMINI_API_KEY not configured")
+    
     try:
-        bedrock = boto3.client(
-            service_name='bedrock-runtime',
-            region_name=settings.AWS_REGION_NAME,
-            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
-            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY
-        )
-
-        system_prompt = """You are an AI assistant that creates PRECISE image descriptions for AI image generation to recreate similar compositions.
-
-CRITICAL: Your description must enable an AI image generator to create an image that closely matches the EXACT composition, framing, and pose of the original.
-
-Describe with EXTREME SPECIFICITY:
-
-1. FRAMING & CROPPING:
-   - What parts of the subject are visible/cut off? (e.g., "cropped at mid-thigh", "head cropped above eyes", "full body visible")
-   - How much of the frame does the subject fill? (e.g., "subject fills 80% of frame height")
-   - Is it a close-up, medium shot, or full shot?
-
-2. POSE & BODY POSITION:
-   - Exact arm positions (e.g., "arms hanging at sides", "hands in front pockets", "arms bent at elbows")
-   - Body orientation (facing camera, 3/4 turn, side profile)
-   - Weight distribution and stance
-
-3. PRODUCT DETAILS:
-   - Product type (t-shirt, mug, etc.)
-   - Describe as WHITE or blank - no text, logos, or graphics. If the product is light-colored (cream, beige, off-white, light gray), describe it as "white".
-   - Fit/style (slim fit, oversized, etc.)
-
-4. BACKGROUND & LIGHTING:
-   - Background type and color
-   - Lighting direction and quality
-   - Overall mood
-
-5. CAMERA:
-   - Angle (eye level, slightly above, below)
-   - Distance from subject
-
-Output a SINGLE detailed paragraph optimized for AI image generation.
-Do NOT mention any text, logos, or graphics on the product."""
-
-        # Nova Lite with vision
-        model_id = "amazon.nova-lite-v1:0"
+        from google import genai
+        from google.genai import types
         
-        body = json.dumps({
-            "inferenceConfig": {
-                "max_new_tokens": 500
-            },
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "image": {
-                                "format": "png",
-                                "source": {"bytes": image_base64}
-                            }
-                        },
-                        {
-                            "text": "Describe this product mockup image for AI image generation."
-                        }
-                    ]
-                }
+        client = genai.Client(api_key=settings.GOOGLE_GEMINI_API_KEY)
+        
+        # Randomly select a style direction for variety
+        styles = [
+            "professional magazine editorial style with clean, polished look",
+            "cheerful and colorful lifestyle photography with warm, inviting atmosphere",
+            "minimalist modern aesthetic with clean backgrounds and soft shadows",
+            "vibrant commercial photography with dynamic energy",
+            "cozy lifestyle scene with natural, authentic feel",
+            "high-end luxury brand aesthetic with sophisticated lighting",
+            "casual everyday lifestyle with relatable, approachable vibe"
+        ]
+        selected_style = random.choice(styles)
+        
+        system_instruction = f"""You are an AI assistant that analyzes product mockup images to generate prompts for AI image generation.
+
+Your task is to:
+1. ANALYZE the uploaded image to understand its composition, framing, pose, and products
+2. CREATE an enhanced prompt that would recreate a SIMILAR image with a blank/white product
+3. IDENTIFY the correct products/surfaces for masking
+
+## IMAGE ANALYSIS - Describe with EXTREME SPECIFICITY:
+
+**FRAMING & CROPPING:**
+- What parts of the subject are visible/cut off? (e.g., "cropped at mid-thigh", "full body visible")
+- How much of the frame does the subject fill?
+- Close-up, medium shot, or full shot?
+
+**POSE & BODY POSITION (if people present):**
+- Exact arm positions, body orientation, stance
+- Ethnicity/race, approximate age, gender, expression
+
+**PRODUCT DETAILS:**
+- Product type (t-shirt, mug, phone, vehicle, etc.)
+- CRITICAL: Describe the product as BLANK WHITE regardless of actual color
+- Fit/style details
+
+**BACKGROUND & LIGHTING:**
+- Background type and color
+- Lighting direction and quality
+- Overall mood
+
+**CAMERA:**
+- Angle (eye level, slightly above, below)
+- Lens perspective feel
+
+## PROMPT ENHANCEMENT:
+- Add quality markers: "high quality, photorealistic, 4K resolution, no watermarks"
+- Apply style direction: {selected_style}
+
+## MASKING PRODUCTS - CRITICAL GUIDANCE:
+Target the APPLIQUÉABLE SURFACE where a design would be printed/applied, NOT the entire object.
+
+**Specific Rules:**
+- **Apparel**: t-shirt, hoodie, sweatshirt, tote bag, cap, socks, leggings
+- **Devices**: "screen" (NEVER "iPhone", "laptop", "device")
+- **Wall Art/Frames**: "canvas" (NEVER include "frame")
+- **Vehicles/Wraps**: "painted body panels" (NEVER "van", "car", "truck")
+- **Mugs**: "mug body"
+- **Packaging**: "box surface", "bottle label", "pouch surface", etc.
+- **Print**: "business card", "flyer", "book cover", "magazine cover"
+- **Billboards/Signs**: "billboard surface", "sign surface", "ad panel"
+
+**Multiple Products:** Use comma-separated list: "t-shirt, mug body"
+
+## OUTPUT FORMAT:
+Return ONLY valid JSON (no markdown, no code blocks):
+{{"enhanced_prompt": "...", "masking_products": "..."}}
+"""
+        
+        # Decode base64 to bytes for Gemini
+        image_bytes = base64.b64decode(image_base64)
+        
+        # Create the image part for Gemini
+        image_part = types.Part.from_bytes(data=image_bytes, mime_type="image/png")
+        
+        response = client.models.generate_content(
+            model="gemini-3-flash-preview",
+            contents=[
+                image_part,
+                f"{system_instruction}\n\nAnalyze this product mockup image and generate a prompt to recreate it with a blank white product."
             ],
-            "system": [{"text": system_prompt}]
-        })
-
-        response = bedrock.invoke_model(
-            modelId=model_id,
-            body=body
         )
-
-        response_body = json.loads(response.get('body').read())
-        description = response_body.get('output', {}).get('message', {}).get('content', [])[0].get('text', '').strip()
         
-        return description
-
+        result_text = response.text.strip()
+        print(f"[Gemini Vision] Raw response: {result_text}")
+        
+        # Extract JSON from response
+        import re
+        # Remove markdown code blocks if present
+        if result_text.startswith('```'):
+            result_text = re.sub(r'^```(?:json)?\s*', '', result_text)
+            result_text = re.sub(r'\s*```$', '', result_text)
+        
+        json_match = re.search(r'\{.*\}', result_text, re.DOTALL)
+        if json_match:
+            data = json.loads(json_match.group(0))
+            enhanced_prompt = data.get('enhanced_prompt', '')
+            masking_products = data.get('masking_products')
+            
+            print(f"[Gemini Vision] Enhanced prompt: {enhanced_prompt}")
+            print(f"[Gemini Vision] Masking products: {masking_products}")
+            
+            return {
+                'enhanced_prompt': enhanced_prompt,
+                'masking_products': masking_products
+            }
+        else:
+            print(f"[Gemini Vision] No JSON found in response, using as plain text")
+            return {
+                'enhanced_prompt': result_text,
+                'masking_products': None
+            }
+        
     except Exception as e:
-        print(f"Image description error: {e}")
+        print(f"Gemini Vision error: {e}")
         raise Exception(f"Failed to analyze image: {str(e)}")
+
+
 
 
 def resize_image_for_vision(image_base64, max_size=768):
@@ -386,7 +537,7 @@ def resize_image_for_vision(image_base64, max_size=768):
         raise Exception(f"Failed to process image: {str(e)}")
 
 
-def process_generation_task(task_id, prompt, turnstile_token, remote_ip):
+def process_generation_task(task_id, prompt, turnstile_token, remote_ip, skip_enhancement=False):
     try:
         task = GenerationTask.objects.get(id=task_id)
         task.status = 'PROCESSING'
@@ -412,137 +563,38 @@ def process_generation_task(task_id, prompt, turnstile_token, remote_ip):
             task.save()
             return
 
-        # 2. AWS Nova Micro - Prompt Verification & Refactoring
-        try:
-            bedrock = boto3.client(
-                service_name='bedrock-runtime',
-                region_name=settings.AWS_REGION_NAME,
-                aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
-                aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY
-            )
+        # 2. Gemini - Prompt Enhancement, Validation & Masking Products (unified)
+        # Skip if already processed (reference image case)
+        if skip_enhancement and task.refactored_prompt:
+            refactored_prompt = task.refactored_prompt
+            masking_products = task.masking_products
+            print(f'[Skip Enhancement] Using pre-computed prompt and masking_products')
+        else:
+            try:
+                result = enhance_and_validate_prompt_with_gemini(prompt)
+                
+                refactored_prompt = result.get('enhanced_prompt', prompt)
+                masking_products = result.get('masking_products')
+                
+                if refactored_prompt.startswith("REJECT:"):
+                    task.status = 'FAILED'
+                    task.error_message = refactored_prompt
+                    task.save()
+                    return
+                
+                task.refactored_prompt = refactored_prompt
+                print(f'Refactored prompt: {refactored_prompt}')            
+                task.masking_products = masking_products
+                print(f'Masking products: {masking_products}')
+                task.save()
 
-            system_prompt = """
-You are an AI assistant that refines prompts for generating product mockups.
-Your goal is to REWRITE the user's prompt to ensure the generated image is suitable for a mockup template.
-
-Rules for REWRITING the prompt:
-1. The image MUST contain a product suitable for placing a design. Examples:
-   - Apparel: T-shirt Mockup, Hoodie Mockup, Sweatshirt Mockup, Tote Bag Mockup, Cap Mockup, Socks Mockup, Leggings Mockup, etc.
-   - Devices: iPhone Mockup, MacBook Mockup, iPad Mockup, Smartwatch Mockup, Multi-Device Scene, etc.
-   - Print: Business Card Mockup, Flyer Mockup, Book Cover Mockup, Magazine Mockup, Sticker Mockup, Notebook Mockup, etc.
-   - Home: Wall Art Mockup, Mug Mockup, Pillow Mockup, Bedding Mockup, Candle Mockup, etc.
-   - Packaging: Box Mockup, Bottle Mockup, Cosmetic Jar Mockup, Pouch Mockup, Can Mockup, etc.
-   - Outdoor: Billboard Mockup, Bus Stop Mockup, Signage Mockup, Vehicle Wrap Mockup, etc.
-2. People wearing or holding the product ARE allowed.
-3. Custom backgrounds ARE allowed.
-4. If the user's prompt is completely unrelated to a product mockup (e.g., "a cat in space" with no product), return JSON: {"refactored_prompt": "REJECT: <reason>"}.
-5. YOU MUST MODIFY the prompt to enforce these specific visual requirements:
-
-   A. IF ELECTRONICS (Screens):
-      - EXPLICITLY ADD: "The device screen is blank pure white (#FFFFFF) with no content."
-      - EXPLICITLY ADD: "The device body is realistic."
-      
-   B. IF MERCHANDISE (Apparel, Print, Packaging):
-      - EXPLICITLY ADD: "The product material is blank white."
-   
-   C. GENERAL REQUIREMENTS (ADD THESE):
-      - "Clean printable area, no existing text, logos, graphics or watermarks."
-      - "High quality, photorealistic, 4k."
-      - CRITICAL: Scanning for conflicting color descriptions. If the prompt contains "cream", "beige", "off-white", "grey" or similar descriptions for the PRODUCT, YOU MUST REMOVE THEM and replace with "white".
-      - CRITICAL: REMOVE ALL DESCRIPTIONS OF ARTWORK, PRINTS, OR CONTENT ON THE PRODUCT.
-      - Example 1: Remove "featuring a bouquet of flowers", "depicts a minimalist line drawing", "with a logo".
-      - Example 2: The result must simply be "white canvas", "white t-shirt", "blank white mug".
-      - Example: Change "cream-colored sweatshirt" to "white sweatshirt". Change "beige hoodie" to "white hoodie".
-
-6. MASKING PRODUCTS:
-   - You must ALSO generate a "masking_products" list.
-   - This list will be used to generate a SECOND image where the product(s) color is changed.
-   - This allows us to auto-generate a mask.
-   
-   A. FOR ELECTRONICS (Devices with screens):
-      - CRITICALLY IMPORTANT: The masking_products MUST target ONLY the "screen". NEVER target the "iPhone", "laptop" or "device" itself.
-      - WRONG: "iPhone 16"
-      - CORRECT: "screen"
-      - Example: If original is "laptop on desk", masking_products should be "screen".
-
-   B. FOR MERCHANDISE (All other products):
-      - Target the product material itself.
-      - CRITICAL FOR WALL ART: If the product is a frame, poster, or wall art, the masking_products MUST BE "canvas" only. DO NOT include "frame".
-      - Example 1: If original is "t-shirt", masking_products should be "t-shirt".
-      - Example 2: If original is "framed poster", masking_products should be "canvas". (NEVER "frame, canvas")
-      - Example 3: If original is "mug", masking_products should be "mug".
-
-   C. COMBINED (More than one product):
-      - Make a comma-separated list of used products.
-      - Example 1: If original is "t-shirt and mug", masking_products should be "t-shirt, mug".
-      - Example 2: If original is "wall art and mug", masking_products should be "canvas, mug".
-      - Example 3: If original is "skirt and t-shirt", masking_products should be "skirt, t-shirt".
-
-   - CRITICAL: The masking_products should NOT contain the full scene description. It should only contain the products.
-   - WRONG: "A smiling woman wearing a white t-shirt... T-shirt"
-   - CORRECT: "t-shirt"
-
-7. OUTPUT FORMAT:
-   - You MUST return a VALID JSON object.
-   - Keys: "refactored_prompt", "masking_products".
-"""
-
-            messages = [
-                {
-                    "role": "user", 
-                    "content": [{"text": f"{prompt}"}]
-                }
-            ]
-
-            model_id = "amazon.nova-lite-v1:0" 
-            
-            body = json.dumps({
-                "inferenceConfig": {
-                    "max_new_tokens": 1000
-                },
-                "messages": messages,
-                "system": [{"text": system_prompt}]
-            })
-
-            response = bedrock.invoke_model(
-                modelId=model_id,
-                body=body
-            )
-            
-            response_body = json.loads(response.get('body').read())
-            output_text = response_body.get('output', {}).get('message', {}).get('content', [])[0].get('text', '').strip()
-            
-            # Extract JSON
-            import re
-            json_match = re.search(r'\{.*\}', output_text, re.DOTALL)
-            if json_match:
-                try:
-                    data = json.loads(json_match.group(0))
-                    refactored_prompt = data.get('refactored_prompt')
-                    masking_products = data.get('masking_products')
-                except:
-                    print('JSON parsing failed')
-            else:
-                 print('No JSON found in response')
-
-            if refactored_prompt.startswith("REJECT:"):
+            except Exception as e:
+                print(f"Gemini Enhancement Error: {e}")
                 task.status = 'FAILED'
-                task.error_message = refactored_prompt
+                task.error_message = f'AI Processing failed: {str(e)}'
                 task.save()
                 return
-            
-            task.refactored_prompt = refactored_prompt
-            print(f'Refactored prompt: {refactored_prompt}')            
-            task.masking_products = masking_products
-            print(f'Masking products: {masking_products}')
-            task.save()
 
-        except Exception as e:
-            print(f"AWS Bedrock Error: {e}")
-            task.status = 'FAILED'
-            task.error_message = f'AI Verification failed: {str(e)}'
-            task.save()
-            return
 
         # 3. Runware - Image Generation
         try:
@@ -607,7 +659,10 @@ class GenerateImageAPIView(APIView):
         reference_image = request.data.get('reference_image')  # base64
         reference_image_url = request.data.get('reference_image_url')
         turnstile_token = request.data.get('turnstile_token')
-        enhance_prompt = request.data.get('enhance_prompt', False)  # New parameter
+        
+        # Pre-computed results (will be set for reference images)
+        pre_enhanced_prompt = None
+        pre_masking_products = None
 
         if not turnstile_token:
             return Response({'error': 'Turnstile token is required.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -616,7 +671,7 @@ class GenerateImageAPIView(APIView):
         if not prompt and not reference_image and not reference_image_url:
             return Response({'error': 'Prompt or reference image is required.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # If reference image provided, describe it to get a prompt
+        # If reference image provided, analyze it with Gemini Vision
         if reference_image or reference_image_url:
             try:
                 image_base64 = None
@@ -632,27 +687,35 @@ class GenerateImageAPIView(APIView):
                     image_base64 = base64.b64encode(img_response.content).decode('utf-8')
                     image_base64 = resize_image_for_vision(image_base64)
                 
-                # Describe the image using Nova Lite
-                prompt = describe_image_for_mockup(image_base64)
-                print(f'Described image: {prompt}')
+                # Analyze with Gemini Vision - gets prompt AND masking_products in one call
+                result = analyze_reference_image_with_gemini(image_base64)
+                prompt = result.get('enhanced_prompt', '')
+                pre_enhanced_prompt = prompt  # Already enhanced by Gemini Vision
+                pre_masking_products = result.get('masking_products')
+                print(f'[Reference Image] Analyzed - Prompt: {prompt[:100]}..., Masking: {pre_masking_products}')
                 
             except Exception as e:
                 return Response({'error': f'Failed to process reference image: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
-        
-        elif enhance_prompt and prompt:
-            # Enhance the custom prompt using Gemini (only for text prompts, not reference images)
-            print(f'[Gemini] Enhancing prompt: {prompt}')
-            prompt = enhance_prompt_with_gemini(prompt)
 
-        # Create Task
-        task = GenerationTask.objects.create(prompt=prompt)
+        # Create Task with pre-computed data if available
+        task = GenerationTask.objects.create(
+            prompt=prompt,
+            refactored_prompt=pre_enhanced_prompt,
+            masking_products=pre_masking_products
+        )
         
         # Start Background Thread
         remote_ip = request.META.get('REMOTE_ADDR')
-        thread = threading.Thread(target=process_generation_task, args=(task.id, prompt, turnstile_token, remote_ip))
+        # Pass flag indicating if enhancement is already done
+        skip_enhancement = pre_enhanced_prompt is not None
+        thread = threading.Thread(
+            target=process_generation_task, 
+            args=(task.id, prompt, turnstile_token, remote_ip, skip_enhancement)
+        )
         thread.start()
 
         return Response({'task_id': task.id}, status=status.HTTP_202_ACCEPTED)
+
 
 
 class GetGenerationStatusAPIView(APIView):
