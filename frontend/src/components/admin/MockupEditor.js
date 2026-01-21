@@ -413,7 +413,7 @@ function renderEditor(card, mockup, searchParams) {
   aiGenModal.className = 'fixed inset-0 z-[70] hidden'
   aiGenModal.innerHTML = `
     <div class="absolute inset-0 bg-black bg-opacity-75 backdrop-blur-sm flex items-center justify-center p-4">
-        <div id="ai-modal-content" class="bg-white rounded-xl shadow-2xl max-w-4xl w-full overflow-hidden transition-all duration-300 max-h-[90vh] overflow-y-auto">
+        <div id="ai-modal-content" class="bg-white rounded-xl shadow-2xl max-w-5xl w-full overflow-hidden transition-all duration-300 max-h-[90vh] overflow-y-auto">
             <div class="p-6 border-b border-gray-100 flex justify-between items-center">
                 <div>
                     <h3 class="text-lg font-bold text-gray-900">Generate Base Image for Mockup Template</h3>
