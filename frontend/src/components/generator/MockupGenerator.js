@@ -1552,22 +1552,31 @@ export const MockupGenerator = () => {
     }
 
     try {
-      const params = { search: state.searchQuery }
-      if (state.filterMode === 'favorites') {
-        params.favorites_only = 'true'
-      }
+      let publicData
 
-      const promises = [getPublicMockups(params)]
-      if (isAuthenticated() && state.filterMode !== 'favorites') {
-        promises.push(getAllMockups({ search: state.searchQuery }))
+      // When loading more (reset=false), use the pagination URL
+      if (!reset && state.nextPage) {
+        // Clean URL like MyTemplates does
+        let nextUrl = state.nextPage
+        if (nextUrl.startsWith('/api/')) {
+          nextUrl = nextUrl.substring(4) // Remove '/api'
+        }
+        publicData = await getPublicMockups({ url: nextUrl })
+      } else {
+        // Initial load or filter reset
+        // Use single API call with include_mine=true to get public + user's own mockups
+        const params = { search: state.searchQuery }
+        if (state.filterMode === 'favorites') {
+          params.favorites_only = 'true'
+        }
+        // Include user's own mockups in the same request (backend handles dedup)
+        if (isAuthenticated() && state.filterMode !== 'favorites') {
+          params.include_mine = 'true'
+        }
+        publicData = await getPublicMockups(params)
       }
-
-      const [publicData, userData] = await Promise.all(promises)
 
       let newMockups = [...(publicData.results || [])]
-      if (userData && userData.results) {
-        newMockups = [...newMockups, ...userData.results]
-      }
       newMockups = Array.from(new Map(newMockups.map(m => [m.id, m])).values())
       newMockups = newMockups.filter(m => m.base_image_url && m.layers && m.layers.length > 0 && m.layers[0].mask_image_url)
 
@@ -1581,13 +1590,18 @@ export const MockupGenerator = () => {
 
       state.nextPage = publicData.next
 
-      renderMockups(state.mockups)
+      // Pass appendOnly=true when loading more (reset=false)
+      renderMockups(state.mockups, !reset)
 
       header.querySelector('#results-count').textContent = `Showing ${state.mockups.length} templates`
 
       if (state.nextPage) {
         loadMoreBtn.classList.remove('hidden')
+        // Clean URL: remove host and /api prefix (axios adds baseURL)
         state.nextPage = state.nextPage.replace('http://localhost:8000', '')
+        if (state.nextPage.startsWith('/api/')) {
+          state.nextPage = state.nextPage.substring(4)
+        }
       } else {
         loadMoreBtn.classList.add('hidden')
       }
@@ -1683,17 +1697,41 @@ export const MockupGenerator = () => {
     document.body.appendChild(modal)
   }
 
-  loadMoreBtn.querySelector('button').addEventListener('click', () => loadMockups(false))
+  // Track if we're appending (Load More) vs resetting
+  let isLoadingMore = false
+
+  loadMoreBtn.querySelector('button').addEventListener('click', async () => {
+    const btn = loadMoreBtn.querySelector('button')
+    const originalContent = btn.innerHTML
+    btn.disabled = true
+    btn.innerHTML = `<div class="flex items-center justify-center"><div class="animate-spin rounded-full h-4 w-4 border-b-2 border-primary-600 mr-2"></div> Loading...</div>`
+
+    isLoadingMore = true
+    await loadMockups(false)
+    isLoadingMore = false
+
+    btn.disabled = false
+    btn.innerHTML = originalContent
+  })
 
   // 4. Render Mockups
-  function renderMockups(mockups) {
-    grid.innerHTML = ''
+  // previousMockupCount tracks how many we've rendered to know what's new
+  let previousMockupCount = 0
 
-    // Add "Create Template" card for logged-in users to encourage custom creation
-    if (isAuthenticated()) {
-      const createCard = document.createElement('div')
-      createCard.className = 'bg-white rounded-lg border-2 border-dashed border-gray-300 hover:border-primary-500 hover:bg-gray-50 flex flex-col items-center justify-center p-8 cursor-pointer transition-all min-h-[300px] group animate-fade-in'
-      createCard.innerHTML = `
+  function renderMockups(mockups, appendOnly = false) {
+    // Determine which mockups are new (need to be added)
+    const mockupsToRender = appendOnly ? mockups.slice(previousMockupCount) : mockups
+
+    // Only clear grid if not appending
+    if (!appendOnly) {
+      grid.innerHTML = ''
+      previousMockupCount = 0
+
+      // Add "Create Template" card for logged-in users to encourage custom creation
+      if (isAuthenticated()) {
+        const createCard = document.createElement('div')
+        createCard.className = 'bg-white rounded-lg border-2 border-dashed border-gray-300 hover:border-primary-500 hover:bg-gray-50 flex flex-col items-center justify-center p-8 cursor-pointer transition-all min-h-[300px] group animate-fade-in'
+        createCard.innerHTML = `
         <div class="h-16 w-16 bg-primary-100 text-primary-600 rounded-full flex items-center justify-center mb-4 group-hover:bg-primary-600 group-hover:text-white transition-colors duration-300">
           <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
@@ -1702,40 +1740,44 @@ export const MockupGenerator = () => {
         <h3 class="text-lg font-medium text-gray-900 mb-1">Create Custom Template</h3>
         <p class="text-sm text-gray-500 text-center">Quickly design your own mockup template with Vizu assistance.</p>
       `
-      createCard.addEventListener('click', async () => {
-        // Full screen loading overlay
-        const overlay = document.createElement('div')
-        overlay.className = 'fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center backdrop-blur-sm transition-opacity'
-        overlay.innerHTML = `
+        createCard.addEventListener('click', async () => {
+          // Full screen loading overlay
+          const overlay = document.createElement('div')
+          overlay.className = 'fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center backdrop-blur-sm transition-opacity'
+          overlay.innerHTML = `
           <div class="bg-white p-6 rounded-lg shadow-xl flex flex-col items-center animate-bounce-small">
              <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-600 mb-4"></div>
              <p class="text-gray-700 font-medium">Initializing Template Editor...</p>
           </div>
         `
-        document.body.appendChild(overlay)
+          document.body.appendChild(overlay)
 
-        try {
-          const response = await createTemplate({
-            tags: [],
-            config_json: '{}',
-            is_public: true
-          })
-          // Use window.location directly to ensure redirect works even if router listener is quirky (though hash change should generally work)
-          window.location.hash = `#mockup-templates/edit/${response.id}?action=generate-ai`
-          overlay.remove()
-        } catch (e) {
-          console.error(e)
-          overlay.remove()
-          showToast('Failed to start template creator', 'error')
-        }
-      })
-      grid.appendChild(createCard)
+          try {
+            const response = await createTemplate({
+              tags: [],
+              config_json: '{}',
+              is_public: true
+            })
+            // Use window.location directly to ensure redirect works even if router listener is quirky (though hash change should generally work)
+            window.location.hash = `#mockup-templates/edit/${response.id}?action=generate-ai`
+            overlay.remove()
+          } catch (e) {
+            console.error(e)
+            overlay.remove()
+            showToast('Failed to start template creator', 'error')
+          }
+        })
+        grid.appendChild(createCard)
+      }
     }
+
+    // Get overrides for card configuration (needed for both reset and append)
     const overrides = getOverrides()
     const multiLayerMode = overrides.multiLayerMode
     const mixLimit = overrides.mixLimit
 
-    mockups.forEach(mockup => {
+    // Render only the mockups we need (all on reset, new ones on append)
+    mockupsToRender.forEach(mockup => {
       const numLayers = mockup.layers?.length || 1
       const hasFiles = state.productFiles.length > 0
       const canMix = multiLayerMode === 'mix' && numLayers > 1 && state.productFiles.length > 1
@@ -2091,7 +2133,8 @@ export const MockupGenerator = () => {
       })
     })
 
-
+    // Update count of rendered mockups for next append
+    previousMockupCount = mockups.length
   }
 
   // 5. Batch Generation

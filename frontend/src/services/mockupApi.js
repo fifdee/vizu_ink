@@ -7,6 +7,11 @@ import { isAdmin } from './auth'
 const getBaseUrl = () => isAdmin() ? '/admin/mockups/' : '/my-mockups/'
 
 export const getPublicMockups = async (params = {}) => {
+  // Support direct URL for pagination (next page)
+  if (params.url) {
+    const response = await api.get(params.url)
+    return response.data
+  }
   const response = await api.get('/mockups/', { params })
   return response.data
 }

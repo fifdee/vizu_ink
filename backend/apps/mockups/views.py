@@ -43,6 +43,15 @@ class PublicMockupViewSet(viewsets.ReadOnlyModelViewSet):
         # Prefetch favorites for is_favorited check (only if user is authenticated)
         if self.request.user.is_authenticated:
             queryset = queryset.prefetch_related('favorites')
+            
+            # include_mine=true: Also include user's own mockups (any status)
+            # This allows Generator to fetch public + own mockups in one call
+            include_mine = self.request.query_params.get('include_mine')
+            if include_mine == 'true':
+                user_mockups = Mockup.objects.filter(creator=self.request.user)
+                user_mockups = user_mockups.select_related('creator').prefetch_related('layers', 'favorites')
+                # Combine: public approved + user's own (deduplicated by union)
+                queryset = (queryset | user_mockups).distinct()
         
         favorites_only = self.request.query_params.get('favorites_only')
         if favorites_only == 'true' and self.request.user.is_authenticated:

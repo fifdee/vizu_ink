@@ -52,9 +52,17 @@ export const MyTemplates = () => {
 
   let nextPageUrl = null
 
-  loadMoreBtn.querySelector('button').onclick = () => {
+  loadMoreBtn.querySelector('button').onclick = async () => {
     if (nextPageUrl) {
-      loadMockups(mockupsGrid, nextPageUrl, false)
+      const btn = loadMoreBtn.querySelector('button')
+      const originalContent = btn.innerHTML
+      btn.disabled = true
+      btn.innerHTML = `<div class="flex items-center justify-center"><div class="animate-spin rounded-full h-4 w-4 border-b-2 border-primary-600 mr-2"></div> Loading...</div>`
+
+      await loadMockups(mockupsGrid, nextPageUrl, false)
+
+      btn.disabled = false
+      btn.innerHTML = originalContent
     }
   }
 
@@ -126,9 +134,15 @@ async function loadMockups(grid, url = null, reset = true, onNextPage = null) {
     })
 
     if (onNextPage) {
-      // Ensure relative path if needed, or just pass full URL
+      // Ensure relative path if needed, remove host AND /api prefix (axios adds baseURL)
       let next = mockups.next
-      if (next) next = next.replace('http://localhost:8000', '')
+      if (next) {
+        next = next.replace('http://localhost:8000', '')
+        // Remove /api prefix since axios baseURL already includes it
+        if (next.startsWith('/api/')) {
+          next = next.substring(4) // Remove '/api'
+        }
+      }
       onNextPage(next)
     }
 
