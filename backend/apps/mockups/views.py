@@ -1099,7 +1099,7 @@ def process_auto_mask_task(mockup_id, masking_products):
                                 "prunaai": {"turbo": True}
                             },
                             "model": "prunaai:2@1",
-                            "positivePrompt": f"Change color of white areas of {product} to flat 2D silhouette, pure #00FF00 green, on pure #000000 black background.",
+                            "positivePrompt": f"Change color of white areas of {product} to flat 2D, pure #00FF00 green, on pure #000000 black background.",
                             "taskUUID": str(uuid.uuid4())
                         }
                     ]

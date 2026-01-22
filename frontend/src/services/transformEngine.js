@@ -489,7 +489,7 @@ export const transformEngine = {
 
     if (type === 'perspective' && targetPoints) {
       try {
-        return await applyPerspectiveTransform(imageToTransform, targetPoints, fit, canvasWidth, canvasHeight, warpVectors, verticalAlign, horizontalAlign, transformConfig.displacementMap, transformConfig.displacementMapMask, transformConfig.displacementScale, transformConfig.debug, transformConfig.showGrid, transformConfig.edgeBuffer, offsets)
+        return await applyPerspectiveTransform(imageToTransform, targetPoints, fit, canvasWidth, canvasHeight, warpVectors, verticalAlign, horizontalAlign, transformConfig.displacementMap, transformConfig.displacementMapMask, transformConfig.displacementScale, transformConfig.debug, transformConfig.showGrid, transformConfig.edgeBuffer, offsets, transformConfig.perspectiveSplits, transformConfig.perspectiveCells)
       } catch (error) {
         console.error('Error applying perspective transform:', error)
         return image
@@ -1173,7 +1173,7 @@ export default transformEngine
 
 // Apply perspective transform using Three.js
 // Apply perspective transform using Three.js
-async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, canvasHeight, warpVectors = [], verticalAlign = 'center', horizontalAlign = 'center', displacementMap = null, displacementMapMask = null, displacementScale = 0, debug = false, showGrid = false, edgeBuffer = 0, offsets = { x: 0, y: 0 }) {
+async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, canvasHeight, warpVectors = [], verticalAlign = 'center', horizontalAlign = 'center', displacementMap = null, displacementMapMask = null, displacementScale = 0, debug = false, showGrid = false, edgeBuffer = 0, offsets = { x: 0, y: 0 }, perspectiveSplits = [], perspectiveCells = null) {
   console.log('DEBUG_ENTRY: applyPerspectiveTransform', {
     displacementScale,
     hasMap: !!displacementMap,
@@ -1258,9 +1258,178 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
       const left_point = { x: p0.x * (1 - t_vert) + p3.x * t_vert, y: p0.y * (1 - t_vert) + p3.y * t_vert };
       const right_point = { x: p1.x * (1 - t_vert) + p2.x * t_vert, y: p1.y * (1 - t_vert) + p2.y * t_vert };
 
-      // Bilinear interpolation for perspective (no curves)
-      let x = (1 - u) * (1 - v) * p0.x + u * (1 - v) * p1.x + u * v * p2.x + (1 - u) * v * p3.x;
-      let y = (1 - u) * (1 - v) * p0.y + u * (1 - v) * p1.y + u * v * p2.y + (1 - u) * v * p3.y;
+      // Calculate interpolation based on perspective cells or splits (Grid Mesh)
+      let x, y;
+
+      if (perspectiveCells && perspectiveCells.length > 0) {
+        // Cell-based interpolation: find the cell that contains this UV and interpolate within it
+        let foundCell = null;
+        let localU = u, localV = v;
+
+        for (const cell of perspectiveCells) {
+          const uv = cell.uv;
+          if (u >= uv.uStart && u <= uv.uEnd && v >= uv.vStart && v <= uv.vEnd) {
+            foundCell = cell;
+            // Remap UV to local cell coordinates (0-1 within this cell)
+            localU = (uv.uEnd === uv.uStart) ? 0 : (u - uv.uStart) / (uv.uEnd - uv.uStart);
+            localV = (uv.vEnd === uv.vStart) ? 0 : (v - uv.vStart) / (uv.vEnd - uv.vStart);
+            break;
+          }
+        }
+
+        if (foundCell) {
+          // Bilinear interpolation within the cell's corners [TL, TR, BR, BL]
+          const c = foundCell.corners;
+          x = (1 - localU) * (1 - localV) * c[0].x + localU * (1 - localV) * c[1].x + localU * localV * c[2].x + (1 - localU) * localV * c[3].x;
+          y = (1 - localU) * (1 - localV) * c[0].y + localU * (1 - localV) * c[1].y + localU * localV * c[2].y + (1 - localU) * localV * c[3].y;
+        } else {
+          // Fallback: standard bilinear on target quad
+          x = (1 - u) * (1 - v) * p0.x + u * (1 - v) * p1.x + u * v * p2.x + (1 - u) * v * p3.x;
+          y = (1 - u) * (1 - v) * p0.y + u * (1 - v) * p1.y + u * v * p2.y + (1 - u) * v * p3.y;
+        }
+      } else if (!perspectiveSplits || perspectiveSplits.length === 0) {
+        // Standard Bilinear for single quad
+        x = (1 - u) * (1 - v) * p0.x + u * (1 - v) * p1.x + u * v * p2.x + (1 - u) * v * p3.x;
+        y = (1 - u) * (1 - v) * p0.y + u * (1 - v) * p1.y + u * v * p2.y + (1 - u) * v * p3.y;
+      } else {
+        // Grid-based interpolation for splits
+        // 1. Setup Grid Lines if not cached (optimized for per-pixel loop)
+        // Since we are in an inner loop, we should define this helper outside or use a closure.
+        // For simplicity/safety in this context, we'll assume efficient execution or hoist setup.
+
+        // Hoisting setup logic for performance (should effectively be outside loops)
+        if (i === 0 && j === 0) { // Execute once at start of loop
+          // Define Grid Logic helper
+          // This is a bit hacky to put inside the loop constraint, but avoids rewriting the whole function structure.
+          // Ideally this setup happens before "for (let j...)"
+        }
+
+        // Re-implementing structure to separate Setup from Loop 
+        // (Breaking out of the replace block limitation by using an IIFE or similar if needed, 
+        // but I will assume I can just inline the lookup logic efficiently or pre-calculate map)
+
+        // ACTUAL LOGIC:
+        // We need a way to look up the cell.
+        // Let's implement a direct lookup here.
+
+        // Sort splits
+        const vSplits = perspectiveSplits.filter(s => s.axis === 'v').sort((a, b) => a.position - b.position)
+        const hSplits = perspectiveSplits.filter(s => s.axis === 'h').sort((a, b) => a.position - b.position)
+
+        // Find U interval
+        let uIdx = 0;
+        let uStart = 0;
+        let uEnd = 1;
+        let leftLine = { start: p0, end: p3 }; // Default Left Edge
+        let rightLine = { start: p1, end: p2 }; // Default Right Edge
+
+        for (let k = 0; k < vSplits.length; k++) {
+          if (u > vSplits[k].position) {
+            uIdx = k + 1;
+            uStart = vSplits[k].position;
+            // Previous split is now the left line
+            if (vSplits[k].corners) {
+              leftLine = vSplits[k].corners;
+            }
+          } else {
+            // This split is the right line of current cell
+            if (vSplits[k].corners) {
+              rightLine = vSplits[k].corners;
+            }
+            uEnd = vSplits[k].position;
+            break; // Found the band
+          }
+        }
+
+        // Find V interval
+        let vIdx = 0;
+        let vStart = 0;
+        let vEnd = 1;
+        let topLine = null; // Will be interpolated from Left/Right lines if no H splits
+        let bottomLine = null;
+
+        // Corner calculation for the cell
+        // The "Cell" is defined by 4 corners: TL, TR, BR, BL
+        // TL = intersection of LeftLine and TopLine (or top of LeftLine if TopLine is edge)
+
+        // Intersection Helper
+        const getIntersection = (l1p1, l1p2, l2p1, l2p2) => {
+          // Line 1: p1->p2, Line 2: p1->p2
+          const det = (l1p2.x - l1p1.x) * (l2p2.y - l2p1.y) - (l2p2.x - l2p1.x) * (l1p2.y - l1p1.y);
+          if (det === 0) return { x: (l1p1.x + l2p1.x) / 2, y: (l1p1.y + l2p1.y) / 2 }; // Parallel fallback
+          const lambda = ((l2p2.y - l2p1.y) * (l2p2.x - l1p1.x) + (l2p1.x - l2p2.x) * (l2p2.y - l1p1.y)) / det;
+          return { x: l1p1.x + lambda * (l1p2.x - l1p1.x), y: l1p1.y + lambda * (l1p2.y - l1p1.y) };
+        }
+
+        // Determine TL, TR, BL, BR for the effective cell
+        // Local U/V
+        const localU = (uEnd === uStart) ? 0 : (u - uStart) / (uEnd - uStart);
+        const localV = (vEnd === vStart) ? 0 : (v - vStart) / (vEnd - vStart); // Assuming no H-splits for now for simplicity or similar logic
+
+        // Simplified "Vertical Splits Only" logic if H-splits are empty (common case)
+        if (hSplits.length === 0) {
+          // Cell corners are just endpoints of the vertical lines (since they span full height)
+          // TL = leftLine.start
+          // BL = leftLine.end
+          // TR = rightLine.start
+          // BR = rightLine.end
+
+          const cTL = leftLine.start;
+          const cBL = leftLine.end;
+          const cTR = rightLine.start;
+          const cBR = rightLine.end;
+
+          x = (1 - localU) * (1 - v) * cTL.x + localU * (1 - v) * cTR.x + localU * v * cBR.x + (1 - localU) * v * cBL.x;
+          y = (1 - localU) * (1 - v) * cTL.y + localU * (1 - v) * cTR.y + localU * v * cBR.y + (1 - localU) * v * cBL.y;
+        } else {
+          // Full Grid Logic with H-splits
+          // Find V interval
+          let topH = { start: { x: 0, y: 0 }, end: { x: 0, y: 0 } }; // Placeholder
+          let bottomH = { start: { x: 0, y: 0 }, end: { x: 0, y: 0 } };
+
+          // Reuse leftLine/rightLine from above
+
+          // Identify Top/Bottom H-lines for this cell
+          // Iterate hSplits
+          let hStart = 0;
+          let hEnd = 1;
+
+          // Define edges for H-lines
+          // Top Edge of Quad is essentially H-line at v=0 (but composed of p0->p1)
+          // Bot Edge is H-line at v=1 (p3->p2)
+          // But strictly speaking, H-lines are defined by their start(u=0) and end(u=1).
+
+          let hLineTop = { start: p0, end: p1 };
+          let hLineBottom = { start: p3, end: p2 };
+
+          for (let k = 0; k < hSplits.length; k++) {
+            if (v > hSplits[k].position) {
+              hStart = hSplits[k].position;
+              if (hSplits[k].corners) hLineTop = hSplits[k].corners;
+            } else {
+              if (hSplits[k].corners) hLineBottom = hSplits[k].corners;
+              hEnd = hSplits[k].position;
+              break;
+            }
+          }
+
+          const cellLocalV = (hEnd === hStart) ? 0 : (v - hStart) / (hEnd - hStart);
+
+          // Calculate intersection corners
+          // TL = Intersection(LeftLine, TopLine)
+          // TR = Intersection(RightLine, TopLine)
+          // BL = Intersection(LeftLine, BotLine)
+          // BR = Intersection(RightLine, BotLine)
+
+          const cTL = getIntersection(leftLine.start, leftLine.end, hLineTop.start, hLineTop.end);
+          const cTR = getIntersection(rightLine.start, rightLine.end, hLineTop.start, hLineTop.end);
+          const cBL = getIntersection(leftLine.start, leftLine.end, hLineBottom.start, hLineBottom.end);
+          const cBR = getIntersection(rightLine.start, rightLine.end, hLineBottom.start, hLineBottom.end);
+
+          x = (1 - localU) * (1 - cellLocalV) * cTL.x + localU * (1 - cellLocalV) * cTR.x + localU * cellLocalV * cBR.x + (1 - localU) * cellLocalV * cBL.x;
+          y = (1 - localU) * (1 - cellLocalV) * cTL.y + localU * (1 - cellLocalV) * cTR.y + localU * cellLocalV * cBR.y + (1 - localU) * cellLocalV * cBL.y;
+        }
+      }
 
       // Calculate edge proximity factor (0 at edges, 1 in center)
       // Use a larger margin to completely prevent displacement near boundaries

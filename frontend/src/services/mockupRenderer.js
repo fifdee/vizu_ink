@@ -477,11 +477,27 @@ export async function renderMockup(mockup, productImg, options = {}) {
                     ...s,
                     controlPoint: s.controlPoint ? { x: s.controlPoint.x * imgWidth, y: s.controlPoint.y * imgHeight } : null
                 }))
+                const denormalizedPerspectiveSplits = (config.transform.perspectiveSplits || []).map(s => ({
+                    ...s,
+                    corners: s.corners ? {
+                        start: { x: s.corners.start.x * imgWidth, y: s.corners.start.y * imgHeight },
+                        end: { x: s.corners.end.x * imgWidth, y: s.corners.end.y * imgHeight }
+                    } : null
+                }))
+
+                // Denormalize perspectiveCells (new cell-based architecture)
+                const denormalizedPerspectiveCells = (config.transform.perspectiveCells || []).map(cell => ({
+                    corners: cell.corners.map(c => ({ x: c.x * imgWidth, y: c.y * imgHeight })),
+                    uv: { ...cell.uv }
+                }))
+
                 transformedCanvas = await transformEngine.applyTransform(layerProductCanvas, {
                     type: 'perspective',
                     sourcePoints, targetPoints: denormalizedTargetPoints,
                     warpBox: config.transform.warpBox,
                     warpBoxSplits: denormalizedSplitsPerspective,
+                    perspectiveSplits: denormalizedPerspectiveSplits,
+                    perspectiveCells: denormalizedPerspectiveCells.length > 0 ? denormalizedPerspectiveCells : null,
                     canvasWidth: imgWidth, canvasHeight: imgHeight, fit, position, verticalAlign, horizontalAlign,
                     printArea: config.transform.printArea,
                     placement: config.transform.placement,

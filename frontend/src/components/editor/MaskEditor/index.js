@@ -68,6 +68,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         printArea: null,
         warpBox: null, // { x, y, w, h } in UV space (0-1), null = same as perspective quad
         warpBoxSplits: [], // Array of { axis: 'h'|'v', position: 0-1, controlPoint: null }
+        perspectiveSplits: [], // Legacy - kept for backwards compatibility
+        perspectiveCells: null, // Array of cells, each with { corners: [{x,y}x4], uv: {uStart, uEnd, vStart, vEnd} }
 
         // Interaction State
         selectedPoint: null,
@@ -79,6 +81,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         selectedSplitHandle: null, // index of split being dragged
         splitMode: false, // When true, clicking an edge splits the warp box
         splitPreview: null, // { edge: 'top'|'right'|'bottom'|'left', position: 0-1 }
+        perspectiveSplitMode: false, // When true, clicking an edge splits the perspective quad
+        perspectiveSplitPreview: null, // { edge, position }
+        selectedCellCorner: null, // { cellIndex, cornerIndex } for dragging cell corners
         activeWarpTool: null,
         isWarping: false,
 
@@ -205,6 +210,11 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                 if (layer.config.transform.printArea) layer.printArea = { ...layer.config.transform.printArea }
                 if (layer.config.transform.warpBox) layer.warpBox = { ...layer.config.transform.warpBox }
                 if (layer.config.transform.warpBoxSplits) layer.warpBoxSplits = layer.config.transform.warpBoxSplits.map(s => ({ ...s, controlPoint: s.controlPoint ? { ...s.controlPoint } : null }))
+                if (layer.config.transform.perspectiveSplits) layer.perspectiveSplits = layer.config.transform.perspectiveSplits.map(s => ({ ...s }))
+                if (layer.config.transform.perspectiveCells) layer.perspectiveCells = layer.config.transform.perspectiveCells.map(cell => ({
+                    corners: cell.corners.map(c => ({ ...c })),
+                    uv: { ...cell.uv }
+                }))
                 if (layer.config.transform.displacementScale) layer.displacementScale = layer.config.transform.displacementScale
                 if (layer.config.transform.productColor) layer.productColor = layer.config.transform.productColor
             }
@@ -410,6 +420,11 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         l.printArea = state.printArea ? { ...state.printArea } : null
         l.warpBox = state.warpBox ? { ...state.warpBox } : null
         l.warpBoxSplits = state.warpBoxSplits ? state.warpBoxSplits.map(s => ({ ...s, controlPoint: s.controlPoint ? { ...s.controlPoint } : null })) : []
+        l.perspectiveSplits = state.perspectiveSplits ? state.perspectiveSplits.map(s => ({ ...s })) : []
+        l.perspectiveCells = state.perspectiveCells ? state.perspectiveCells.map(cell => ({
+            corners: cell.corners.map(c => ({ ...c })),
+            uv: { ...cell.uv }
+        })) : null
         l.productColor = state.productColor
         l.edgeSoftness = state.edgeSoftness
 
@@ -442,6 +457,28 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         state.printArea = l.printArea ? { ...l.printArea } : null
         state.warpBox = l.warpBox ? { ...l.warpBox } : null
         state.warpBoxSplits = l.warpBoxSplits ? l.warpBoxSplits.map(s => ({ ...s, controlPoint: s.controlPoint ? { ...s.controlPoint } : null })) : []
+        state.perspectiveSplits = l.perspectiveSplits ? l.perspectiveSplits.map(s => ({ ...s })) : []
+
+        // Load perspectiveCells with denormalization if needed
+        // Config stores normalized coords (0-1), state needs pixels
+        if (l.perspectiveCells && l.perspectiveCells.length > 0) {
+            const imgW = state.img.naturalWidth || maskCanvas.width || 1000
+            const imgH = state.img.naturalHeight || maskCanvas.height || 1000
+
+            // Check if coords are normalized (all values < 2 suggests normalization)
+            const firstCorner = l.perspectiveCells[0].corners[0]
+            const isNormalized = firstCorner && firstCorner.x <= 1.1 && firstCorner.y <= 1.1
+
+            state.perspectiveCells = l.perspectiveCells.map(cell => ({
+                corners: cell.corners.map(c => isNormalized ?
+                    { x: c.x * imgW, y: c.y * imgH } :
+                    { ...c }
+                ),
+                uv: { ...cell.uv }
+            }))
+        } else {
+            state.perspectiveCells = null
+        }
         state.productColor = l.productColor || '#c36dbe'
         state.edgeSoftness = l.edgeSoftness || 1.1
 
@@ -552,6 +589,12 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             controlPoint: s.controlPoint ? { x: s.controlPoint.x / w, y: s.controlPoint.y / h } : null
         }))
 
+        // Normalize perspectiveCells corners (pixels -> 0-1)
+        const normCells = (layer.perspectiveCells || []).map(cell => ({
+            corners: cell.corners.map(c => ({ x: c.x / w, y: c.y / h })),
+            uv: { ...cell.uv }
+        }))
+
         let transformConfig = {
             type,
             placement: layer.placement || 'auto',
@@ -560,6 +603,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             printArea: layer.printArea,
             warpBox: layer.warpBox,
             warpBoxSplits: normSplits,
+            perspectiveSplits: layer.perspectiveSplits || [],
+            perspectiveCells: normCells.length > 0 ? normCells : null,
             warpVectors: normWarp,
             displacementScale: layer.displacementScale || 0,
             productColor: layer.productColor
@@ -1115,8 +1160,11 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
 
         // Perspective
         if (state.activeTransformMode === 'perspective' && state.maskQuadrilateral.length > 0) {
+            const hasCells = state.perspectiveCells && state.perspectiveCells.length > 0
+
+            // Draw outer quad outline (faded if cells exist, solid purple otherwise)
             ctx.lineWidth = 2 / state.scale
-            ctx.strokeStyle = '#8B5CF6'
+            ctx.strokeStyle = hasCells ? 'rgba(139, 92, 246, 0.3)' : '#8B5CF6'
             ctx.beginPath()
             ctx.moveTo(state.maskQuadrilateral[0].x, state.maskQuadrilateral[0].y)
             state.maskQuadrilateral.forEach((p, i) => {
@@ -1126,12 +1174,83 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             ctx.closePath()
             ctx.stroke()
 
-            state.maskQuadrilateral.forEach((p, i) => {
-                ctx.fillStyle = state.selectedPoint === i ? '#F59E0B' : '#8B5CF6'
+            // Draw corner handles ONLY if no cells exist
+            if (!hasCells) {
+                state.maskQuadrilateral.forEach((p, i) => {
+                    ctx.fillStyle = state.selectedPoint === i ? '#F59E0B' : '#8B5CF6'
+                    ctx.beginPath()
+                    ctx.arc(p.x, p.y, 8 / state.scale, 0, Math.PI * 2)
+                    ctx.fill()
+                })
+            }
+
+            // Draw perspective split preview (dashed line when hovering)
+            if (state.perspectiveSplitPreview && state.perspectiveSplitMode) {
+                const sp = state.perspectiveSplitPreview
+                const quad = state.maskQuadrilateral
+                let start, end
+
+                if (sp.edge === 'left' || sp.edge === 'right') {
+                    // Horizontal split - line from left edge to right edge at position V
+                    start = getPointAtUV(0, sp.position, quad)
+                    end = getPointAtUV(1, sp.position, quad)
+                } else {
+                    // Vertical split - line from top edge to bottom edge at position U
+                    start = getPointAtUV(sp.position, 0, quad)
+                    end = getPointAtUV(sp.position, 1, quad)
+                }
+
+                ctx.save()
+                ctx.strokeStyle = '#F59E0B'
+                ctx.lineWidth = 2.5 / state.scale
+                ctx.setLineDash([8 / state.scale, 4 / state.scale])
                 ctx.beginPath()
-                ctx.arc(p.x, p.y, 8 / state.scale, 0, Math.PI * 2)
-                ctx.fill()
-            })
+                ctx.moveTo(start.x, start.y)
+                ctx.lineTo(end.x, end.y)
+                ctx.stroke()
+                ctx.restore()
+            }
+
+            // Draw perspective cells (if any)
+            if (state.perspectiveCells && state.perspectiveCells.length > 0) {
+                const cellColors = ['#10B981', '#F59E0B', '#3B82F6', '#EF4444'] // Green, Orange, Blue, Red
+
+                state.perspectiveCells.forEach((cell, cellIdx) => {
+                    const corners = cell.corners
+                    if (!corners || corners.length !== 4) return
+
+                    const color = cellColors[cellIdx % cellColors.length]
+
+                    // Draw cell outline
+                    ctx.save()
+                    ctx.strokeStyle = color
+                    ctx.lineWidth = 2.5 / state.scale
+                    ctx.beginPath()
+                    ctx.moveTo(corners[0].x, corners[0].y)
+                    ctx.lineTo(corners[1].x, corners[1].y)
+                    ctx.lineTo(corners[2].x, corners[2].y)
+                    ctx.lineTo(corners[3].x, corners[3].y)
+                    ctx.closePath()
+                    ctx.stroke()
+                    ctx.restore()
+
+                    // Draw corner handles
+                    const handleSize = 7 / state.scale
+                    corners.forEach((corner, cornerIdx) => {
+                        const isSelected = state.selectedCellCorner &&
+                            state.selectedCellCorner.cellIndex === cellIdx &&
+                            state.selectedCellCorner.cornerIndex === cornerIdx
+
+                        ctx.beginPath()
+                        ctx.fillStyle = isSelected ? '#FFFFFF' : color
+                        ctx.arc(corner.x, corner.y, handleSize, 0, Math.PI * 2)
+                        ctx.fill()
+                        ctx.strokeStyle = isSelected ? color : '#FFFFFF'
+                        ctx.lineWidth = 2 / state.scale
+                        ctx.stroke()
+                    })
+                })
+            }
         }
 
         // Warping - Warp Box with integrated bending controls
@@ -1962,6 +2081,31 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         draw()
     }
 
+    // Split Box button for Perspective mode - toggles perspective split mode
+    elements.splitPerspectiveBtn.onclick = () => {
+        state.perspectiveSplitMode = !state.perspectiveSplitMode
+        state.perspectiveSplitPreview = null
+        // Update button styling
+        if (state.perspectiveSplitMode) {
+            elements.splitPerspectiveBtn.classList.add('bg-primary-100', 'border-primary-500', 'text-primary-700')
+            elements.splitPerspectiveBtn.classList.remove('bg-gray-100', 'border-gray-200', 'text-gray-700')
+        } else {
+            elements.splitPerspectiveBtn.classList.remove('bg-primary-100', 'border-primary-500', 'text-primary-700')
+            elements.splitPerspectiveBtn.classList.add('bg-gray-100', 'border-gray-200', 'text-gray-700')
+        }
+        draw()
+    }
+
+    // Reset Cells button - clears perspectiveCells and restores original quad
+    elements.resetCellsBtn.onclick = () => {
+        state.perspectiveCells = null
+        state.selectedCellCorner = null
+        draw()
+        needsPerspectiveUpdate = true
+        requestAnimationFrame(updateTransform)
+        saveEditorState()
+    }
+
     elements.resetPrintAreaBtn.onclick = () => {
         const res = fitPrintAreaToMask(maskCtx, maskCanvas.width, maskCanvas.height, state.maskQuadrilateral)
         state.printArea = res
@@ -2407,14 +2551,142 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             }
 
             if (state.activeTransformMode === 'perspective') {
-                state.selectedPoint = null
-                state.maskQuadrilateral.forEach((p, i) => {
-                    if (Math.sqrt((x - p.x) ** 2 + (y - p.y) ** 2) < 15 / state.scale) {
-                        state.selectedPoint = i
-                        canvas.style.cursor = 'grabbing'
+                // Handle perspective split mode - click to create split (cells)
+                if (state.perspectiveSplitMode && state.perspectiveSplitPreview) {
+                    const sp = state.perspectiveSplitPreview
+                    const quad = state.maskQuadrilateral
+                    const pos = sp.position
+
+                    // Initialize cells if not yet done
+                    if (!state.perspectiveCells || state.perspectiveCells.length === 0) {
+                        state.perspectiveCells = [{
+                            corners: [
+                                { ...quad[0] }, // TL
+                                { ...quad[1] }, // TR
+                                { ...quad[2] }, // BR
+                                { ...quad[3] }  // BL
+                            ],
+                            uv: { uStart: 0, uEnd: 1, vStart: 0, vEnd: 1 }
+                        }]
                     }
-                })
+
+                    // Find which cell contains the click point and split it
+                    // For now, we split the first (or only) cell
+                    const cellToSplit = state.perspectiveCells[0]
+                    const c = cellToSplit.corners // [TL, TR, BR, BL]
+
+                    if (sp.edge === 'left' || sp.edge === 'right') {
+                        // Horizontal split - creates TOP and BOTTOM cells
+                        // Calculate split line points (interpolated at V=pos)
+                        const splitLeft = {
+                            x: c[0].x * (1 - pos) + c[3].x * pos,
+                            y: c[0].y * (1 - pos) + c[3].y * pos
+                        }
+                        const splitRight = {
+                            x: c[1].x * (1 - pos) + c[2].x * pos,
+                            y: c[1].y * (1 - pos) + c[2].y * pos
+                        }
+
+                        // Top cell: TL, TR, splitRight, splitLeft
+                        const topCell = {
+                            corners: [
+                                { ...c[0] },
+                                { ...c[1] },
+                                { ...splitRight },
+                                { ...splitLeft }
+                            ],
+                            uv: { uStart: 0, uEnd: 1, vStart: 0, vEnd: pos }
+                        }
+
+                        // Bottom cell: splitLeft, splitRight, BR, BL
+                        const bottomCell = {
+                            corners: [
+                                { ...splitLeft },
+                                { ...splitRight },
+                                { ...c[2] },
+                                { ...c[3] }
+                            ],
+                            uv: { uStart: 0, uEnd: 1, vStart: pos, vEnd: 1 }
+                        }
+
+                        state.perspectiveCells = [topCell, bottomCell]
+                    } else {
+                        // Vertical split - creates LEFT and RIGHT cells
+                        // Calculate split line points (interpolated at U=pos)
+                        const splitTop = {
+                            x: c[0].x * (1 - pos) + c[1].x * pos,
+                            y: c[0].y * (1 - pos) + c[1].y * pos
+                        }
+                        const splitBottom = {
+                            x: c[3].x * (1 - pos) + c[2].x * pos,
+                            y: c[3].y * (1 - pos) + c[2].y * pos
+                        }
+
+                        // Left cell: TL, splitTop, splitBottom, BL
+                        const leftCell = {
+                            corners: [
+                                { ...c[0] },
+                                { ...splitTop },
+                                { ...splitBottom },
+                                { ...c[3] }
+                            ],
+                            uv: { uStart: 0, uEnd: pos, vStart: 0, vEnd: 1 }
+                        }
+
+                        // Right cell: splitTop, TR, BR, splitBottom
+                        const rightCell = {
+                            corners: [
+                                { ...splitTop },
+                                { ...c[1] },
+                                { ...c[2] },
+                                { ...splitBottom }
+                            ],
+                            uv: { uStart: pos, uEnd: 1, vStart: 0, vEnd: 1 }
+                        }
+
+                        state.perspectiveCells = [leftCell, rightCell]
+                    }
+
+                    // Exit split mode
+                    state.perspectiveSplitMode = false
+                    state.perspectiveSplitPreview = null
+                    elements.splitPerspectiveBtn.classList.remove('bg-primary-100', 'border-primary-500', 'text-primary-700')
+                    elements.splitPerspectiveBtn.classList.add('bg-gray-100', 'border-gray-200', 'text-gray-700')
+
+                    draw()
+                    needsPerspectiveUpdate = true
+                    requestAnimationFrame(updateTransform)
+                    saveEditorState()
+                    return
+                }
+
+                // Handle dragging cell corners
+                if (state.perspectiveCells && state.perspectiveCells.length > 0) {
+                    const hitDist = 12 / state.scale
+                    for (let cellIdx = 0; cellIdx < state.perspectiveCells.length; cellIdx++) {
+                        const cell = state.perspectiveCells[cellIdx]
+                        for (let cornerIdx = 0; cornerIdx < 4; cornerIdx++) {
+                            const corner = cell.corners[cornerIdx]
+                            if (Math.sqrt((x - corner.x) ** 2 + (y - corner.y) ** 2) < hitDist) {
+                                state.selectedCellCorner = { cellIndex: cellIdx, cornerIndex: cornerIdx }
+                                canvas.style.cursor = 'grabbing'
+                                return
+                            }
+                        }
+                    }
+                }
             }
+        }
+
+        // Standard perspective corner dragging (ONLY if no cells exist)
+        if (!state.perspectiveCells || state.perspectiveCells.length === 0) {
+            state.selectedPoint = null
+            state.maskQuadrilateral.forEach((p, i) => {
+                if (Math.sqrt((x - p.x) ** 2 + (y - p.y) ** 2) < 15 / state.scale) {
+                    state.selectedPoint = i
+                    canvas.style.cursor = 'grabbing'
+                }
+            })
         }
     })
 
@@ -2658,6 +2930,62 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                     state.printArea.y = newY
                 }
                 draw()
+            } else if (state.activeTransformMode === 'perspective' && state.perspectiveSplitMode) {
+                // Detect edge hover for perspective split preview
+                const quad = state.maskQuadrilateral
+                if (quad.length !== 4) return
+
+                const { u, v } = getUVAtPoint(x, y, quad)
+                const edgeThreshold = 0.08
+                let detectedEdge = null
+                let position = 0
+
+                // Check edges: left/right edges create horizontal splits, top/bottom create vertical splits
+                // Left edge (u close to 0)
+                if (Math.abs(u) < edgeThreshold && v >= 0 && v <= 1) {
+                    detectedEdge = 'left'
+                    position = v // V position along the left edge
+                }
+                // Right edge (u close to 1)
+                else if (Math.abs(u - 1) < edgeThreshold && v >= 0 && v <= 1) {
+                    detectedEdge = 'right'
+                    position = v
+                }
+                // Top edge (v close to 0)
+                else if (Math.abs(v) < edgeThreshold && u >= 0 && u <= 1) {
+                    detectedEdge = 'top'
+                    position = u // U position along the top edge
+                }
+                // Bottom edge (v close to 1)
+                else if (Math.abs(v - 1) < edgeThreshold && u >= 0 && u <= 1) {
+                    detectedEdge = 'bottom'
+                    position = u
+                }
+
+                // Clamp position away from corners
+                position = Math.max(0.1, Math.min(0.9, position))
+
+                if (detectedEdge) {
+                    state.perspectiveSplitPreview = { edge: detectedEdge, position }
+                } else {
+                    state.perspectiveSplitPreview = null
+                }
+                draw()
+            } else if (state.activeTransformMode === 'perspective' && state.selectedCellCorner) {
+                // Drag cell corner
+                const { cellIndex, cornerIndex } = state.selectedCellCorner
+                const cell = state.perspectiveCells[cellIndex]
+                if (cell && cell.corners) {
+                    cell.corners[cornerIndex] = { x, y }
+                    draw()
+                    if (!elements.sampleToggle.checked) {
+                        if (mouseMoveTimeout) clearTimeout(mouseMoveTimeout)
+                        mouseMoveTimeout = setTimeout(() => {
+                            needsPerspectiveUpdate = true
+                            requestAnimationFrame(updateTransform)
+                        }, 300)
+                    }
+                }
             } else if (state.activeTransformMode === 'perspective' && state.selectedPoint !== null) {
                 state.maskQuadrilateral[state.selectedPoint] = { x, y }
                 const isCovered = checkMaskCoverage(state.maskQuadrilateral, state.boundaryPoints)
@@ -2750,12 +3078,13 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                     requestAnimationFrame(updateTransform)
                     saveEditorState()
                 }
-            } else if (state.selectedPoint !== null || state.selectedPrintAreaHandle !== null || state.draggedControlPoint !== null || state.selectedWarpBoxHandle !== null || state.selectedSplitHandle !== null) {
+            } else if (state.selectedPoint !== null || state.selectedPrintAreaHandle !== null || state.draggedControlPoint !== null || state.selectedWarpBoxHandle !== null || state.selectedSplitHandle !== null || state.selectedCellCorner !== null) {
                 state.selectedPoint = null
                 state.selectedPrintAreaHandle = null
                 state.draggedControlPoint = null
                 state.selectedWarpBoxHandle = null
                 state.selectedSplitHandle = null
+                state.selectedCellCorner = null
                 canvas.style.cursor = 'crosshair'
                 saveEditorState()
                 needsPerspectiveUpdate = true
@@ -2779,6 +3108,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
         state.draggedControlPoint = null
         state.splitSelectedCorner = null
         state.splitSelectedWarpCP = null
+        state.selectedCellCorner = null
         canvas.style.cursor = 'crosshair'
     })
 

@@ -253,6 +253,21 @@ export function createEditorUI(callbacks) {
   fitButtonsRow.appendChild(aabbTransformBtn)
 
   perspectiveTools.appendChild(fitButtonsRow)
+
+  // Split button for perspective
+  const splitPerspectiveBtn = document.createElement('button')
+  splitPerspectiveBtn.id = 'split-perspective-btn'
+  splitPerspectiveBtn.className = 'w-full py-1.5 text-xs text-gray-700 bg-gray-100 hover:bg-gray-200 rounded border border-gray-200 mt-2'
+  splitPerspectiveBtn.innerHTML = '<span class="text-base">✂</span> Split Box'
+  perspectiveTools.appendChild(splitPerspectiveBtn)
+
+  // Reset Cells button (clears perspectiveCells and restores original quad)
+  const resetCellsBtn = document.createElement('button')
+  resetCellsBtn.id = 'reset-cells-btn'
+  resetCellsBtn.className = 'w-full py-1.5 text-xs text-gray-700 bg-gray-100 hover:bg-gray-200 rounded border border-gray-200 mt-1'
+  resetCellsBtn.innerHTML = '<span class="text-base">↺</span> Reset Cells'
+  perspectiveTools.appendChild(resetCellsBtn)
+
   perspectiveSection.appendChild(perspectiveTools)
   transformControls.appendChild(perspectiveSection)
 
@@ -627,6 +642,8 @@ export function createEditorUI(callbacks) {
       warpingTools,
       resetEdgesBtn,
       splitBtn,
+      splitPerspectiveBtn,
+      resetCellsBtn,
       printAreaBtn,
       printAreaTools,
       resetPrintAreaBtn,
