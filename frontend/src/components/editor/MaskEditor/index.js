@@ -1187,17 +1187,21 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
             // Draw perspective split preview (dashed line when hovering)
             if (state.perspectiveSplitPreview && state.perspectiveSplitMode) {
                 const sp = state.perspectiveSplitPreview
-                const quad = state.maskQuadrilateral
+                // Use hovered cell if available, otherwise fall back to original quad
+                let cellCorners = state.maskQuadrilateral
+                if (sp.cellIndex !== undefined && state.perspectiveCells && state.perspectiveCells[sp.cellIndex]) {
+                    cellCorners = state.perspectiveCells[sp.cellIndex].corners
+                }
                 let start, end
 
                 if (sp.edge === 'left' || sp.edge === 'right') {
                     // Horizontal split - line from left edge to right edge at position V
-                    start = getPointAtUV(0, sp.position, quad)
-                    end = getPointAtUV(1, sp.position, quad)
+                    start = getPointAtUV(0, sp.position, cellCorners)
+                    end = getPointAtUV(1, sp.position, cellCorners)
                 } else {
                     // Vertical split - line from top edge to bottom edge at position U
-                    start = getPointAtUV(sp.position, 0, quad)
-                    end = getPointAtUV(sp.position, 1, quad)
+                    start = getPointAtUV(sp.position, 0, cellCorners)
+                    end = getPointAtUV(sp.position, 1, cellCorners)
                 }
 
                 ctx.save()
@@ -2570,14 +2574,34 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                         }]
                     }
 
-                    // Find which cell contains the click point and split it
-                    // For now, we split the first (or only) cell
-                    const cellToSplit = state.perspectiveCells[0]
+                    // Find which cell contains the click point
+                    // Helper function to check if point is inside a quadrilateral
+                    function isPointInQuad(px, py, corners) {
+                        // Cross product method for convex quad
+                        let sign = null
+                        for (let i = 0; i < 4; i++) {
+                            const c1 = corners[i]
+                            const c2 = corners[(i + 1) % 4]
+                            const cross = (c2.x - c1.x) * (py - c1.y) - (c2.y - c1.y) * (px - c1.x)
+                            if (sign === null) sign = cross >= 0
+                            else if ((cross >= 0) !== sign) return false
+                        }
+                        return true
+                    }
+
+                    // Use cellIndex from preview if available (after first split)
+                    // Otherwise default to first cell (which should be the only cell on first split)
+                    const cellToSplitIdx = sp.cellIndex !== undefined ? sp.cellIndex : 0
+
+                    const cellToSplit = state.perspectiveCells[cellToSplitIdx]
                     const c = cellToSplit.corners // [TL, TR, BR, BL]
+                    const parentUV = cellToSplit.uv
+
+                    let newCells = []
 
                     if (sp.edge === 'left' || sp.edge === 'right') {
                         // Horizontal split - creates TOP and BOTTOM cells
-                        // Calculate split line points (interpolated at V=pos)
+                        // Calculate split line points (interpolated at V=pos within this cell)
                         const splitLeft = {
                             x: c[0].x * (1 - pos) + c[3].x * pos,
                             y: c[0].y * (1 - pos) + c[3].y * pos
@@ -2587,6 +2611,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                             y: c[1].y * (1 - pos) + c[2].y * pos
                         }
 
+                        // Calculate new UV bounds relative to parent
+                        const vSplit = parentUV.vStart + (parentUV.vEnd - parentUV.vStart) * pos
+
                         // Top cell: TL, TR, splitRight, splitLeft
                         const topCell = {
                             corners: [
@@ -2595,7 +2622,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                                 { ...splitRight },
                                 { ...splitLeft }
                             ],
-                            uv: { uStart: 0, uEnd: 1, vStart: 0, vEnd: pos }
+                            uv: { uStart: parentUV.uStart, uEnd: parentUV.uEnd, vStart: parentUV.vStart, vEnd: vSplit }
                         }
 
                         // Bottom cell: splitLeft, splitRight, BR, BL
@@ -2606,13 +2633,13 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                                 { ...c[2] },
                                 { ...c[3] }
                             ],
-                            uv: { uStart: 0, uEnd: 1, vStart: pos, vEnd: 1 }
+                            uv: { uStart: parentUV.uStart, uEnd: parentUV.uEnd, vStart: vSplit, vEnd: parentUV.vEnd }
                         }
 
-                        state.perspectiveCells = [topCell, bottomCell]
+                        newCells = [topCell, bottomCell]
                     } else {
                         // Vertical split - creates LEFT and RIGHT cells
-                        // Calculate split line points (interpolated at U=pos)
+                        // Calculate split line points (interpolated at U=pos within this cell)
                         const splitTop = {
                             x: c[0].x * (1 - pos) + c[1].x * pos,
                             y: c[0].y * (1 - pos) + c[1].y * pos
@@ -2622,6 +2649,9 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                             y: c[3].y * (1 - pos) + c[2].y * pos
                         }
 
+                        // Calculate new UV bounds relative to parent
+                        const uSplit = parentUV.uStart + (parentUV.uEnd - parentUV.uStart) * pos
+
                         // Left cell: TL, splitTop, splitBottom, BL
                         const leftCell = {
                             corners: [
@@ -2630,7 +2660,7 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                                 { ...splitBottom },
                                 { ...c[3] }
                             ],
-                            uv: { uStart: 0, uEnd: pos, vStart: 0, vEnd: 1 }
+                            uv: { uStart: parentUV.uStart, uEnd: uSplit, vStart: parentUV.vStart, vEnd: parentUV.vEnd }
                         }
 
                         // Right cell: splitTop, TR, BR, splitBottom
@@ -2641,11 +2671,18 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                                 { ...c[2] },
                                 { ...splitBottom }
                             ],
-                            uv: { uStart: pos, uEnd: 1, vStart: 0, vEnd: 1 }
+                            uv: { uStart: uSplit, uEnd: parentUV.uEnd, vStart: parentUV.vStart, vEnd: parentUV.vEnd }
                         }
 
-                        state.perspectiveCells = [leftCell, rightCell]
+                        newCells = [leftCell, rightCell]
                     }
+
+                    // Replace the split cell with the two new cells (keeping other cells)
+                    state.perspectiveCells = [
+                        ...state.perspectiveCells.slice(0, cellToSplitIdx),
+                        ...newCells,
+                        ...state.perspectiveCells.slice(cellToSplitIdx + 1)
+                    ]
 
                     // Exit split mode
                     state.perspectiveSplitMode = false
@@ -2839,7 +2876,8 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                     }
                 }
 
-                position = Math.max(0.1, Math.min(0.9, position))
+                // Clamp position away from corners (allow very close to edge, just 2% minimum)
+                position = Math.max(0.02, Math.min(0.98, position))
 
                 if (detectedEdge) {
                     state.splitPreview = { edge: detectedEdge, position, targetPosition }
@@ -2932,10 +2970,43 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                 draw()
             } else if (state.activeTransformMode === 'perspective' && state.perspectiveSplitMode) {
                 // Detect edge hover for perspective split preview
-                const quad = state.maskQuadrilateral
-                if (quad.length !== 4) return
+                // First determine which cell/quad we're checking against
+                let targetQuad = state.maskQuadrilateral
+                let cellIndex = undefined
 
-                const { u, v } = getUVAtPoint(x, y, quad)
+                // Helper to check if point is in a quad
+                function isPointInQuad(px, py, corners) {
+                    let sign = null
+                    for (let i = 0; i < 4; i++) {
+                        const c1 = corners[i]
+                        const c2 = corners[(i + 1) % 4]
+                        const cross = (c2.x - c1.x) * (py - c1.y) - (c2.y - c1.y) * (px - c1.x)
+                        if (sign === null) sign = cross >= 0
+                        else if ((cross >= 0) !== sign) return false
+                    }
+                    return true
+                }
+
+                // If cells exist, find which cell cursor is over
+                if (state.perspectiveCells && state.perspectiveCells.length > 0) {
+                    for (let i = 0; i < state.perspectiveCells.length; i++) {
+                        if (isPointInQuad(x, y, state.perspectiveCells[i].corners)) {
+                            targetQuad = state.perspectiveCells[i].corners
+                            cellIndex = i
+                            break
+                        }
+                    }
+                    // If not in any cell, fall back to original quad
+                    if (cellIndex === undefined) {
+                        state.perspectiveSplitPreview = null
+                        draw()
+                        return
+                    }
+                }
+
+                if (targetQuad.length !== 4) return
+
+                const { u, v } = getUVAtPoint(x, y, targetQuad)
                 const edgeThreshold = 0.08
                 let detectedEdge = null
                 let position = 0
@@ -2962,11 +3033,11 @@ export const MaskEditor = ({ baseImageUrl, maskImageUrl, configJson, layers: ini
                     position = u
                 }
 
-                // Clamp position away from corners
-                position = Math.max(0.1, Math.min(0.9, position))
+                // Clamp position away from corners (allow very close to edge, just 2% minimum)
+                position = Math.max(0.02, Math.min(0.98, position))
 
                 if (detectedEdge) {
-                    state.perspectiveSplitPreview = { edge: detectedEdge, position }
+                    state.perspectiveSplitPreview = { edge: detectedEdge, position, cellIndex }
                 } else {
                     state.perspectiveSplitPreview = null
                 }

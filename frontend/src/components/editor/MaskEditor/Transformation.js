@@ -1361,7 +1361,14 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
     const displacementMapMask = mDCtx.getImageData(0, 0, baseImg.naturalWidth, baseImg.naturalHeight);
 
 
-    const type = maskControlPoints.some(cp => cp !== null) ? 'bend' : 'perspective'
+    // Use 'bend' transform if:
+    // 1. Control points exist (curved edges)
+    // 2. Warp box splits exist (split boxes)
+    // 3. Warp box is not full-size (custom warp box region)
+    const hasControlPoints = maskControlPoints.some(cp => cp !== null)
+    const hasSplits = warpBoxSplits && warpBoxSplits.length > 0
+    const hasCustomWarpBox = warpBox && (warpBox.x > 0 || warpBox.y > 0 || warpBox.w < 1 || warpBox.h < 1)
+    const type = (hasControlPoints || hasSplits || hasCustomWarpBox) ? 'bend' : 'perspective'
 
 
 
