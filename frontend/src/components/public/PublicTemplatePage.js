@@ -178,6 +178,13 @@ export function PublicTemplatePage(identifier) {
         `).join('')
       }
 
+      // Social Handling
+      // Use the current public URL which is now Server-Side Rendered (SSR) via proxy
+      // This ensures meta tags (OG, Twitter) are served correctly to crawlers.
+      const shareUrl = `${window.location.origin}/templates/${template.slug || template.id}/`
+      const url = encodeURIComponent(shareUrl)
+      const text = encodeURIComponent(`Check out this ${template.title} mockup template on Vizu!`)
+
       // Button Action
       const useBtn = container.querySelector('#use-template-btn')
       useBtn.onclick = () => {
@@ -207,13 +214,7 @@ export function PublicTemplatePage(identifier) {
         window.open(decodeURIComponent(pinUrl), '_blank')
       }
 
-      // Social Handling
-      // Use the current public URL which is now Server-Side Rendered (SSR) via proxy
-      // This ensures meta tags (OG, Twitter) are served correctly to crawlers.
-      const shareUrl = `${window.location.origin}/templates/${template.slug || template.id}/`
 
-      const url = encodeURIComponent(shareUrl)
-      const text = encodeURIComponent(`Check out this ${template.title} mockup template on Vizu!`)
 
       container.querySelector('#share-fb').onclick = () => {
         window.open(`https://www.facebook.com/sharer/sharer.php?u=${url}`, '_blank')
