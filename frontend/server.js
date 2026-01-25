@@ -31,6 +31,17 @@ console.log(`Starting frontend server...`);
 console.log(`- Port: ${PORT}`);
 console.log(`- Backend Root: ${BACKEND_URL}`);
 
+// Middleware: Enforce trailing slash for SEO routes
+// This prevents 404s from Django (which expects slashes) and prevents
+// redirects exposing the API domain.
+app.use((req, res, next) => {
+    if (req.path.startsWith('/templates') && !req.path.endsWith('/')) {
+        const query = req.url.slice(req.path.length);
+        res.redirect(301, req.path + '/' + query);
+        return;
+    }
+    next();
+});
 
 // Proxy SEO routes to Backend
 const seoProxy = createProxyMiddleware({
