@@ -208,10 +208,9 @@ export function PublicTemplatePage(identifier) {
       }
 
       // Social Handling
-      // Use backend share proxy to ensure meta tags are served correctly to crawlers
-      // Strip '/api' from the base URL if present
-      const apiBase = api.defaults.baseURL.replace(/\/api\/?$/, '')
-      const shareUrl = `${apiBase}/share/template/${template.id}/`
+      // Use the current public URL which is now Server-Side Rendered (SSR) via proxy
+      // This ensures meta tags (OG, Twitter) are served correctly to crawlers.
+      const shareUrl = `${window.location.origin}/templates/${template.slug || template.id}/`
 
       const url = encodeURIComponent(shareUrl)
       const text = encodeURIComponent(`Check out this ${template.title} mockup template on Vizu!`)
