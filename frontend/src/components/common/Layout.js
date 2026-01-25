@@ -19,7 +19,9 @@ export const Layout = (content) => {
   const logoDiv = document.createElement('div')
   logoDiv.className = 'flex items-center justify-center h-16 border-b border-slate-200 space-x-2'
   logoDiv.innerHTML = `
-    <img src="/images/logo.webp" alt="vizu.ink" class="h-16 w-auto" width="64" height="64" />
+    <a href="/">
+      <img src="/images/logo.webp" alt="vizu.ink" class="h-16 w-auto" width="64" height="64" />
+    </a>
   `
   sidebar.appendChild(logoDiv)
 
@@ -89,6 +91,7 @@ export const Layout = (content) => {
            <div class="mt-4 pt-4 border-t border-slate-100 flex flex-col space-y-1">
               <a href="#privacy-policy" class="text-[10px] text-slate-400 hover:text-slate-600 hover:underline">Privacy Policy</a>
               <a href="#terms-of-use" class="text-[10px] text-slate-400 hover:text-slate-600 hover:underline">Terms of Use</a>
+              <a href="/templates/" class="text-[10px] text-slate-400 hover:text-slate-600 hover:underline">All mockup templates</a>
            </div>
         </div>
       </div>
@@ -112,9 +115,10 @@ export const Layout = (content) => {
              Cookie Preferences
           </button>
           
-          <div class="mt-4 pt-4 border-t border-slate-100 flex justify-center space-x-4">
+          <div class="mt-4 pt-4 border-t border-slate-100 flex flex-col items-center space-y-1">
               <a href="#privacy-policy" class="text-[10px] text-slate-400 hover:text-slate-600 hover:underline">Privacy Policy</a>
               <a href="#terms-of-use" class="text-[10px] text-slate-400 hover:text-slate-600 hover:underline">Terms of Use</a>
+              <a href="/templates/" class="text-[10px] text-slate-400 hover:text-slate-600 hover:underline">All mockup templates</a>
            </div>
       </div>
     `
