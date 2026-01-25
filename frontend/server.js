@@ -30,7 +30,7 @@ app.use('/api', seoProxy); // Keep API proxying just in case
 app.use(express.static(path.join(__dirname, 'dist')));
 
 // SPA Fallback: Serve index.html for any other route
-app.get('*', (req, res) => {
+app.get(/.*/, (req, res) => {
     res.sendFile(path.join(__dirname, 'dist', 'index.html'));
 });
 
