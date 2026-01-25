@@ -826,9 +826,8 @@ export const MockupGenerator = () => {
 
   // --- HOME SHARE LOGIC ---
   try {
-    // Use backend share proxy for home
-    const apiBaseUrl = (import.meta.env.VITE_API_URL || 'http://localhost:8000/api').replace(/\/api\/?$/, '')
-    const homeShareUrl = `${apiBaseUrl}/share/home/`
+    // Use frontend URL for home sharing
+    const homeShareUrl = window.location.origin
 
     const homeUrl = encodeURIComponent(homeShareUrl)
     const homeText = encodeURIComponent(`Create professional product mockups in seconds with Vizu!`)
@@ -1935,11 +1934,10 @@ export const MockupGenerator = () => {
           return `${window.location.origin}/#templates/${identifier}`
         }
 
-        // URL for social platforms (backend proxy with proper OG tags)
+        // URL for social platforms (use SSR frontend URL)
         const getSocialShareUrl = () => {
-          const apiBaseUrl = (import.meta.env.VITE_API_URL || 'http://localhost:8000/api').replace(/\/api\/?$/, '')
           const identifier = mockup.slug || mockup.id
-          return `${apiBaseUrl}/share/template/${identifier}/`
+          return `${window.location.origin}/templates/${identifier}/`
         }
 
         const shareFbBtn = card.querySelector('.share-fb-btn')
