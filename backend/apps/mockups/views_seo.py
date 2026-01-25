@@ -4,6 +4,7 @@ from django.views.decorators.http import require_GET
 from django.conf import settings
 from .models import Mockup
 from apps.common.utils.r2 import generate_presigned_get_url
+from django.core.paginator import Paginator
 
 def get_common_styles():
     return """
@@ -42,16 +43,19 @@ def template_directory_view(request):
     """
     List all public templates to prevent orphan pages.
     """
-    # Fetch latest 100 templates for now, or paginate if needed.
-    # We list EVERYTHING to ensure crawlers find them.
-    mockups = Mockup.objects.filter(is_public=True, status='approved').order_by('-created_at')[:500]
+    # Pagination: Show 24 items per page
+    mockups_list = Mockup.objects.filter(is_public=True, status='approved').order_by('-created_at')
+    paginator = Paginator(mockups_list, 24)
+    
+    page_number = request.GET.get('page')
+    page_obj = paginator.get_page(page_number)
     
     frontend_base = getattr(settings, 'FRONTEND_URL', 'https://vizu.ink').rstrip('/')
     
     items_html = ""
-    for mockup in mockups:
+    for mockup in page_obj:
         title = mockup.seo_title or f"Mockup #{mockup.id}"
-        # Use simple image logic
+        # Use simple image logic - prefer medium for directory functionality
         img_path = mockup.medium_base_image_path or mockup.base_image_path
         img_url = generate_presigned_get_url(img_path) if img_path else f"{frontend_base}/images/placeholder.webp"
         slug = mockup.slug or str(mockup.id)
@@ -67,13 +71,24 @@ def template_directory_view(request):
         </article>
         """
 
+    # Pagination Controls
+    pagination_html = '<div style="margin-top: 40px; text-align: center;">'
+    if page_obj.has_previous():
+        pagination_html += f'<a href="?page={page_obj.previous_page_number()}" class="btn" style="margin-right: 10px;">&larr; Previous</a>'
+    
+    pagination_html += f'<span style="margin: 0 15px; color: #666;">Page {page_obj.number} of {page_obj.paginator.num_pages}</span>'
+    
+    if page_obj.has_next():
+        pagination_html += f'<a href="?page={page_obj.next_page_number()}" class="btn" style="margin-left: 10px;">Next &rarr;</a>'
+    pagination_html += '</div>'
+
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Mockup Templates Directory | Vizu</title>
-    <meta name="description" content="Browse our collection of high-quality mockups. Download free mockups for products, apparel, devices, and packaging.">
+    <meta name="description" content="Browse our collection of high-quality mockups. Download free mockups for products, apparel, devices, and packaging. Page {page_obj.number}.">
     {get_common_styles()}
 </head>
 <body>
@@ -92,6 +107,8 @@ def template_directory_view(request):
         <div class="grid">
             {items_html}
         </div>
+        
+        {pagination_html}
     </main>
     
     <footer style="margin-top: 60px; padding-top: 20px; border-top: 1px solid #eee; text-align: center; color: #666;">
@@ -119,13 +136,20 @@ def template_detail_view(request, slug):
     title = mockup.seo_title or f"Mockup #{mockup.id}"
     description = mockup.seo_description or "Create stunning product mockups with Vizu.ink. High resolution, easy to use, instantly downloadable."
     
-    # Image logic
-    image_path = mockup.upscaled_base_image_path or mockup.medium_base_image_path or mockup.base_image_path
-    image_url = generate_presigned_get_url(image_path) if image_path else ""
+    # Image logic - OPTIMIZED: Use medium image for web display to improve load speed
+    # Only use base/upscaled if medium doesn't exist
+    display_image_path = mockup.medium_base_image_path or mockup.base_image_path
+    
+    # Generate URL
+    image_url = generate_presigned_get_url(display_image_path) if display_image_path else ""
+    
+    # Ensure full absolute URL for OG tags if not already
+    # Presigned URLs are absolute (R2/S3), so we are good.
     
     # Links
     frontend_base = getattr(settings, 'FRONTEND_URL', 'https://vizu.ink').rstrip('/')
     customize_url = f"{frontend_base}/#generator?template={mockup.id}"
+    page_url = f"{frontend_base}/templates/{slug}/"
     
     # Breadcrumb
     breadcrumb_html = f"""
@@ -164,19 +188,24 @@ def template_detail_view(request, slug):
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{title} - Free Mockup Generator | Vizu</title>
     <meta name="description" content="{description}">
+    <link rel="canonical" href="{page_url}" />
     
     <!-- Open Graph -->
     <meta property="og:title" content="{title}" />
     <meta property="og:description" content="{description}" />
     <meta property="og:image" content="{image_url}" />
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content="article" />
     <meta property="og:site_name" content="Vizu Mockups" />
+    <meta property="og:url" content="{page_url}" />
     
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="{title}" />
     <meta name="twitter:description" content="{description}" />
     <meta name="twitter:image" content="{image_url}" />
+    
+    <!-- Pinterest -->
+    <meta name="pinterest-rich-pin" content="true" />
     
     {get_common_styles()}
     {structured_data}
@@ -192,7 +221,8 @@ def template_detail_view(request, slug):
         
         <div class="hero">
             <div class="hero-image">
-                <img src="{image_url}" alt="{title}" class="hero-img">
+                <!-- data-pin-media helps Pinterest pick the right image -->
+                <img src="{image_url}" alt="{title}" class="hero-img" data-pin-media="{image_url}" data-pin-description="{description}">
             </div>
             <div class="hero-content">
                 <h1>{title}</h1>

@@ -11,6 +11,18 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:8000',
         changeOrigin: true
+      },
+      '/templates': {
+        target: 'http://localhost:8000',
+        changeOrigin: true
+      },
+      '/sitemap.xml': {
+        target: 'http://localhost:8000',
+        changeOrigin: true
+      },
+      '/robots.txt': {
+        target: 'http://localhost:8000',
+        changeOrigin: true
       }
     }
   },
