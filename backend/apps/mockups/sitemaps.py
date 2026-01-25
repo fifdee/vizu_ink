@@ -14,8 +14,6 @@ class MockupSitemap(Sitemap):
         return obj.updated_at
         
     def location(self, obj):
-        # Point to the frontend hash URL for now
-        # Ideally this should be a real URL, but since it's a SPA we assume the hash logic
-        # OR if we move to History API, it would be /templates/{slug}
-        # For now, let's stick to valid URL structure that Google *can* parse if configured
-        return f"/#templates/{obj.slug}" if obj.slug else f"/#templates/{obj.id}"
+        # Point to the Django SSR landing page
+        # This returns /templates/<slug>/
+        return reverse('template_detail', kwargs={'slug': obj.slug}) if obj.slug else reverse('template_detail', kwargs={'slug': str(obj.id)})

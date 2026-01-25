@@ -1,114 +1,238 @@
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404
 from django.http import HttpResponse
 from django.views.decorators.http import require_GET
 from django.conf import settings
 from .models import Mockup
 from apps.common.utils.r2 import generate_presigned_get_url
 
+def get_common_styles():
+    return """
+    <style>
+        body { font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.6; color: #1a1a1a; max-width: 1200px; margin: 0 auto; padding: 20px; }
+        header { border-bottom: 1px solid #eee; padding-bottom: 20px; margin-bottom: 40px; display: flex; justify-content: space-between; align-items: center; }
+        h1 { font-size: 2.5rem; margin-bottom: 1rem; color: #111; }
+        .btn { display: inline-block; background: #000; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: 500; }
+        .btn:hover { background: #333; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 30px; }
+        .card { border: 1px solid #eee; border-radius: 8px; overflow: hidden; transition: transform 0.2s; }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
+        .card img { width: 100%; height: 250px; object-fit: cover; background: #f5f5f5; }
+        .card-body { padding: 16px; }
+        .card-title { font-weight: 600; margin-bottom: 8px; display: block; text-decoration: none; color: inherit; }
+        .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: start; }
+        .hero-img { width: 100%; border-radius: 12px; background: #f5f5f5; }
+        .stats { color: #666; font-size: 0.9rem; margin-top: 8px; }
+        .breadcrumb { margin-bottom: 20px; color: #666; }
+        .breadcrumb a { color: #000; text-decoration: none; }
+        @media (max-width: 768px) { .hero { grid-template-columns: 1fr; } }
+    </style>
+    """
+
 @require_GET
 def robots_txt(request):
     lines = [
         "User-agent: *",
         "Allow: /",
-        f"Sitemap: https://vizu.ink/sitemap.xml",
+        "Sitemap: https://api.vizu.ink/sitemap.xml",
     ]
     return HttpResponse("\n".join(lines), content_type="text/plain")
 
 @require_GET
-def social_share_template(request, identifier):
+def template_directory_view(request):
     """
-    Serve an HTML page with Open Graph tags for social crawlers,
-    then redirect users to the actual SPA.
+    List all public templates to prevent orphan pages.
     """
-    # Try ID then Slug
-    if identifier.isdigit():
-        mockup = get_object_or_404(Mockup, id=int(identifier), is_public=True)
-    else:
-        mockup = get_object_or_404(Mockup, slug=identifier, is_public=True)
-
-    # Prepare Data
-    title = mockup.seo_title or f"Mockup #{mockup.id}"
-    description = mockup.seo_description or "Create stunning product mockups with Vizu."
+    # Fetch latest 100 templates for now, or paginate if needed.
+    # We list EVERYTHING to ensure crawlers find them.
+    mockups = Mockup.objects.filter(is_public=True, status='approved').order_by('-created_at')[:500]
     
-    # Image logic (prioritize upscaled, then medium, then base)
-    image_path = mockup.upscaled_base_image_path or mockup.medium_base_image_path or mockup.base_image_path
-    image_url = generate_presigned_get_url(image_path) if image_path else ""
-
-    # Redirect URL (The Frontend URL)
-    frontend_base = getattr(settings, 'FRONTEND_URL', '')
-    # Remove trailing slash from base if present to avoid double slashes
-    if frontend_base.endswith('/'):
-        frontend_base = frontend_base[:-1]
+    frontend_base = getattr(settings, 'FRONTEND_URL', 'https://vizu.ink').rstrip('/')
+    
+    items_html = ""
+    for mockup in mockups:
+        title = mockup.seo_title or f"Mockup #{mockup.id}"
+        # Use simple image logic
+        img_path = mockup.medium_base_image_path or mockup.base_image_path
+        img_url = generate_presigned_get_url(img_path) if img_path else f"{frontend_base}/images/placeholder.webp"
+        slug = mockup.slug or str(mockup.id)
         
-    redirect_url = f"{frontend_base}/#generator?template={mockup.id}"
+        items_html += f"""
+        <article class="card">
+            <a href="/templates/{slug}/">
+                <img src="{img_url}" alt="{title} Mockup" loading="lazy">
+            </a>
+            <div class="card-body">
+                <a href="/templates/{slug}/" class="card-title">{title}</a>
+            </div>
+        </article>
+        """
 
     html = f"""<!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="utf-8">
-    <title>{title} | Vizu</title>
-    
-    <meta property="og:title" content="{title}" />
-    <meta property="og:description" content="{description}" />
-    <meta property="og:image" content="{image_url}" />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Vizu Mockups" />
-    
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="{title}" />
-    <meta name="twitter:description" content="{description}" />
-    <meta name="twitter:image" content="{image_url}" />
-    
-    <script>
-        window.location.href = "{redirect_url}";
-    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mockup Templates Directory | Vizu</title>
+    <meta name="description" content="Browse our collection of high-quality mockups. Download free mockups for products, apparel, devices, and packaging.">
+    {get_common_styles()}
 </head>
 <body>
-    <p>Redirecting to <a href="{redirect_url}">{title}</a>...</p>
+    <header>
+        <a href="{frontend_base}" style="font-weight:bold; font-size:1.5rem; text-decoration:none; color:#000;">Vizu.ink</a>
+        <a href="{frontend_base}/#generator" class="btn">Go to Generator</a>
+    </header>
+    
+    <main>
+        <h1>All Mockup Templates</h1>
+        <p style="margin-bottom: 30px; max-width: 600px; color: #666;">
+            Browse our extensive collection of professional mockups. 
+            Click on any template to view details and start customizing it in our free generator.
+        </p>
+        
+        <div class="grid">
+            {items_html}
+        </div>
+    </main>
+    
+    <footer style="margin-top: 60px; padding-top: 20px; border-top: 1px solid #eee; text-align: center; color: #666;">
+        <p>&copy; {2026} Vizu.ink. All rights reserved.</p>
+    </footer>
 </body>
 </html>"""
-    
+
     return HttpResponse(html)
 
 @require_GET
-def social_share_home(request):
+def template_detail_view(request, slug):
     """
-    Serve HTML for homepage social sharing.
+    SSR Landing page for a specific template.
     """
-    title = "Vizu Mockups - Create High Quality Product Mockups"
-    description = "Free online mockup generator. Create professional product mockups for your print on demand business in seconds. Thousands of high-quality templates."
+    # Try slug first, then fallback to ID if it looks like an ID (though slug param enforces string)
+    mockup = None
+    if slug.isdigit():
+        mockup = Mockup.objects.filter(id=int(slug), is_public=True).first()
     
-    # Use a generic social image from the frontend
-    frontend_base = getattr(settings, 'FRONTEND_URL', 'https://vizu.ink')
-    if frontend_base.endswith('/'):
-        frontend_base = frontend_base[:-1]
-    image_url = f"{frontend_base}/images/placeholder.webp"
-    redirect_url = f"{frontend_base}/"
+    if not mockup:
+        mockup = get_object_or_404(Mockup, slug=slug, is_public=True)
+
+    # SEO Metadata
+    title = mockup.seo_title or f"Mockup #{mockup.id}"
+    description = mockup.seo_description or "Create stunning product mockups with Vizu.ink. High resolution, easy to use, instantly downloadable."
     
+    # Image logic
+    image_path = mockup.upscaled_base_image_path or mockup.medium_base_image_path or mockup.base_image_path
+    image_url = generate_presigned_get_url(image_path) if image_path else ""
+    
+    # Links
+    frontend_base = getattr(settings, 'FRONTEND_URL', 'https://vizu.ink').rstrip('/')
+    customize_url = f"{frontend_base}/#generator?template={mockup.id}"
+    
+    # Breadcrumb
+    breadcrumb_html = f"""
+    <div class="breadcrumb">
+        <a href="{frontend_base}">Home</a> &rsaquo; 
+        <a href="/templates/">Templates</a> &rsaquo; 
+        <span>{title}</span>
+    </div>
+    """
+
+    # Structured Data (Product/ImageObject)
+    structured_data = f"""
+    <script type="application/ld+json">
+    {{
+      "@context": "https://schema.org/",
+      "@type": "ImageObject",
+      "contentUrl": "{image_url}",
+      "license": "{frontend_base}/#legal",
+      "acquireLicensePage": "{frontend_base}/#pricing",
+      "creditText": "Vizu.ink Mockups",
+      "creator": {{
+        "@type": "Organization",
+        "name": "Vizu"
+      }},
+      "copyrightNotice": "Vizu",
+      "name": "{title}",
+      "description": "{description}"
+    }}
+    </script>
+    """
+
     html = f"""<!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="utf-8">
-    <title>{title}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{title} - Free Mockup Generator | Vizu</title>
+    <meta name="description" content="{description}">
     
+    <!-- Open Graph -->
     <meta property="og:title" content="{title}" />
     <meta property="og:description" content="{description}" />
     <meta property="og:image" content="{image_url}" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Vizu Mockups" />
     
+    <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="{title}" />
     <meta name="twitter:description" content="{description}" />
     <meta name="twitter:image" content="{image_url}" />
     
-    <script>
-        window.location.href = "{redirect_url}";
-    </script>
+    {get_common_styles()}
+    {structured_data}
 </head>
 <body>
-    <p>Redirecting to <a href="{redirect_url}">Vizu Mockups</a>...</p>
+    <header>
+        <a href="/templates/" style="font-weight:bold; font-size:1.5rem; text-decoration:none; color:#000;">Vizu.ink</a>
+        <a href="{customize_url}" class="btn">Customize This Mockup</a>
+    </header>
+    
+    <main>
+        {breadcrumb_html}
+        
+        <div class="hero">
+            <div class="hero-image">
+                <img src="{image_url}" alt="{title}" class="hero-img">
+            </div>
+            <div class="hero-content">
+                <h1>{title}</h1>
+                <p style="font-size: 1.1rem; color: #444; margin-bottom: 2rem;">
+                    {description}
+                </p>
+                
+                <div style="background:#f9f9f9; padding:20px; border-radius:8px; margin-bottom:20px;">
+                    <h3 style="margin-top:0;">Mockup Details</h3>
+                    <ul style="padding-left:20px; color:#555;">
+                        <li>High Resolution</li>
+                        <li>Instant Browser Formatting</li>
+                        <li>No Photoshop Required</li>
+                        <li>Tags: {', '.join(mockup.tags) if mockup.tags else 'Product, Design, Mockup'}</li>
+                    </ul>
+                </div>
+                
+                <a href="{customize_url}" class="btn" style="width:100%; text-align:center; box-sizing:border-box;">
+                    Start Customizing Now &rarr;
+                </a>
+                <p class="stats">
+                    Create professional product shots in seconds with our AI-powered generator.
+                </p>
+            </div>
+        </div>
+        
+        <div style="margin-top: 80px;">
+            <h2>More Templates</h2>
+            <p>Explore other popular mockups from our collection.</p>
+            <div style="margin-top: 20px;">
+                <a href="/templates/" style="color:#000; font-weight:600;">View All Templates &rarr;</a>
+            </div>
+        </div>
+    </main>
+    
+    <footer style="margin-top: 60px; padding-top: 20px; border-top: 1px solid #eee; text-align: center; color: #666;">
+        <p>&copy; {2026} Vizu.ink. All rights reserved.</p>
+    </footer>
 </body>
 </html>"""
 
     return HttpResponse(html)
+

@@ -10,7 +10,7 @@ from django.http import JsonResponse
 
 from django.contrib.sitemaps.views import sitemap
 from apps.mockups.sitemaps import MockupSitemap
-from apps.mockups.views_seo import robots_txt, social_share_template, social_share_home
+from apps.mockups.views_seo import robots_txt, template_detail_view, template_directory_view
 
 
 def health_check(request):
@@ -32,8 +32,8 @@ urlpatterns = [
     # SEO
     path('sitemap.xml', sitemap, {'sitemaps': sitemaps}, name='django.contrib.sitemaps.views.sitemap'),
     path('robots.txt', robots_txt, name='robots_txt'),
-    path('share/template/<str:identifier>/', social_share_template, name='social_share_template'),
-    path('share/home/', social_share_home, name='social_share_home'),
+    path('templates/', template_directory_view, name='template_directory'),
+    path('templates/<slug:slug>/', template_detail_view, name='template_detail'),
 
     # trigger reload
     path('admin/', admin.site.urls),
