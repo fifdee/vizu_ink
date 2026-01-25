@@ -210,7 +210,11 @@ export function PublicTemplatePage(identifier) {
       }
 
       container.querySelector('#share-pin').onclick = () => {
-        const pinUrl = encodeURIComponent(`https://pinterest.com/pin/create/button/?url=${encodeURIComponent(shareUrl)}&media=${encodeURIComponent(template.image_url)}&description=${encodeURIComponent(template.description || template.title)}`)
+        const pinDesc = template.description
+          ? `${template.title} - ${template.description}`
+          : template.title
+
+        const pinUrl = encodeURIComponent(`https://pinterest.com/pin/create/button/?url=${encodeURIComponent(shareUrl)}&media=${encodeURIComponent(template.image_url)}&description=${encodeURIComponent(pinDesc)}`)
         window.open(decodeURIComponent(pinUrl), '_blank')
       }
 
