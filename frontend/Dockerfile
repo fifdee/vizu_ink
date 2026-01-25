@@ -24,14 +24,20 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-# Install serve globally
-RUN npm install -g serve
+# Copy package files for production deps
+COPY package*.json ./
+
+# Install production dependencies (Express, Proxy)
+RUN npm ci --only=production
 
 # Copy built files from build stage
 COPY --from=build /app/dist ./dist
 
+# Copy server script
+COPY server.js .
+
 # Expose port (Railway will override with PORT env var)
 EXPOSE 3000
 
-# Use shell form to expand PORT variable; default to 3000 if not set
-CMD serve dist -s -l ${PORT:-3000}
+# Start Express server
+CMD ["node", "server.js"]
