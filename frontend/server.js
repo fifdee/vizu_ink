@@ -31,9 +31,7 @@ console.log(`Starting frontend server...`);
 console.log(`- Port: ${PORT}`);
 console.log(`- Backend Root: ${BACKEND_URL}`);
 
-// Middleware: Enforce trailing slash for SEO routes
-// This prevents 404s from Django (which expects slashes) and prevents
-// redirects exposing the API domain.
+// Middleware: Enforce trailing slash for SEO routes (Templates)
 app.use((req, res, next) => {
     if (req.path.startsWith('/templates') && !req.path.endsWith('/')) {
         const query = req.url.slice(req.path.length);
@@ -43,17 +41,28 @@ app.use((req, res, next) => {
     next();
 });
 
-// Proxy SEO routes to Backend
+// Proxy Configuration
 const seoProxy = createProxyMiddleware({
     target: BACKEND_URL,
     changeOrigin: true,
-    logger: console
+    logger: console,
+    // Ensure we don't verify SSL if internal/self-signed (optional, but safe for some setups)
+    secure: false
 });
 
-app.use('/templates', seoProxy);
-app.use('/sitemap.xml', seoProxy);
-app.use('/robots.txt', seoProxy);
-app.use('/api', seoProxy); // Keep API proxying just in case
+// Custom Proxy Routing to prevent path stripping
+app.use((req, res, next) => {
+    const path = req.path;
+    const shouldProxy = path.startsWith('/templates') ||
+        path.startsWith('/api') ||
+        path === '/sitemap.xml' ||
+        path === '/robots.txt';
+
+    if (shouldProxy) {
+        return seoProxy(req, res, next);
+    }
+    next();
+});
 
 // Serve Static Files
 app.use(express.static(path.join(__dirname, 'dist')));
