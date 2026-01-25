@@ -8,11 +8,29 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:8000';
+
+// Determine Backend URL
+// Prioritize BACKEND_URL, fallback to VITE_API_URL (stripping /api if present), then localhost
+let backendUrl = process.env.BACKEND_URL || process.env.VITE_API_URL || 'http://localhost:8000';
+
+// If URL ends with /api, strip it to get the root (because templates are at root)
+if (backendUrl.endsWith('/api')) {
+    backendUrl = backendUrl.slice(0, -4);
+} else if (backendUrl.endsWith('/api/')) {
+    backendUrl = backendUrl.slice(0, -5);
+}
+
+// Remove trailing slash if present for consistency
+if (backendUrl.endsWith('/')) {
+    backendUrl = backendUrl.slice(0, -1);
+}
+
+const BACKEND_URL = backendUrl;
 
 console.log(`Starting frontend server...`);
 console.log(`- Port: ${PORT}`);
-console.log(`- Backend: ${BACKEND_URL}`);
+console.log(`- Backend Root: ${BACKEND_URL}`);
+
 
 // Proxy SEO routes to Backend
 const seoProxy = createProxyMiddleware({
