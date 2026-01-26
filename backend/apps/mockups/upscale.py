@@ -22,7 +22,7 @@ def process_upscale_task(mockup_id):
             return
             
         mockup.upscale_status = 'processing'
-        mockup.save()
+        mockup.save(update_fields=['upscale_status'])
 
         print(f"[Upscale] Starting (Fal.ai) for Mockup {mockup_id}...")
 
@@ -139,7 +139,7 @@ def process_upscale_task(mockup_id):
             # Update DB
             mockup.upscaled_base_image_path = upscaled_path
             mockup.upscale_status = 'upscaled'
-            mockup.save()
+            mockup.save(update_fields=['upscaled_base_image_path', 'upscale_status'])
             print(f"[Upscale] Complete for Mockup {mockup_id}")
         else:
             raise Exception("Failed to upload upscaled image to R2")
@@ -149,6 +149,6 @@ def process_upscale_task(mockup_id):
         try:
             m = Mockup.objects.get(id=mockup_id)
             m.upscale_status = 'failed' 
-            m.save()
+            m.save(update_fields=['upscale_status'])
         except:
             pass

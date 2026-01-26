@@ -880,7 +880,7 @@ class GenerateTagsAPIView(APIView):
             mockup.tags = tags
             mockup.seo_title = seo_title
             mockup.seo_description = seo_description
-            mockup.save() # This will trigger slug generation
+            mockup.save(update_fields=['tags', 'seo_title', 'seo_description', 'slug']) # This will trigger slug generation
 
             return Response({
                 'tags': tags,
@@ -1038,12 +1038,12 @@ def process_auto_mask_task(mockup_id, masking_products):
         # but Django usually handles thread connections fine.
         mockup = Mockup.objects.get(id=mockup_id)
         mockup.auto_mask_status = 'processing'
-        mockup.save()
+        mockup.save(update_fields=['auto_mask_status'])
 
         if not mockup.base_image_path:
              print(f"Błąd: Mockup {mockup_id} nie ma obrazu bazowego")
              mockup.auto_mask_status = 'failed'
-             mockup.save()
+             mockup.save(update_fields=['auto_mask_status'])
              return
 
         # 1. Download Base Image
@@ -1174,7 +1174,7 @@ def process_auto_mask_task(mockup_id, masking_products):
                 print("No masks detected for any product")
                 mockup.auto_mask_status = 'failed'
                 mockup.layers.all().delete()
-                mockup.save()
+                mockup.save(update_fields=['auto_mask_status'])
                 return
             
             print(f"DEBUG: Total masks collected: {len(all_mask_files)}")
@@ -1222,19 +1222,19 @@ def process_auto_mask_task(mockup_id, masking_products):
                     print(f"DEBUG: Created layer {i} for product: {product_name}")
                 
                 mockup.auto_mask_status = 'completed'
-                mockup.save()
+                mockup.save(update_fields=['auto_mask_status'])
                 
             except Exception as e:
                 print(f"Auto Mask Inner Error: {e}")
                 mockup.auto_mask_status = 'failed'
-                mockup.save()
+                mockup.save(update_fields=['auto_mask_status'])
 
     except Exception as e:
         print(f"Process Auto Mask Task Error: {e}")
         try:
              mockup = Mockup.objects.get(id=mockup_id)
              mockup.auto_mask_status = 'failed'
-             mockup.save()
+             mockup.save(update_fields=['auto_mask_status'])
         except:
              pass
 
