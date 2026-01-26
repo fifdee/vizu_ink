@@ -1690,7 +1690,14 @@ export const MockupGenerator = () => {
 
     // Also dismiss on link click (navigation happens via hash change, but we need to clean up this manual DOM element)
     modal.querySelectorAll('a').forEach(link => {
-      link.addEventListener('click', () => modal.remove())
+      link.addEventListener('click', (e) => {
+        // Prevent default to ensure we clean up first
+        e.preventDefault()
+        modal.remove()
+        // Manual navigation
+        const target = link.getAttribute('href')
+        if (target) window.location.hash = target
+      })
     })
 
     document.body.appendChild(modal)
