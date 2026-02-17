@@ -198,6 +198,7 @@ import requests
 import boto3
 import json
 import uuid
+import re
 import threading
 import base64
 import random
@@ -617,14 +618,17 @@ def process_generation_task(task_id, prompt, turnstile_token, remote_ip, skip_en
             rw_body = [
                 {
                     "taskType": "imageInference",
-                    "taskUUID": str(uuid.uuid4()),
-                    "modelId": "runware:z-image@turbo", 
-                    "positivePrompt": refactored_prompt,
-                    "steps": 9,
-                    "CFGScale": 0,
+                    "numberResults": 1,
+                    "outputFormat": "JPEG",
                     "width": 1024,
                     "height": 1024,
-                    "numberResults": 1
+                    "includeCost": true,
+                    "outputType": [
+                    "URL"
+                    ],
+                    "model": "openai:4@1",
+                    "positivePrompt": "beautiful-looking \"Happy birthday!\" text",
+                    "taskUUID": str(uuid.uuid4())
                 }
             ]
 
@@ -744,9 +748,95 @@ class GetGenerationStatusAPIView(APIView):
             return Response({'error': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
 
 
+def generate_tags_with_gemini(mockup_id):
+    """
+    Standalone function to generate tags, SEO title, description, and slug
+    for a mockup using Gemini Vision. Can be called from API views or
+    management commands.
+    
+    Returns dict with 'tags', 'seo_title', 'seo_description', 'slug'.
+    Raises Exception on failure.
+    """
+    from google import genai
+    from google.genai import types
+
+    mockup = Mockup.objects.get(id=mockup_id)
+    if not mockup.base_image_path:
+        raise Exception('Mockup has no base image.')
+
+    # Read image from R2
+    s3 = boto3.client(
+        's3',
+        endpoint_url=settings.R2_ENDPOINT_URL,
+        aws_access_key_id=settings.R2_ACCESS_KEY_ID,
+        aws_secret_access_key=settings.R2_SECRET_ACCESS_KEY,
+        config=boto3.session.Config(signature_version='s3v4'),
+        region_name='auto'
+    )
+
+    response = s3.get_object(Bucket=settings.R2_BUCKET_NAME, Key=mockup.base_image_path)
+    image_data = response['Body'].read()
+
+    user_prompt = """Analyze this product mockup image to generate SEO metadata for a "Mockup Generator" website.
+
+IMPORTANT: This image may contain MULTIPLE products (e.g., a person wearing a t-shirt while holding a mug). 
+Carefully identify ALL distinct products that could have designs printed on them and include tags for EACH product.
+
+Return a JSON object with the following fields:
+1. "tags": A comprehensive list of 15-25 relevant keywords covering ALL products seen. For each product include its type, style, color, material. Also include general terms like the setting, mood, and use cases. Example for an image with t-shirt AND mug: ["t-shirt", "tee", "apparel", "mug", "cup", "drinkware", "coffee", "combo", "bundle", "white", "casual", "lifestyle", "model", "POD", "print on demand", "dropshipping", "mockup"]. Be thorough and include every distinct product.
+2. "seo_title": A catchy, SEO-friendly title mentioning ALL main products. Max 60 chars. Example: "T-Shirt and Mug Mockup Bundle - Lifestyle Scene"
+3. "seo_description": A description for search results covering all products shown. Max 160 chars.
+
+Ensure the output is valid JSON. Do not include markdown formatting like ```json.
+"""
+
+    # Use Gemini Vision
+    client = genai.Client(api_key=settings.GOOGLE_GEMINI_API_KEY)
+    image_part = types.Part.from_bytes(data=image_data, mime_type="image/png")
+
+    gemini_response = client.models.generate_content(
+        model="gemini-3-flash-preview",
+        contents=[
+            image_part,
+            user_prompt
+        ],
+    )
+
+    result_text = gemini_response.text.strip()
+    print(f"[Gemini Tags] Raw response: {result_text}")
+
+    # Remove markdown code blocks if present
+    if result_text.startswith('```'):
+        result_text = re.sub(r'^```(?:json)?\s*', '', result_text)
+        result_text = re.sub(r'\s*```$', '', result_text)
+
+    json_match = re.search(r'\{.*\}', result_text, re.DOTALL)
+    if not json_match:
+        raise Exception(f"No JSON found in Gemini response: {result_text[:200]}")
+
+    data = json.loads(json_match.group(0))
+
+    tags = data.get('tags', [])
+    seo_title = data.get('seo_title', '')
+    seo_description = data.get('seo_description', '')
+
+    # Save to Mockup
+    mockup.tags = tags
+    mockup.seo_title = seo_title
+    mockup.seo_description = seo_description
+    mockup.save(update_fields=['tags', 'seo_title', 'seo_description', 'slug'])
+
+    return {
+        'tags': tags,
+        'seo_title': seo_title,
+        'seo_description': seo_description,
+        'slug': mockup.slug
+    }
+
+
 class GenerateTagsAPIView(APIView):
     """
-    Analyzes the mockup image using Bedrock Nova Lite to generate:
+    Analyzes the mockup image using Gemini Vision to generate:
     1. Tags
     2. SEO Title
     3. SEO Description
@@ -760,135 +850,13 @@ class GenerateTagsAPIView(APIView):
             return Response({'error': 'Mockup ID is required.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            mockup = Mockup.objects.get(id=mockup_id)
+            Mockup.objects.get(id=mockup_id)
         except Mockup.DoesNotExist:
             return Response({'error': 'Mockup not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        if not mockup.base_image_path:
-             return Response({'error': 'Mockup has no base image.'}, status=status.HTTP_400_BAD_REQUEST)
-
         try:
-            # Read image from R2
-            s3 = boto3.client(
-                's3',
-                endpoint_url=settings.R2_ENDPOINT_URL,
-                aws_access_key_id=settings.R2_ACCESS_KEY_ID,
-                aws_secret_access_key=settings.R2_SECRET_ACCESS_KEY,
-                config=boto3.session.Config(signature_version='s3v4'),
-                region_name='auto'
-            )
-
-            try:
-                response = s3.get_object(Bucket=settings.R2_BUCKET_NAME, Key=mockup.base_image_path)
-                image_data = response['Body'].read()
-            except Exception as e:
-                return Response({'error': f'Failed to fetch image from R2: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-            import base64
-            encoded_image = base64.b64encode(image_data).decode('utf-8')
-            
-            # Get format from request or extension
-            ext = request.data.get('image_format')
-            if not ext:
-                import os
-                ext = os.path.splitext(mockup.base_image_path)[1].lower().replace('.', '')
-            
-            if ext == 'jpg': ext = 'jpeg'
-            if ext not in ['jpeg', 'png', 'gif', 'webp']: ext = 'jpeg' # Fallback
-
-            bedrock = boto3.client(
-                service_name='bedrock-runtime',
-                region_name=settings.AWS_REGION_NAME,
-                aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
-                aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY
-            )
-
-            user_prompt = """
-            Analyze this product mockup image to generate SEO metadata for a "Mockup Generator" website.
-            
-            IMPORTANT: This image may contain MULTIPLE products (e.g., a person wearing a t-shirt while holding a mug). 
-            Carefully identify ALL distinct products that could have designs printed on them and include tags for EACH product.
-            
-            Return a JSON object with the following fields:
-            1. "tags": A comprehensive list of 15-25 relevant keywords covering ALL products seen. For each product include its type, style, color, material. Also include general terms like the setting, mood, and use cases. Example for an image with t-shirt AND mug: ["t-shirt", "tee", "apparel", "mug", "cup", "drinkware", "coffee", "combo", "bundle", "white", "casual", "lifestyle", "model", "POD", "print on demand", "dropshipping", "mockup"]. Be thorough and include every distinct product.
-            2. "seo_title": A catchy, SEO-friendly title mentioning ALL main products. Max 60 chars. Example: "T-Shirt and Mug Mockup Bundle - Lifestyle Scene"
-            3. "seo_description": A description for search results covering all products shown. Max 160 chars.
-            
-            Ensure the output is valid JSON. Do not include markdown formatting like ```json.
-            """
-
-            # Nova Lite model ID
-            model_id = "amazon.nova-lite-v1:0"
-            
-            # Prepare payload
-            def get_payload(fmt):
-                return json.dumps({
-                    "inferenceConfig": {
-                        "max_new_tokens": 1000
-                    },
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": [
-                                {"image": {"format": fmt, "source": {"bytes": encoded_image}}},
-                                {"text": user_prompt}
-                            ]
-                        }
-                    ]
-                })
-
-            try:
-                response = bedrock.invoke_model(
-                    modelId=model_id,
-                    body=get_payload(ext)
-                )
-            except bedrock.exceptions.ValidationException as e:
-                # Handle format mismatch logic
-                error_msg = str(e)
-                if "detected file MIME type" in error_msg:
-                    import re
-                    match = re.search(r"detected file MIME type image/(\w+)", error_msg)
-                    if match:
-                        detected_ext = match.group(1)
-                        if detected_ext == 'jpg': detected_ext = 'jpeg'
-                        print(f"Format mismatch detected. Retrying with {detected_ext}...")
-                        response = bedrock.invoke_model(
-                            modelId=model_id,
-                            body=get_payload(detected_ext)
-                        )
-                    else:
-                        raise e
-                else:
-                    raise e
-
-            response_body = json.loads(response.get('body').read())
-            content_text = response_body.get('output', {}).get('message', {}).get('content', [])[0].get('text', '').strip()
-            
-            # Remove potential markdown code blocks
-            if content_text.startswith('```json'):
-                content_text = content_text[7:]
-            if content_text.endswith('```'):
-                content_text = content_text[:-3]
-            
-            data = json.loads(content_text.strip())
-            
-            tags = data.get('tags', [])
-            seo_title = data.get('seo_title', '')
-            seo_description = data.get('seo_description', '')
-            
-            # Save to Mockup
-            mockup.tags = tags
-            mockup.seo_title = seo_title
-            mockup.seo_description = seo_description
-            mockup.save(update_fields=['tags', 'seo_title', 'seo_description', 'slug']) # This will trigger slug generation
-
-            return Response({
-                'tags': tags,
-                'seo_title': seo_title,
-                'seo_description': seo_description,
-                'slug': mockup.slug
-            })
-
+            result = generate_tags_with_gemini(mockup_id)
+            return Response(result)
         except Exception as e:
             print(f"SEO Data Generation Error: {e}")
             return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

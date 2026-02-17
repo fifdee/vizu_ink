@@ -277,6 +277,10 @@ REPLICATE_API_KEY = config('VIZU_REPLICATE_API_KEY', default='')
 FAL_API_KEY = config('VIZU_FAL_API_KEY', default='')
 GOOGLE_GEMINI_API_KEY = config('VIZU_GOOGLE_API_KEY', default='')
 
+# Generator Script Settings (for automated template creation)
+GENERATOR_ADMIN_EMAIL = config('GENERATOR_ADMIN_EMAIL', default='')
+GENERATOR_ADMIN_PASSWORD = config('GENERATOR_ADMIN_PASSWORD', default='')
+
 # Cloudflare R2 Settings
 R2_ACCOUNT_ID = config('VIZU_R2_ACCOUNT_ID', default='')
 R2_ACCESS_KEY_ID = config('VIZU_R2_ACCESS_KEY_ID', default='')
