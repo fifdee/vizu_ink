@@ -6,8 +6,10 @@ import { showToast } from '../../utils/toast.js'
 import { showConfirm } from '../../utils/confirm.js'
 
 import { isAdmin } from '../../services/auth.js'
+import { createTemplatePreviewLoader } from '../../services/templatePreview.js'
 
 export const MyTemplates = () => {
+  const attachPreview = createTemplatePreviewLoader()
   const container = document.createElement('div')
   container.className = 'w-full px-4 sm:px-6 lg:px-8 py-8 h-full overflow-y-auto'
 
@@ -50,39 +52,37 @@ export const MyTemplates = () => {
   loadMoreBtn.innerHTML = `<button class="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">Load More Templates</button>`
 
   let nextPageUrl = null
+  const updatePagination = next => {
+    nextPageUrl = next
+    loadMoreBtn.classList.toggle('hidden', !next)
+  }
 
   loadMoreBtn.querySelector('button').onclick = async () => {
-    if (nextPageUrl) {
+    if (nextPageUrl && !loadMoreBtn.querySelector('button').disabled) {
       const btn = loadMoreBtn.querySelector('button')
       const originalContent = btn.innerHTML
       btn.disabled = true
       btn.innerHTML = `<div class="flex items-center justify-center"><div class="animate-spin rounded-full h-4 w-4 border-b-2 border-primary-600 mr-2"></div> Loading...</div>`
 
-      await loadMockups(mockupsGrid, nextPageUrl, false)
+      await loadMockups(mockupsGrid, nextPageUrl, false, updatePagination, attachPreview)
 
       btn.disabled = false
       btn.innerHTML = originalContent
     }
   }
 
-  loadMockups(mockupsGrid, null, true, (next) => {
-    nextPageUrl = next
-    if (next) {
-      loadMoreBtn.classList.remove('hidden')
-      mockupsGrid.appendChild(loadMoreBtn)
-    } else {
-      loadMoreBtn.classList.add('hidden')
-    }
-  })
+  loadMockups(mockupsGrid, null, true, updatePagination, attachPreview)
 
   container.appendChild(header)
   container.appendChild(mockupsGrid)
+  container.appendChild(loadMoreBtn)
 
   return container
 }
 
-async function loadMockups(grid, url = null, reset = true, onNextPage = null) {
+async function loadMockups(grid, url, reset, onNextPage, attachPreview) {
   try {
+    grid.querySelector('[data-load-error]')?.remove()
     // If reset, clear grid but keep loading spinner if it was there (or re-add it)
     if (reset) {
       grid.innerHTML = ''
@@ -96,10 +96,6 @@ async function loadMockups(grid, url = null, reset = true, onNextPage = null) {
 
     if (reset) {
       grid.innerHTML = ''
-    } else {
-      // Remove load more button temporarily if it's inside grid (it is)
-      const btn = grid.querySelector('.col-span-full.text-center.py-8')
-      if (btn) btn.remove()
     }
 
     if (mockups.results.length === 0 && reset) {
@@ -123,31 +119,23 @@ async function loadMockups(grid, url = null, reset = true, onNextPage = null) {
       if (emptyCreateBtn) {
         emptyCreateBtn.onclick = (e) => createNewMockup(emptyCreateBtn, e)
       }
-      if (onNextPage) onNextPage(null)
+      onNextPage(null)
       return
     }
 
     mockups.results.forEach(mockup => {
-      const card = createMockupCard(mockup)
+      const card = createMockupCard(mockup, attachPreview)
       grid.appendChild(card)
     })
 
-    if (onNextPage) {
-      // Ensure relative path if needed, remove host AND /api prefix (axios adds baseURL)
-      let next = mockups.next
-      if (next) {
-        next = next.replace('http://localhost:8000', '')
-        // Remove /api prefix since axios baseURL already includes it
-        if (next.startsWith('/api/')) {
-          next = next.substring(4) // Remove '/api'
-        }
-      }
-      onNextPage(next)
-    }
+    // The API service normalizes pagination URLs for both public and admin lists.
+    onNextPage(mockups.next)
 
   } catch (error) {
     if (reset) grid.innerHTML = ''
     const errorDiv = document.createElement('div')
+    errorDiv.dataset.loadError = ''
+    errorDiv.setAttribute('role', 'alert')
     errorDiv.className = 'col-span-full bg-red-50 border border-red-200 rounded-md p-4 text-center text-red-600'
     errorDiv.textContent = `Failed to load mockups: ${error.message}`
     grid.appendChild(errorDiv)
@@ -175,7 +163,7 @@ async function createNewMockup(btnElement, e) {
   }
 }
 
-function createMockupCard(mockup) {
+function createMockupCard(mockup, attachPreview) {
   const card = document.createElement('div')
   card.className = 'group bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col relative hover:z-10'
 
@@ -183,7 +171,7 @@ function createMockupCard(mockup) {
   imgContainer.className = 'relative bg-gray-100 overflow-hidden w-full pt-[100%] rounded-t-xl'
 
   const img = document.createElement('img')
-  const imgSrc = mockup.thumbnail || mockup.base_image_url
+  const imgSrc = mockup.thumbnail_url || mockup.base_image_url
 
   // Check if Draft (no image or no mask)
   let isDraft = false
@@ -220,7 +208,6 @@ function createMockupCard(mockup) {
     spinner.innerHTML = '<div class="animate-spin rounded-full h-8 w-8 border-4 border-gray-200 border-t-primary-600"></div>'
     imgContainer.appendChild(spinner)
 
-    img.src = imgSrc
     img.alt = `Mockup ${mockup.id}`
     img.crossOrigin = 'anonymous'
     img.className = 'absolute inset-0 w-full h-full object-contain opacity-0 transition-opacity duration-300 z-10'
@@ -229,18 +216,20 @@ function createMockupCard(mockup) {
       spinner.classList.add('hidden')
     }
     img.onerror = () => {
+      if (img.getAttribute('src') !== mockup.base_image_url && mockup.base_image_url) {
+        img.src = mockup.base_image_url
+        return
+      }
       spinner.classList.add('hidden')
     }
+    img.src = imgSrc
     imgContainer.appendChild(img)
 
-    if (mockup.preview_thumbnail_url) {
-      const hoverImg = document.createElement('img')
-      hoverImg.src = mockup.preview_thumbnail_url
-      hoverImg.alt = `Mockup ${mockup.id} Preview`
-      hoverImg.crossOrigin = 'anonymous'
-      hoverImg.className = 'absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-10'
-      imgContainer.appendChild(hoverImg)
-    }
+    const hoverImg = document.createElement('img')
+    hoverImg.alt = `Mockup ${mockup.id} Preview`
+    hoverImg.crossOrigin = 'anonymous'
+    hoverImg.className = 'placeholder-overlay hidden absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none z-10'
+    imgContainer.appendChild(hoverImg)
   } else {
     const placeholder = document.createElement('div')
     placeholder.className = 'absolute inset-0 flex flex-col items-center justify-center bg-gray-50 text-gray-300'
@@ -442,6 +431,7 @@ function createMockupCard(mockup) {
 
   card.appendChild(imgContainer)
   card.appendChild(content)
+  if (imgSrc) attachPreview(card, mockup)
 
   return card
 }
