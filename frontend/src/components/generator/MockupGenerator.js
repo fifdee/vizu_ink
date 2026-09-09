@@ -7,6 +7,7 @@ import { getPublicMockups, getPublicMockupDetail, toggleFavorite, approveMockup,
 import { isAuthenticated, getUserRole } from '../../services/auth.js'
 import { BatchProcessor } from '../../services/BatchProcessor.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
+import { createTemplatePreviewLoader } from '../../services/templatePreview.js'
 import { transformEngine } from '../../services/transformEngine.js'
 import { generationHistory } from '../../services/GenerationHistoryService.js'
 import { ensureResolution } from '../../services/ResolutionHelper.js'
@@ -15,6 +16,7 @@ import { getSubscriptionStatus } from '../../services/subscription.js'
 import JSZip from 'jszip'
 
 export const MockupGenerator = () => {
+  const attachTemplatePreview = createTemplatePreviewLoader()
   // Main Container
   const container = document.createElement('div')
   container.className = 'flex flex-col lg:flex-row h-full w-full bg-gray-50 overflow-y-auto lg:overflow-hidden'
@@ -1819,13 +1821,13 @@ export const MockupGenerator = () => {
                 <div class="absolute inset-0 flex items-center justify-center z-0">
                     <div class="animate-spin rounded-full h-8 w-8 border-4 border-gray-200 border-t-primary-600"></div>
                 </div>
-                <img src="${mockup.thumbnail || mockup.base_image_url}" crossorigin="anonymous" 
+                <img src="${mockup.thumbnail_url || mockup.base_image_url}" crossorigin="anonymous" 
                     class="absolute inset-0 w-full h-full object-contain z-10 opacity-0 transition-opacity duration-300" 
                     id="preview-${cardId}"
                     onload="this.classList.remove('opacity-0'); this.previousElementSibling.classList.add('hidden')"
                     onerror="this.previousElementSibling.classList.add('hidden')" />
                 
-                <img src="${mockup.preview_thumbnail_url || '/images/placeholder.webp'}" crossorigin="anonymous" class="placeholder-overlay absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none z-10" />
+                <img alt="Mockup preview" crossorigin="anonymous" class="hidden placeholder-overlay absolute inset-0 w-full h-full object-contain opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none z-10" />
 
                 <div class="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-2 z-20">
                     <!-- Share Button (Dropdown) -->
@@ -1901,6 +1903,8 @@ export const MockupGenerator = () => {
                 ${showBadge ? `<div class="absolute top-2 left-2 z-30"><span class="px-2 py-1 text-xs font-medium rounded-full ${isMix ? 'bg-indigo-100 text-indigo-700' : 'bg-gray-100 text-gray-600'}">${badgeLabel}</span></div>` : ''}
             </div>
   `
+
+        attachTemplatePreview(card, mockup)
 
         // Share Logic
         const shareCopyBtn = card.querySelector('.share-copy-btn')
