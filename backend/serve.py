@@ -6,6 +6,15 @@ import sys
 import time
 
 
+def commerce_worker_enabled(environ=None):
+    """Shared images must not claim jobs without the commerce service's secrets."""
+    environ = os.environ if environ is None else environ
+    return all(environ.get(name, '').strip() for name in (
+        'ETSY_API_KEY', 'ETSY_SHARED_SECRET', 'ETSY_TOKEN_ENCRYPTION_KEY',
+        'ETSY_PRIVATE_BUCKET_NAME',
+    ))
+
+
 def main():
     processes = []
     stopping = False
@@ -17,7 +26,10 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
-        processes.append(subprocess.Popen([sys.executable, 'manage.py', 'commerce_worker']))
+        if commerce_worker_enabled():
+            processes.append(subprocess.Popen([sys.executable, 'manage.py', 'commerce_worker']))
+        else:
+            print('Commerce worker disabled: this service has no complete Etsy/private storage configuration.', flush=True)
         processes.append(subprocess.Popen([
             sys.executable, '-m', 'gunicorn', 'mockup_generator.wsgi:application',
             '--bind', f"0.0.0.0:{os.environ.get('PORT', '8000')}",

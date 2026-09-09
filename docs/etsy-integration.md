@@ -56,7 +56,7 @@ python manage.py collectstatic --noinput
 python serve.py
 ```
 
-`serve.py` uruchamia Gunicorn na `$PORT` (domyślnie 8000) oraz proces kolejki `commerce_worker`. Docker, Procfile i Railway korzystają z tego samego punktu startu. Gdy któryś proces zakończy się błędem, usługa kończy się z błędem, aby nadzorca wdrożenia mógł ją zrestartować. Railway wykonuje migracje przez `preDeployCommand`, po buildzie i przed uruchomieniem aplikacji. Dla wielu instancji należy użyć PostgreSQL; lokalny SQLite nadaje się do jednej instancji.
+`serve.py` uruchamia Gunicorn na `$PORT` (domyślnie 8000). Proces kolejki `commerce_worker` uruchamia tylko wtedy, gdy środowisko usługi zawiera `ETSY_API_KEY`, `ETSY_SHARED_SECRET`, `ETSY_TOKEN_ENCRYPTION_KEY` i `ETSY_PRIVATE_BUCKET_NAME`. Usługi korzystające z tego samego obrazu bez konfiguracji Etsy nie przejmują zadań ofert. Bezpośrednie uruchomienie `commerce_worker` także sprawdza konfigurację Etsy i prywatnego magazynu przed dostępem do kolejki. Docker, Procfile i Railway korzystają z tego samego punktu startu. Gdy któryś proces zakończy się błędem, usługa kończy się z błędem, aby nadzorca wdrożenia mógł ją zrestartować. Railway wykonuje migracje przez `preDeployCommand`, po buildzie i przed uruchomieniem aplikacji. Dla wielu instancji należy użyć PostgreSQL; lokalny SQLite nadaje się do jednej instancji.
 
 ### Konkretna konfiguracja dla vizu.ink na Railway
 
@@ -90,7 +90,7 @@ W **Settings** backendu sprawdź Root Directory `/backend` i Config File `/backe
 
 Po zapisaniu zmiennych zastosuj zmiany i wykonaj redeploy obu usług. `VITE_API_URL` jest osadzany podczas budowania frontendu, więc wymaga nowego buildu. W panelu aplikacji Etsy zarejestruj **dokładnie** `https://vizu.ink/api/commerce/etsy/callback/`, a potem otwórz **Connected shops** w Vizu i połącz sklep. Proxy `/api/` musi kierować do backendu bez blokady ze strony dodatkowego WAF.
 
-Osobna usługa Railway **generator_script** nadal korzysta z `generator_script/main.py`, który uruchamia wspólne polecenie Django `generate_template`. Zachowuje dotychczasową domyślną liczbę 5 szablonów i opcje `--count` oraz `--dry-run`. Nie wymaga nowych sekretów Etsy. Wdrożenie musi zawierać także katalog `backend`, z którego pobiera kod i zależności.
+Punkt wejścia `generator_script/main.py` uruchamia wspólne polecenie Django `generate_template`, domyślnie dla 5 szablonów, z opcjami `--count` oraz `--dry-run`. Nie wymaga sekretów Etsy; wymaga obecności katalogu `backend`. Weryfikacja Railway 9 września 2026 wykazała jednak, że usługa **generator_script** ma obecnie katalog `/backend` i start `python serve.py`, bez harmonogramu cron. Nie wykonuje więc tego punktu wejścia. Nie należy dodawać do niej ustawień Etsy tylko po to, aby naprawić oferty: kolejkę ofert obsługuje skonfigurowana usługa **backend**.
 
 Podczas pracy z przeładowaniem Django uruchom osobno dwa terminale:
 

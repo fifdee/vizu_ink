@@ -9,14 +9,15 @@ from cryptography.fernet import Fernet
 from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
+from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.test import APIClient
-from rest_framework.exceptions import ValidationError
 
-from .assets import add_asset
 from .ai import generate_suggestions
+from .assets import add_asset
 from .etsy import EtsyClient, EtsyError, decrypt, encrypt, request_json
 from .jobs import process_next_job
 from .models import EtsyConnection, ListingDraft, OAuthAttempt
@@ -360,6 +361,25 @@ class CommerceTests(TestCase):
         self.assertIn('NOT physical objects', contents[0])
         self.assertNotIn('https://', contents[0])
         client.close.assert_called_once()
+
+    @override_settings(ETSY_API_KEY='')
+    def test_unconfigured_worker_does_not_claim_or_modify_jobs(self):
+        self.draft.status = 'analyzing'
+        self.draft.save()
+        with self.assertRaises(CommandError):
+            call_command('commerce_worker', once=True)
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.status, 'analyzing')
+        self.assertIsNone(self.draft.locked_at)
+
+    def test_ai_image_read_failure_is_reported_without_private_error_contents(self):
+        self.product_assets()
+        with patch('apps.commerce.ai.genai.Client'), patch('apps.commerce.ai.vision_image', side_effect=FileNotFoundError('private-filename-and-secret')), self.assertLogs('apps.commerce.ai', level='ERROR') as logs:
+            with self.assertRaises(APIException) as failure:
+                generate_suggestions(self.draft)
+        self.assertIn('product images', str(failure.exception))
+        self.assertIn('FileNotFoundError', str(logs.output))
+        self.assertNotIn('private-filename-and-secret', str(logs.output) + str(failure.exception))
 
     def test_completed_listing_can_be_removed_locally_without_deleting_from_etsy(self):
         self.product_assets()

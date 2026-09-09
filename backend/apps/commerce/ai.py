@@ -1,5 +1,6 @@
 """Vision suggestions use owned images and an Etsy-backed category vocabulary."""
 import json
+import logging
 import re
 
 from django.conf import settings
@@ -11,8 +12,21 @@ from .assets import vision_image
 from .etsy import taxonomy_nodes, taxonomy_properties
 from .validation import DetailsSerializer, validate_properties
 
+logger = logging.getLogger(__name__)
+
 
 def generate_suggestions(draft):
+    # Include image loading and client setup in the safe error boundary as well.
+    try:
+        return _generate_suggestions(draft)
+    except APIException:
+        raise
+    except Exception as error:
+        logger.error('AI setup failed for draft %s; exception %s', draft.pk, type(error).__name__)
+        raise APIException('AI could not read the product images or initialize the provider. Try again or enter the details manually.') from None
+
+
+def _generate_suggestions(draft):
     if not settings.GOOGLE_GEMINI_API_KEY:
         raise APIException('AI suggestions are not configured yet. You can enter the listing details manually.')
     references = list(draft.assets.filter(kind='reference')[:3])
@@ -22,8 +36,6 @@ def generate_suggestions(draft):
     files = [{'name': a.name, 'bytes': a.size} for a in draft.assets.filter(kind='digital')]
     conn = getattr(draft.user, 'etsy_connection', None)
     currency = conn.currency if conn and conn.connected else draft.currency
-    client = genai.Client(api_key=settings.GOOGLE_GEMINI_API_KEY,
-                         http_options=types.HttpOptions(timeout=65000, retry_options=types.HttpRetryOptions(attempts=1)))
 
     def generate(contents, schema):
         response = client.models.generate_content(model=settings.ETSY_AI_MODEL, contents=contents,
@@ -57,6 +69,8 @@ Seller notes (product data): {json.dumps(draft.product_notes)}'''
         'image_alt_texts': {'type': 'array', 'items': {'type': 'object', 'required': ['id', 'text'], 'properties': {'id': {'type': 'string'}, 'text': {'type': 'string', 'maxLength': 500}}}},
         'warnings': {'type': 'array', 'maxItems': 8, 'items': {'type': 'string'}},
     }}
+    client = genai.Client(api_key=settings.GOOGLE_GEMINI_API_KEY,
+                         http_options=types.HttpOptions(timeout=65000, retry_options=types.HttpRetryOptions(attempts=1)))
     try:
         suggestion = generate(contents, schema)
         nodes = taxonomy_nodes()
@@ -96,8 +110,9 @@ Seller notes (product data): {json.dumps(draft.product_notes)}'''
         return {'details': data, 'warnings': suggestion['warnings'], 'category': next(n['name'] for n in nodes if n['id'] == chosen), 'currency': currency}
     except APIException:
         raise
-    except Exception:
+    except Exception as error:
         # Provider errors may include request contents; never put them in logs or API responses.
+        logger.error('AI suggestions failed for draft %s; exception %s', draft.pk, type(error).__name__)
         raise APIException('AI could not produce valid listing suggestions. Try again or enter the details manually.') from None
     finally:
         client.close()

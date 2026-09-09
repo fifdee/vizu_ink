@@ -128,8 +128,10 @@ def process_next_job():
         draft.error = str(error.detail)
         if draft.status != 'uncertain' and not draft.etsy_listing_id:
             draft.checkpoint = ''
-    except Exception:
-        logger.error('Commerce job failed for draft %s; checkpoint %s', draft.pk, draft.checkpoint)
+    except Exception as error:
+        # Exception messages/locals can contain provider payloads or credentials.
+        logger.error('Commerce job failed for draft %s; checkpoint %s; exception %s',
+                     draft.pk, draft.checkpoint, type(error).__name__)
         draft.status = 'uncertain' if draft.checkpoint == 'creating' else 'attention'
         draft.error = 'The operation stopped unexpectedly. Review the saved progress before resuming.'
     finally:
