@@ -9,14 +9,11 @@ Usage:
     python manage.py generate_template --count 5    # Generate 5 templates
     python manage.py generate_template --dry-run    # Prompt + enhancement only (no API cost)
 """
-import os
 import io
 import uuid
 import random
 import time
 import requests
-import json
-import re
 
 from django.core.management.base import BaseCommand
 from django.conf import settings

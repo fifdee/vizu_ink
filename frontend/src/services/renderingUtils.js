@@ -1,99 +1,59 @@
+/** Rendering primitives shared by the generator and the mask editor. */
 
-/**
- * Shared rendering utilities for Mockup Generator and Editor.
- * Ensures consistent visual output across both environments.
- */
-
-// Helper to resolve image to canvas/context if needed
-function getCanvas(source, width, height) {
-    if (source instanceof HTMLCanvasElement) return source
-    const canvas = document.createElement('canvas')
-    canvas.width = width || source.width
-    canvas.height = height || source.height
-    const ctx = canvas.getContext('2d')
-    ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
-    return canvas
-}
-
-export function refineEdge(canvas, erosion = 2, blur = 1) {
-    const width = canvas.width
-    const height = canvas.height
-
-    // 1. Create Alpha Mask
-    const maskCanvas = document.createElement('canvas')
-    maskCanvas.width = width
-    maskCanvas.height = height
-    const maskCtx = maskCanvas.getContext('2d')
-    maskCtx.drawImage(canvas, 0, 0)
-
-    // 2. Erode Alpha (Keep only intersection of offsets)
-    maskCtx.globalCompositeOperation = 'destination-in'
-
-    for (let i = 1; i <= erosion; i++) {
-        maskCtx.drawImage(canvas, i, 0)
-        maskCtx.drawImage(canvas, -i, 0)
-        maskCtx.drawImage(canvas, 0, i)
-        maskCtx.drawImage(canvas, 0, -i)
-    }
-
-    // 3. Blur Mask (Smooth)
-    if (blur > 0) {
-        const blurCanvas = document.createElement('canvas')
-        blurCanvas.width = width
-        blurCanvas.height = height
-        const blurCtx = blurCanvas.getContext('2d')
-        blurCtx.filter = `blur(${blur}px)`
-        blurCtx.drawImage(maskCanvas, 0, 0)
-
-        // 4. Apply Mask to Original
-        const resultCanvas = document.createElement('canvas')
-        resultCanvas.width = width
-        resultCanvas.height = height
-        const resultCtx = resultCanvas.getContext('2d')
-        resultCtx.drawImage(canvas, 0, 0)
-
-        resultCtx.globalCompositeOperation = 'destination-in'
-        resultCtx.drawImage(blurCanvas, 0, 0)
-
-        return resultCanvas
+export function drawSmartClipPath(ctx, config, width, height) {
+    if (!config.mask || !config.mask.points) return
+    const transformType = config.transform?.type
+    ctx.beginPath()
+    if (transformType === 'bend' && config.transform.bendConfig) {
+        const bendConfig = config.transform.bendConfig
+        const points = bendConfig.points.map(p => ({ x: p.x * width, y: p.y * height }))
+        const controlPoints = bendConfig.controlPoints.map(cp => cp ? { x: cp.x * width, y: cp.y * height } : null)
+        ctx.moveTo(points[0].x, points[0].y)
+        for (let i = 0; i < points.length; i++) {
+            const p2 = points[(i + 1) % points.length]
+            const cp = controlPoints[i]
+            if (cp) {
+                ctx.quadraticCurveTo(cp.x, cp.y, p2.x, p2.y)
+            } else {
+                ctx.lineTo(p2.x, p2.y)
+            }
+        }
     } else {
-        // Just return eroded result applied to original
-        const resultCanvas = document.createElement('canvas')
-        resultCanvas.width = width
-        resultCanvas.height = height
-        const resultCtx = resultCanvas.getContext('2d')
-        resultCtx.drawImage(canvas, 0, 0)
-
-        resultCtx.globalCompositeOperation = 'destination-in'
-        resultCtx.drawImage(maskCanvas, 0, 0)
-        return resultCanvas
+        const rawPoints = config.mask.points
+        if (rawPoints[0].x !== undefined) {
+            // [{x,y}, {x,y}]
+            ctx.moveTo(rawPoints[0].x * width, rawPoints[0].y * height)
+            for (let i = 1; i < rawPoints.length; i++) {
+                ctx.lineTo(rawPoints[i].x * width, rawPoints[i].y * height)
+            }
+        } else if (Array.isArray(rawPoints[0])) {
+            // [[x,y], [x,y]]
+            ctx.moveTo(rawPoints[0][0] * width, rawPoints[0][1] * height)
+            for (let i = 1; i < rawPoints.length; i++) {
+                ctx.lineTo(rawPoints[i][0] * width, rawPoints[i][1] * height)
+            }
+        } else {
+            // [x,y,x,y]
+            ctx.moveTo(rawPoints[0] * width, rawPoints[1] * height)
+            for (let i = 2; i < rawPoints.length; i += 2) {
+                ctx.lineTo(rawPoints[i] * width, rawPoints[i + 1] * height)
+            }
+        }
     }
+    ctx.closePath()
 }
 
-const luminanceCache = new Map()
-
-export function calculateAverageLuminance(baseImg, maskImg, config) {
-    // Generate key based on image source and mask
-    let key = baseImg.src
-    if (maskImg) key += '-' + maskImg.src
-    if (config.mask && config.mask.points) key += '-' + JSON.stringify(config.mask.points)
-
-    if (luminanceCache.has(key)) {
-        return luminanceCache.get(key)
-    }
-
-    // console.time('calculateAverageLuminance')
-    const size = 64
+export function sampleMaskedImage(baseImg, maskImg, config, size = 64) {
     const canvas = document.createElement('canvas')
     canvas.width = size
     canvas.height = size
     const ctx = canvas.getContext('2d')
 
-    // Draw Base
+    // Draw Base (resized)
     ctx.drawImage(baseImg, 0, 0, size, size)
     const baseData = ctx.getImageData(0, 0, size, size).data
 
-    // Draw Mask
+    // Draw Mask (resized)
     const maskCanvas = document.createElement('canvas')
     maskCanvas.width = size
     maskCanvas.height = size
@@ -101,34 +61,25 @@ export function calculateAverageLuminance(baseImg, maskImg, config) {
     if (maskImg) {
         maskCtx.drawImage(maskImg, 0, 0, size, size)
     } else if (config.mask && config.mask.points) {
-        // Assuming drawSmartClipPath is available or we skip precise masking if points unavailable
-        // Ideally we pass a pre-rendered mask or replicate drawSmartClipPath here.
-        // For Shared Utils, passing a Mask Image/Canvas is preferred.
+        drawSmartClipPath(maskCtx, config, size, size)
+        maskCtx.fill()
     }
     const maskData = maskCtx.getImageData(0, 0, size, size).data
+    return { baseData, maskData }
+}
 
-    let lumList = []
+export function calculateAverageLuminance(baseImg, maskImg, config) {
+    // Sample each call: editor masks are mutable canvases with no stable image URL.
+    const { baseData, maskData } = sampleMaskedImage(baseImg, maskImg, config)
+    const luminances = []
     for (let i = 0; i < baseData.length; i += 4) {
-        // Check mask alpha
         if (maskData[i + 3] > 128) {
-            const lum = baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114
-            lumList.push(lum)
+            luminances.push(baseData[i] * 0.299 + baseData[i + 1] * 0.587 + baseData[i + 2] * 0.114)
         }
     }
-
-    // Use 75th Percentile as "Lit Surface" Neutral Point
-    // Mean is skewed by shadows. Max is skewed by specular highlights.
-    // 75th % is a stable estimator for the diffuse lit surface color.
-    let avg = 128
-    if (lumList.length > 0) {
-        lumList.sort((a, b) => a - b)
-        const idx = Math.floor(lumList.length * 0.75)
-        avg = lumList[idx]
-    }
-
-    luminanceCache.set(key, avg)
-    // console.timeEnd('calculateAverageLuminance')
-    return avg
+    if (!luminances.length) return 128
+    luminances.sort((a, b) => a - b)
+    return luminances[Math.floor(luminances.length * 0.75)]
 }
 
 export function generateShadingLayer(baseImg, avgLuminance, width, height) {
@@ -140,7 +91,6 @@ export function generateShadingLayer(baseImg, avgLuminance, width, height) {
 
     const imgData = ctx.getImageData(0, 0, width, height)
     const data = imgData.data
-    const contrast = 1.0 // Neutral contrast
 
     for (let i = 0; i < data.length; i += 4) {
         const gray = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114

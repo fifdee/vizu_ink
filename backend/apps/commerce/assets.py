@@ -1,0 +1,85 @@
+import hashlib
+import io
+import mimetypes
+import re
+import uuid
+from pathlib import Path
+
+from django.conf import settings
+from django.core.files.base import ContentFile
+from PIL import Image, ImageOps, UnidentifiedImageError
+from rest_framework.exceptions import ValidationError
+
+from .models import ListingAsset
+from .storage import require_storage
+from .validation import DIGITAL_EXTENSIONS, MAX_FILE_SIZE
+
+
+def add_asset(draft, upload, kind):
+    require_storage()
+    if kind not in ('digital', 'reference', 'image'):
+        raise ValidationError({'kind': 'Choose a download file, design reference or listing photo.'})
+    limit = {'digital': 5, 'reference': 5, 'image': settings.ETSY_MAX_LISTING_IMAGES}[kind]
+    if draft.assets.filter(kind=kind).count() >= limit:
+        raise ValidationError({'file': f'You can add at most {limit} files of this type.'})
+    if not upload or not 0 < upload.size <= MAX_FILE_SIZE:
+        raise ValidationError({'file': 'Each file must be nonempty and no larger than 20 MB.'})
+    extension = Path(upload.name).suffix.lower().lstrip('.')
+    if kind == 'digital' and extension not in DIGITAL_EXTENSIONS:
+        raise ValidationError({'file': 'This format is not supported by Etsy. Package it in a ZIP file.'})
+    stem = re.sub(r'[^A-Za-z0-9_-]', '_', Path(upload.name).stem).strip('_') or 'download'
+    name = f'{stem[:69-len(extension)]}.{extension}'
+    raw = upload.read()
+    width = height = None
+    content_type = mimetypes.guess_type(name)[0] or 'application/octet-stream'
+    if kind != 'digital':
+        try:
+            with Image.open(io.BytesIO(raw)) as original:
+                if original.format not in ('PNG', 'JPEG', 'WEBP') or original.width * original.height > 40_000_000:
+                    raise ValueError()
+                original.load()
+                picture = ImageOps.exif_transpose(original)
+                picture.thumbnail((4000, 4000))
+                width, height = picture.size
+                if min(width, height) < 50:
+                    raise ValueError()
+                output = io.BytesIO()
+                if kind == 'reference':
+                    picture.convert('RGBA').save(output, 'PNG')
+                    extension, content_type = 'png', 'image/png'
+                else:
+                    # Etsy photos are opaque; remove metadata and flatten transparency.
+                    canvas = Image.new('RGB', picture.size, 'white')
+                    if picture.mode == 'RGBA':
+                        canvas.paste(picture, mask=picture.getchannel('A'))
+                    else:
+                        canvas.paste(picture.convert('RGB'))
+                    canvas.save(output, 'JPEG', quality=92)
+                    extension, content_type = 'jpg', 'image/jpeg'
+                raw = output.getvalue()
+                name = f'{stem[:65]}.{extension}'
+        except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+            raise ValidationError({'file': 'Upload a valid PNG, JPEG or WebP image (50 px minimum, up to 40 megapixels).'}) from None
+    if draft.assets.filter(kind=kind, name=name).exists():
+        raise ValidationError({'file': f'A file named {name} is already included. Rename it before uploading.'})
+    checksum = hashlib.sha256(raw).hexdigest()
+    if draft.assets.filter(kind=kind, checksum=checksum).exists():
+        raise ValidationError({'file': 'This file is already included.'})
+    asset = ListingAsset(draft=draft, kind=kind, name=name, content_type=content_type, size=len(raw), checksum=checksum,
+                         width=width, height=height, rank=(draft.assets.filter(kind=kind).count() + 1))
+    asset.file.save(f'products/{draft.user_id}/{draft.id}/{uuid.uuid4().hex}.{extension}', ContentFile(raw), save=False)
+    try:
+        asset.save()
+    except Exception:
+        asset.file.delete(save=False)
+        raise
+    return asset
+
+
+def vision_image(asset):
+    with asset.file.open('rb') as source, Image.open(source) as picture:
+        picture = ImageOps.exif_transpose(picture).convert('RGB')
+        picture.thumbnail((1536, 1536))
+        output = io.BytesIO()
+        picture.save(output, 'JPEG', quality=85)
+        return output.getvalue()

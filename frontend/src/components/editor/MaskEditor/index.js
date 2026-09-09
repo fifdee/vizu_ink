@@ -4,13 +4,12 @@ Visual MaskEditor component for defining transformation areas.
 Allows interactive manipulation of mask corners and generates JSON configuration.
 Refactored into smaller modules.
 */
-import { transformEngine } from '../../../services/transformEngine.js'
 import { showConfirm } from '../../../utils/confirm.js'
 import { createEditorUI } from './UI.js'
 import { HistoryManager, captureState, restoreState } from './History.js'
-import { drawOnMask, drawPoly, drawShape, handleFloodFill, cutWarpedPolygon, extractWarpedPolygon, drawWarpedPolygonPath } from './ClippingMask.js'
+import { drawOnMask, drawPoly, drawShape, handleFloodFill, cutWarpedPolygon, extractWarpedPolygon } from './ClippingMask.js'
 import { fitTransformToMask, generatePreview, fitPrintAreaToMask } from './Transformation.js'
-import { getPointAtUV, getShapeBoundingBox, checkMaskCoverage, drawSmoothPath, getUVAtPoint, calculateBoundaryPoints } from './Shared.js'
+import { getPointAtUV, checkMaskCoverage, drawSmoothPath, getUVAtPoint, calculateBoundaryPoints } from './Shared.js'
 import { upscaleMockup, getMockupDetail } from '../../../services/mockupApi.js'
 
 const HELP_TIPS = {

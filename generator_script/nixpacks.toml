@@ -1,5 +1,0 @@
-# Nixpacks config for Railway
-# Install system packages needed by opencv-contrib-python-headless
-
-[phases.setup]
-aptPkgs = ["libgl1", "libglib2.0-0"]

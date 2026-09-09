@@ -1,0 +1,140 @@
+"""Database-backed jobs with durable checkpoints across worker restarts."""
+import logging
+from datetime import timedelta
+
+from django.db import transaction
+from django.utils import timezone
+from rest_framework.exceptions import APIException
+
+from .ai import generate_suggestions
+from .etsy import EtsyClient, EtsyError
+from .models import EtsyConnection, ListingDraft
+from .validation import validate_submission
+
+logger = logging.getLogger(__name__)
+
+
+def checkpoint(draft, value):
+    draft.checkpoint = value
+    draft.locked_at = timezone.now()
+    draft.save(update_fields=['checkpoint', 'locked_at', 'updated_at'])
+
+
+def listing_payload(details):
+    payload = {k: v for k, v in details.items() if k not in ('properties', 'image_alt_texts')}
+    payload.update({'type': 'download', 'is_customizable': False})
+    for key in ('tags', 'materials'):
+        if key in payload:
+            payload[key] = ','.join(payload[key])
+    for key in ('is_supply', 'is_customizable', 'should_auto_renew'):
+        if key in payload:
+            payload[key] = str(payload[key]).lower()
+    return payload
+
+
+def send_listing(draft):
+    conn = EtsyConnection.objects.filter(user=draft.user, connected=True).first()
+    if not conn or conn.shop_id != draft.etsy_shop_id:
+        raise EtsyError('Reconnect the Etsy shop selected when this listing was submitted.')
+    details = validate_submission(draft, conn)
+    client = EtsyClient(conn)
+    base = f'/shops/{conn.shop_id}/listings'
+    existing_listing = bool(draft.etsy_listing_id)
+    if not draft.etsy_listing_id:
+        if draft.checkpoint == 'creating':
+            raise EtsyError('Etsy may have created the draft. Find it in Shop Manager and link its listing ID below.', uncertain=True)
+        checkpoint(draft, 'creating')
+        result = client.request('POST', base, data=listing_payload(details))
+        if not result.get('listing_id'):
+            raise EtsyError('Etsy did not return the new listing ID. Check Shop Manager before continuing.', uncertain=True)
+        draft.etsy_listing_id = result['listing_id']
+        draft.save(update_fields=['etsy_listing_id', 'updated_at'])
+    base += f'/{draft.etsy_listing_id}'
+    checkpoint(draft, 'checking')
+    remote = client.request('GET', f'/listings/{draft.etsy_listing_id}')
+    if remote.get('shop_id') != conn.shop_id or remote.get('state') != 'draft':
+        raise EtsyError('The connected Etsy listing must still be a draft in the selected shop.')
+    if existing_listing:
+        checkpoint(draft, 'updating')
+        client.request('PATCH', base, data=listing_payload(details))
+    # Recover uploads whose successful response was lost. This draft is frozen in Vizu after creation.
+    files = client.request('GET', f'{base}/files').get('results', [])
+    images = client.request('GET', f'/listings/{draft.etsy_listing_id}/images').get('results', [])
+    expected_names = set(draft.assets.filter(kind='digital').values_list('name', flat=True))
+    if any(file.get('filename') not in expected_names for file in files):
+        raise EtsyError('This Etsy draft contains extra download files. Remove them in Etsy before resuming.')
+    for asset in draft.assets.exclude(kind='reference'):
+        key = 'listing_file_id' if asset.kind == 'digital' else 'listing_image_id'
+        existing = files if asset.kind == 'digital' else images
+        if asset.etsy_id and asset.etsy_id in {item[key] for item in existing}:
+            continue
+        matches = [f for f in files if f.get('filename') == asset.name] if asset.kind == 'digital' else [p for p in images if p.get('rank') == asset.rank]
+        if matches:
+            if asset.kind == 'digital' and matches[0].get('size_bytes', asset.size) != asset.size:
+                raise EtsyError('A file in Etsy has a different size from the reviewed download. Check the file in Etsy before resuming.')
+            asset.etsy_id = matches[0][key]
+        else:
+            endpoint, field = ('files', 'file') if asset.kind == 'digital' else ('images', 'image')
+            data = {'rank': asset.rank}
+            if asset.kind == 'digital':
+                data['name'] = asset.name
+            else:
+                data['alt_text'] = details.get('image_alt_texts', {}).get(str(asset.id), '')
+            checkpoint(draft, f'upload:{asset.id}')
+            with asset.file.open('rb') as source:
+                response = client.request('POST', f'{base}/{endpoint}', data=data, files={field: (asset.name, source, asset.content_type)})
+            if not response.get(key):
+                raise EtsyError('Etsy did not confirm an uploaded file. Resume to check the existing draft.', uncertain=True)
+            asset.etsy_id = response[key]
+        asset.save(update_fields=['etsy_id'])
+    for entry in details.get('properties', []):
+        checkpoint(draft, 'attributes')
+        values = {k: v for k, v in entry.items() if k != 'property_id'}
+        client.request('PUT', f"{base}/properties/{entry['property_id']}", json=values)
+    checkpoint(draft, 'verifying')
+    final = client.request('GET', f'/listings/{draft.etsy_listing_id}')
+    files = client.request('GET', f'{base}/files').get('results', [])
+    images = client.request('GET', f'/listings/{draft.etsy_listing_id}/images').get('results', [])
+    if final.get('type') != 'download' or final.get('state') != 'draft':
+        raise EtsyError('Etsy has not confirmed a digital draft. Review it in Shop Manager.')
+    if not {a.etsy_id for a in draft.assets.filter(kind='digital')} <= {f['listing_file_id'] for f in files} or not {a.etsy_id for a in draft.assets.filter(kind='image')} <= {i['listing_image_id'] for i in images}:
+        raise EtsyError('Some files were not confirmed by Etsy. Resume to finish the draft.')
+
+
+def process_next_job():
+    cutoff = timezone.now() - timedelta(minutes=10)
+    # Never re-run an abandoned mutation automatically: its outcome may be unknown.
+    ListingDraft.objects.filter(status__in=['submitting', 'analyzing'], locked_at__lt=cutoff).update(
+        status='uncertain', error='The worker stopped before confirming completion. Review the saved progress before resuming.', locked_at=None)
+    candidate = ListingDraft.objects.filter(status__in=['submitting', 'analyzing'], locked_at=None).order_by('updated_at').first()
+    if not candidate:
+        return False
+    if not ListingDraft.objects.filter(pk=candidate.pk, status=candidate.status, locked_at=None).update(locked_at=timezone.now()):
+        return True  # Another worker won the claim.
+    draft = ListingDraft.objects.get(pk=candidate.pk)
+    try:
+        if draft.status == 'analyzing':
+            checkpoint(draft, 'ai')
+            draft.ai_suggestions = generate_suggestions(draft)
+            draft.status = 'editing'
+            draft.error = ''
+        else:
+            send_listing(draft)
+            draft.status = 'complete'
+            draft.error = ''
+        draft.checkpoint = ''
+    except APIException as error:
+        draft.status = 'uncertain' if getattr(error, 'uncertain', False) and not draft.etsy_listing_id else 'attention'
+        draft.error = str(error.detail)
+        if draft.status != 'uncertain' and not draft.etsy_listing_id:
+            draft.checkpoint = ''
+    except Exception:
+        logger.error('Commerce job failed for draft %s; checkpoint %s', draft.pk, draft.checkpoint)
+        draft.status = 'uncertain' if draft.checkpoint == 'creating' else 'attention'
+        draft.error = 'The operation stopped unexpectedly. Review the saved progress before resuming.'
+    finally:
+        with transaction.atomic():
+            draft.locked_at = None
+            draft.revision += 1
+            draft.save(update_fields=['status', 'error', 'checkpoint', 'locked_at', 'revision', 'ai_suggestions', 'updated_at'])
+    return True

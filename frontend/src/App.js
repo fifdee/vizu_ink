@@ -1,7 +1,7 @@
 /*
 Main App component.
 */
-import { isAuthenticated, isAdmin, checkAuth } from './services/auth.js'
+import { isAuthenticated, isAdmin, checkAuth, getUser } from './services/auth.js'
 import { Login, Register } from './components/auth/Login.js'
 import { ResetPassword } from './components/auth/ResetPassword.js'
 import { MyTemplates } from './components/admin/MyTemplates.js'
@@ -16,6 +16,9 @@ import { Layout } from './components/common/Layout.js'
 import { CookieBanner } from './components/common/CookieBanner.js'
 import { PublicTemplatePage } from './components/public/PublicTemplatePage.js'
 import { PricingPage } from './components/public/PricingPage.js'
+import { ListingWizard } from './components/commerce/ListingWizard.js'
+import { Shops } from './components/commerce/Shops.js'
+import { Listings } from './components/commerce/Listings.js'
 import { SEO } from './services/seo.js'
 
 export default function App() {
@@ -31,8 +34,9 @@ export default function App() {
   // Initialize Layout once (to preserve state/sidebar if needed, though we might re-render it)
   // Actually, for cleaner switching, we might want to re-render Layout when entering app mode
   // But to keep it simple and performant, let's keep one instance and attach/detach.
-  const layout = Layout('')
-  const mainContent = layout.querySelector('main')
+  let layout = Layout('')
+  let mainContent = layout.querySelector('main')
+  let layoutIdentity = getUser()?.id
 
   // Helper to handle Auth Redirects
   const handleAuthRedirects = (hash) => {
@@ -41,8 +45,6 @@ export default function App() {
       hash !== '#generator' &&
       hash !== '#login' &&
       hash !== '#register' &&
-      hash !== '#register' &&
-      hash !== '#privacy-policy' &&
       hash !== '#privacy-policy' &&
       hash !== '#terms-of-use' &&
       !hash.startsWith('#templates/') &&
@@ -57,32 +59,36 @@ export default function App() {
 
   // Router Function
   const router = () => {
-    let fullHash = window.location.hash || '#generator'
+    let fullHash = window.location.hash || (isAuthenticated() ? '#listings' : '#generator')
     // Split hash into route and search params (e.g. #login?confirmed=true)
     const [route, search] = fullHash.split('?')
     const hash = route // Use just the route part for matching logic
 
-    // 1. Redirect if root and anonymous
-    if ((!hash || hash === '#generator') && !isAuthenticated()) {
-      // Allow access if specified in handleAuthRedirects, else goes to login
-      if (handleAuthRedirects(hash)) return
-    }
-
     // 2. Auth Guard
     if (handleAuthRedirects(hash)) return
 
+    // Rebuild navigation when a cookie session restores a different user.
+    if (layoutIdentity !== getUser()?.id) {
+      mainContent.firstElementChild?.dispose?.()
+      layout.dispose?.()
+      layout = Layout('')
+      mainContent = layout.querySelector('main')
+      layoutIdentity = getUser()?.id
+    }
+
     // 3. Route Handling
+    mainContent.firstElementChild?.dispose?.()
     appContainer.innerHTML = '' // Clear root
 
     if (hash === '#login') {
       if (isAuthenticated()) {
-        window.location.hash = '#generator'
+        window.location.hash = '#listings'
         return
       }
       appContainer.appendChild(Login())
     } else if (hash === '#register') {
       if (isAuthenticated()) {
-        window.location.hash = '#generator'
+        window.location.hash = '#listings'
         return
       }
       appContainer.appendChild(Register())
@@ -104,7 +110,13 @@ export default function App() {
       // Clear layout main content
       mainContent.innerHTML = ''
 
-      if (hash === '#generator') {
+      if (hash === '#listings') {
+        pageContent = Listings()
+      } else if (/^#listings\/[0-9a-f-]{36}$/.test(hash)) {
+        pageContent = ListingWizard(hash.split('/')[1])
+      } else if (hash === '#shops') {
+        pageContent = Shops()
+      } else if (hash === '#generator') {
         pageContent = MockupGenerator()
       } else if (hash === '#recent-generations') {
         pageContent = RecentGenerations()
@@ -127,8 +139,6 @@ export default function App() {
           return
         }
         pageContent = AdminFeedback()
-      } else if (hash === '#privacy-policy') {
-        pageContent = PrivacyPolicy()
       } else if (hash === '#privacy-policy') {
         pageContent = PrivacyPolicy()
       } else if (hash === '#terms-of-use') {
@@ -162,7 +172,9 @@ export default function App() {
       }
 
       // Reset SEO for SPA navigation
-      SEO.reset()
+      if (hash.startsWith('#listings')) SEO.update('Your listings', 'Prepare digital products, mockups and Etsy listing drafts in Vizu.')
+      else if (hash === '#shops') SEO.update('Connected shops', 'Manage your Etsy connection in Vizu.')
+      else SEO.reset()
 
       // Append content to Layout
       if (pageContent instanceof Node) {

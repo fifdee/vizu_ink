@@ -1,0 +1,35 @@
+import api from './api.js'
+
+const root = '/commerce'
+export const commerceApi = {
+  status: () => api.get(`${root}/etsy/`).then(r => r.data),
+  connect: () => api.post(`${root}/etsy/connect/`).then(r => r.data),
+  disconnect: () => api.delete(`${root}/etsy/`),
+  list: () => api.get(`${root}/listings/`).then(r => r.data),
+  create: () => api.post(`${root}/listings/`, {}).then(r => r.data),
+  get: id => api.get(`${root}/listings/${id}/`).then(r => r.data),
+  save: (id, data) => api.patch(`${root}/listings/${id}/`, data).then(r => r.data),
+  remove: id => api.delete(`${root}/listings/${id}/`),
+  upload: (id, file, kind) => {
+    const data = new FormData()
+    data.append('file', file)
+    data.append('kind', kind)
+    return api.post(`${root}/listings/${id}/assets/`, data).then(r => r.data)
+  },
+  asset: (id, assetId) => api.get(`${root}/listings/${id}/assets/${assetId}/content/`, { responseType: 'blob' }).then(r => r.data),
+  removeAsset: (id, assetId) => api.delete(`${root}/listings/${id}/assets/${assetId}/`),
+  suggest: id => api.post(`${root}/listings/${id}/suggest/`).then(r => r.data),
+  submit: (id, revision) => api.post(`${root}/listings/${id}/submit/`, { revision }).then(r => r.data),
+  edit: (id, revision) => api.post(`${root}/listings/${id}/edit/`, { revision }).then(r => r.data),
+  reconcile: (id, listingId) => api.post(`${root}/listings/${id}/reconcile/`, { listing_id: listingId }).then(r => r.data),
+  taxonomy: () => api.get(`${root}/etsy/taxonomy/`).then(r => r.data),
+  properties: id => api.get(`${root}/etsy/taxonomy/${id}/properties/`).then(r => r.data),
+}
+
+export function commerceError(error) {
+  const data = error.response?.data
+  if (typeof data?.detail === 'string') return data.detail
+  if (Array.isArray(data)) return data.join(' ')
+  if (data && typeof data === 'object') return Object.entries(data).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') : JSON.stringify(value)}`).join(' · ')
+  return 'The request could not be completed. Check your connection and try again.'
+}

@@ -1,8 +1,9 @@
+import { loadImage } from '../../utils/images.js'
 
 /*
  * Mockup Generator - Bulk Generation Version
  */
-import { getPublicMockups, getAllMockups, getMockupDetail, getPublicMockupDetail, toggleFavorite, approveMockup, rejectMockup, createTemplate } from '../../services/mockupApi.js'
+import { getPublicMockups, getPublicMockupDetail, toggleFavorite, approveMockup, rejectMockup, createTemplate } from '../../services/mockupApi.js'
 import { isAuthenticated, getUserRole } from '../../services/auth.js'
 import { BatchProcessor } from '../../services/BatchProcessor.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
@@ -922,15 +923,7 @@ export const MockupGenerator = () => {
     })
   }
 
-  function loadImage(src) {
-    return new Promise((resolve, reject) => {
-      const img = new Image()
-      img.crossOrigin = "Anonymous"
-      img.onload = () => resolve(img)
-      img.onerror = reject
-      img.src = src
-    })
-  }
+
 
   async function generateMockup(mockup, file, overrides) {
     const resolution = overrides.resolution || '2k'
@@ -1430,24 +1423,28 @@ export const MockupGenerator = () => {
     await updatePreview()
 
 
+    function buildEditedMockup() {
+      const tempLayers = (mockup.layers || [mockup]).map((l, i) => {
+        let baseCfg = {}
+        if (typeof l.config_json === 'string') { try { baseCfg = JSON.parse(l.config_json) } catch (e) { } } else { baseCfg = l.config_json || {} }
+        if (!baseCfg.transform) baseCfg.transform = {}
+
+        const editState = layerConfigs[i]
+        baseCfg.transform.placement = editState.placement
+        baseCfg.transform.productColor = editState.color
+        baseCfg.transform.offsets = editState.offsets
+
+        return { ...l, config_json: baseCfg }
+      })
+      return { ...mockup, layers: tempLayers }
+    }
+
     // --- SAVE & CLOSE ---
     modal.querySelector('#save-editor-btn').onclick = async () => {
       spinner.classList.remove('hidden')
       try {
         // Render Final
-        const tempLayers = (mockup.layers || [mockup]).map((l, i) => {
-          let baseCfg = {}
-          if (typeof l.config_json === 'string') { try { baseCfg = JSON.parse(l.config_json) } catch (e) { } } else { baseCfg = l.config_json || {} }
-          if (!baseCfg.transform) baseCfg.transform = {}
-
-          const editState = layerConfigs[i]
-          baseCfg.transform.placement = editState.placement
-          baseCfg.transform.productColor = editState.color
-          baseCfg.transform.offsets = editState.offsets
-
-          return { ...l, config_json: baseCfg }
-        })
-        const tempMockup = { ...mockup, layers: tempLayers }
+        const tempMockup = buildEditedMockup()
 
         // Output format & Resolution (reuse from download-btn logic or getOverrides)
         // Since we want the card image to reflect the chosen resolution for direct download
@@ -1489,21 +1486,7 @@ export const MockupGenerator = () => {
       // Re-use save logic sort of
       spinner.classList.remove('hidden')
       try {
-        const tempLayers = (mockup.layers || [mockup]).map((l, i) => {
-          let baseCfg = {}
-          if (typeof l.config_json === 'string') { try { baseCfg = JSON.parse(l.config_json) } catch (e) { } } else { baseCfg = l.config_json || {} }
-          if (!baseCfg.transform) baseCfg.transform = {}
-
-          const editState = layerConfigs[i]
-          baseCfg.transform.placement = editState.placement
-          baseCfg.transform.productColor = editState.color
-          baseCfg.transform.offsets = editState.offsets
-
-          return { ...l, config_json: baseCfg }
-        })
-        const tempMockup = {
-          ...mockup, layers: tempLayers
-        }
+        const tempMockup = buildEditedMockup()
         // Output format & Resolution
         let overrides = {}
         if (outputFormatSelect) overrides.format = outputFormatSelect.value

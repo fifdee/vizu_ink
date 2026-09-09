@@ -2,6 +2,7 @@
 Authentication service with JWT.
 */
 import api from './api'
+import { saveAuthData, clearAuthData, getStoredUser } from './authStorage.js'
 
 export const login = async (email, password) => {
   // Try login (dj-rest-auth uses /login/)
@@ -9,9 +10,7 @@ export const login = async (email, password) => {
 
   // dj-rest-auth with JWT returns keys directly
   const { access, refresh, user } = response.data
-  localStorage.setItem('access_token', access)
-  localStorage.setItem('refresh_token', refresh)
-  localStorage.setItem('user', JSON.stringify(user))
+  saveAuthData({ access, refresh, user })
 
   return user
 }
@@ -27,20 +26,14 @@ export const register = async (userData) => {
   // If 'access' token is present, login. If not, return user data or message.
 
   if (response.data.access) {
-    const { access, refresh, user } = response.data
-    localStorage.setItem('access_token', access)
-    localStorage.setItem('refresh_token', refresh)
-    localStorage.setItem('user', JSON.stringify(user))
+    saveAuthData(response.data)
   }
 
   return response.data
 }
 
 export const logout = () => {
-  localStorage.removeItem('access_token')
-  localStorage.removeItem('refresh_token')
-  localStorage.removeItem('user')
-  localStorage.removeItem('user_session_active')
+  clearAuthData()
 
   // Also hit backend logout if using session/cookies?
   // dj-rest-auth /logout/ handles this usually.
@@ -74,42 +67,16 @@ export const checkAuth = async () => {
     localStorage.setItem('user_session_active', 'true')
     return user
   } catch (e) {
-    localStorage.removeItem('user_session_active')
-    localStorage.removeItem('user')
-    localStorage.removeItem('access_token')
-    localStorage.removeItem('refresh_token')
+    clearAuthData()
     throw e
   }
 }
 
-export const getUserRole = () => {
-  const userStr = localStorage.getItem('user')
-  if (userStr) {
-    try {
-      const user = JSON.parse(userStr)
-      return user.profile?.role || 'user'
-    } catch {
-      return 'user'
-    }
-  }
-  return 'user'
-}
+export const getUserRole = () => getStoredUser()?.profile?.role || 'user'
 
-export const isAdmin = () => {
-  return getUserRole() === 'admin'
-}
+export const isAdmin = () => getUserRole() === 'admin'
 
-export const getUser = () => {
-  const userStr = localStorage.getItem('user')
-  if (userStr) {
-    try {
-      return JSON.parse(userStr)
-    } catch {
-      return null
-    }
-  }
-  return null
-}
+export const getUser = getStoredUser
 
 export const passwordReset = async (email) => {
   return await api.post('/auth/password/reset/', { email })

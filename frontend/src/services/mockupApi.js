@@ -57,40 +57,26 @@ const uploadFileToR2 = async (file, folder) => {
   return key
 }
 
-export const createMockup = async (data) => {
-  // data is an object, not FormData (unless we convert it)
-  // We need to handle file uploads here if passed as files
+const uploadFields = {
+  base_image: 'base',
+  mask_image: 'masks',
+  thumbnail: 'thumbnails',
+  preview_thumbnail: 'previews'
+}
 
+async function prepareMockupPayload(data) {
   const payload = { ...data }
-
-  // Upload Base Image
-  if (data.base_image instanceof File) {
-    payload.base_image_path = await uploadFileToR2(data.base_image, 'base')
-    delete payload.base_image
+  for (const [field, folder] of Object.entries(uploadFields)) {
+    if (data[field] instanceof File) {
+      payload[`${field}_path`] = await uploadFileToR2(data[field], folder)
+      delete payload[field]
+    }
   }
+  return payload
+}
 
-  // Upload Mask Image (if exists)
-  if (data.mask_image instanceof File) {
-    payload.mask_image_path = await uploadFileToR2(data.mask_image, 'masks')
-    delete payload.mask_image
-  }
-
-  // Upload Thumbnail (if exists) - usually generated on client
-  // Wait, backend doesn't generate thumbnails anymore? 
-  // The user prompt said "Django should use presigned URLs approach (for both download and upload where applicable)".
-  // It didn't explicitly say we must generate thumbnails on client, but usually with direct upload we do.
-  // The MockupCreator/Editor seems to generate thumbnails.
-
-  if (data.thumbnail instanceof File) {
-    payload.thumbnail_path = await uploadFileToR2(data.thumbnail, 'thumbnails')
-    delete payload.thumbnail
-  }
-
-  if (data.preview_thumbnail instanceof File) {
-    payload.preview_thumbnail_path = await uploadFileToR2(data.preview_thumbnail, 'previews')
-    delete payload.preview_thumbnail
-  }
-
+export const createMockup = async (data) => {
+  const payload = await prepareMockupPayload(data)
   const response = await api.post(getBaseUrl(), payload)
   return response.data
 }
@@ -101,28 +87,7 @@ export const createTemplate = async (data) => {
 }
 
 export const updateMockup = async (id, data) => {
-  const payload = { ...data }
-
-  if (data.base_image instanceof File) {
-    payload.base_image_path = await uploadFileToR2(data.base_image, 'base')
-    delete payload.base_image
-  }
-
-  if (data.mask_image instanceof File) {
-    payload.mask_image_path = await uploadFileToR2(data.mask_image, 'masks')
-    delete payload.mask_image
-  }
-
-  if (data.thumbnail instanceof File) {
-    payload.thumbnail_path = await uploadFileToR2(data.thumbnail, 'thumbnails')
-    delete payload.thumbnail
-  }
-
-  if (data.preview_thumbnail instanceof File) {
-    payload.preview_thumbnail_path = await uploadFileToR2(data.preview_thumbnail, 'previews')
-    delete payload.preview_thumbnail
-  }
-
+  const payload = await prepareMockupPayload(data)
   const response = await api.patch(`${getBaseUrl()}${id}/`, payload)
   return response.data
 }

@@ -6,20 +6,15 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
-from django.db import models
 
-from .models import Mockup, GenerationTask, TaskStatistic
+from .models import Mockup, MockupLayer, GenerationTask, TaskStatistic
 from .serializers import (
     MockupSerializer,
     MockupCreateSerializer,
     MockupListSerializer,
     PublicMockupSerializer,
-    MockupLayer
 )
 from .permissions import (
-    IsOwnerOrAdminOrPublicReadOnly,
-    IsAdminOrReadOnly,
-    IsOwnerOrAdminOrPublicReadOnly,
     IsAdminOrReadOnly,
     IsOwnerOrAdmin,
     IsAdmin
@@ -622,12 +617,12 @@ def process_generation_task(task_id, prompt, turnstile_token, remote_ip, skip_en
                     "outputFormat": "JPEG",
                     "width": 1024,
                     "height": 1024,
-                    "includeCost": true,
+                    "includeCost": True,
                     "outputType": [
                     "URL"
                     ],
                     "model": "openai:4@1",
-                    "positivePrompt": "beautiful-looking \"Happy birthday!\" text",
+                    "positivePrompt": refactored_prompt,
                     "taskUUID": str(uuid.uuid4())
                 }
             ]
@@ -1017,7 +1012,6 @@ def process_auto_mask_task(mockup_id, masking_products):
         # 1. Download Base Image
         import tempfile
         import os
-        import cv2
         
         with tempfile.TemporaryDirectory() as temp_dir:
             base_img_path = os.path.join(temp_dir, 'base.webp')

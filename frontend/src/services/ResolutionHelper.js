@@ -1,3 +1,4 @@
+import { loadImage } from '../utils/images.js'
 /*
  * ResolutionHelper.js
  * Handles logic for ensuring the correct resolution image is available.
@@ -122,12 +123,4 @@ export async function ensureResolution(mockup, resolution) {
     }
 }
 
-function loadImage(src) {
-    return new Promise((resolve, reject) => {
-        const img = new Image()
-        img.crossOrigin = "Anonymous" // Important for canvas export
-        img.onload = () => resolve(img)
-        img.onerror = reject
-        img.src = src
-    })
-}
+

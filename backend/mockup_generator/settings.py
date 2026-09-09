@@ -1,7 +1,6 @@
 """
 Django settings for mockup_generator project.
 """
-import os
 from pathlib import Path
 from decouple import config
 from dj_database_url import parse as db_url_parse
@@ -62,6 +61,7 @@ INSTALLED_APPS = [
     'apps.generated',
     'apps.common',
     'apps.subscriptions',
+    'apps.commerce',
     
     # Auth
     'allauth',
@@ -162,9 +162,7 @@ USE_TZ = True
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
-STATICFILES_DIRS = [
-    BASE_DIR / 'static',
-]
+STATICFILES_DIRS = [BASE_DIR / 'static'] if (BASE_DIR / 'static').is_dir() else []
 
 # Note: Static file storage is configured in STORAGES dict below (Django 4.2+)
 
@@ -179,10 +177,6 @@ FILE_UPLOAD_DIRECTORY_PERMISSIONS = 0o755
 
 # Character encoding
 DEFAULT_CHARSET = 'utf-8'
-
-# Force UTF-8 for all responses
-USE_I18N = True
-USE_L10N = True
 
 
 # Default primary key field type
@@ -400,4 +394,28 @@ if not DEBUG:
                 'propagate': False,
             },
         },
+    }
+# Etsy commerce: tokens stay on the server; sale files never use the public R2 bucket.
+ETSY_API_KEY = config('ETSY_API_KEY', default='')
+ETSY_SHARED_SECRET = config('ETSY_SHARED_SECRET', default='')
+ETSY_REDIRECT_URI = config('ETSY_REDIRECT_URI', default='')
+ETSY_TOKEN_ENCRYPTION_KEY = config('ETSY_TOKEN_ENCRYPTION_KEY', default='')
+ETSY_PRIVATE_BUCKET_NAME = config('ETSY_PRIVATE_BUCKET_NAME', default='')
+ETSY_AI_MODEL = config('ETSY_AI_MODEL', default='gemini-3-flash-preview')
+ETSY_MAX_LISTING_IMAGES = 10
+if ETSY_PRIVATE_BUCKET_NAME:
+    STORAGES['commerce'] = {
+        'BACKEND': 'storages.backends.s3.S3Storage',
+        'OPTIONS': {
+            'access_key': R2_ACCESS_KEY_ID, 'secret_key': R2_SECRET_ACCESS_KEY,
+            'bucket_name': ETSY_PRIVATE_BUCKET_NAME, 'endpoint_url': R2_ENDPOINT_URL,
+            'region_name': 'auto', 'custom_domain': None, 'querystring_auth': True,
+            'default_acl': None, 'file_overwrite': False,
+        },
+    }
+else:
+    STORAGES['commerce'] = {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+        'OPTIONS': {'location': BASE_DIR / 'private_uploads', 'base_url': None,
+                    'file_permissions_mode': 0o600, 'directory_permissions_mode': 0o700},
     }

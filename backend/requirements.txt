@@ -19,3 +19,4 @@ stripe
 sentry-sdk[django]
 whitenoise
 google-genai
+cryptography>=42.0.0

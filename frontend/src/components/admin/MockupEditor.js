@@ -1,10 +1,11 @@
+import { loadImage } from '../../utils/images.js'
+import { fitImageToArea } from '../../utils/geometry.js'
 /*
  * Mockup Editor component for admin users.
  */
 import { getMockupDetail, updateMockup, getUploadUrl } from '../../services/mockupApi.js'
 import { MaskEditor } from '../editor/MaskEditor/index.js'
 import { showToast } from '../../utils/toast.js'
-import { transformEngine } from '../../services/transformEngine.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
 import { getUserRole, isAdmin } from '../../services/auth.js'
 
@@ -1623,21 +1624,9 @@ function renderEditor(card, mockup, searchParams) {
     const img = currentImage
     if (!img.naturalWidth) return
 
-    const imgAspect = img.naturalWidth / img.naturalHeight
-    const canvasAspect = width / height
-    let renderWidth, renderHeight, offsetX, offsetY
-
-    if (canvasAspect > imgAspect) {
-      renderHeight = height
-      renderWidth = height * imgAspect
-      offsetX = (width - renderWidth) / 2
-      offsetY = 0
-    } else {
-      renderWidth = width
-      renderHeight = width / imgAspect
-      offsetX = 0
-      offsetY = (height - renderHeight) / 2
-    }
+    const { x: offsetX, y: offsetY, width: renderWidth, height: renderHeight } = fitImageToArea(
+      img.naturalWidth / img.naturalHeight, width / height, { x: 0, y: 0, w: width, h: height }
+    )
 
     // Loop through layers
     if (mockup.layers && mockup.layers.length > 0) {
@@ -1908,13 +1897,5 @@ function resizeImage(file, maxWidth, maxHeight, quality = 0.85) {
   })
 }
 
-function loadImage(url) {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => resolve(img)
-    img.onerror = reject
-    img.src = url
-  })
-}
+
 

@@ -1,8 +1,9 @@
+import { convexHull, fitImageToArea } from '../../../utils/geometry.js'
 
 import { transformEngine } from '../../../services/transformEngine.js'
-import { getShapeBoundingBox, getPointAtUV } from './Shared.js'
+import { getPointAtUV } from './Shared.js'
 import { getBrightnessCorrection, applySmartSmoothing } from '../../../services/mockupRenderer.js'
-import { calculateAverageLuminance, generateShadingLayer, generateTextureLayer, refineEdge } from '../../../services/renderingUtils.js'
+import { calculateAverageLuminance, generateShadingLayer, generateTextureLayer } from '../../../services/renderingUtils.js'
 
 import { classifyTags } from './TagKeywords.js'
 
@@ -34,26 +35,6 @@ function triangleArea(p1, p2, p3) {
 }
 
 /**
- * Expands a quad by moving each point away from the centroid.
- */
-function expandQuad(quad, amount = 10) {
-    if (quad.length !== 4) return quad
-    const cx = (quad[0].x + quad[1].x + quad[2].x + quad[3].x) / 4
-    const cy = (quad[0].y + quad[1].y + quad[2].y + quad[3].y) / 4
-
-    return quad.map(p => {
-        const dx = p.x - cx
-        const dy = p.y - cy
-        const len = Math.sqrt(dx * dx + dy * dy)
-        if (len === 0) return p
-        return {
-            x: p.x + (dx / len) * amount,
-            y: p.y + (dy / len) * amount
-        }
-    })
-}
-
-/**
  * Finds a tight enclosing general quadrangle for mask pixels using
  * iterative convex hull reduction (Visvalingam-Whyatt style).
  * Used for screens, wall art, canvases, etc.
@@ -77,20 +58,7 @@ function findEnclosingQuad(maskCanvas, maskCtx) {
     if (points.length < 4) return null
 
     // 2. Calculate Convex Hull (Monotone Chain)
-    points.sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x)
-    const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
-    const lower = [], upper = []
-    for (let p of points) {
-        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop()
-        lower.push(p)
-    }
-    for (let i = points.length - 1; i >= 0; i--) {
-        const p = points[i]
-        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop()
-        upper.push(p)
-    }
-    lower.pop(); upper.pop()
-    let poly = lower.concat(upper)
+    let poly = convexHull(points)
 
     if (poly.length <= 4) {
         // Already 4 or fewer points, just use them
@@ -227,595 +195,7 @@ export function fitTransformToMaskQuadrangle(maskCanvas, maskCtx, currentQuad, c
     return { quad: sortedQuad, cps: [null, null, null, null] }
 }
 
-export function fitTransformToMaskBlob(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset = false) {
-    // Find bounding box of non-transparent pixels in maskCanvas
-    const w = maskCanvas.width
-    const h = maskCanvas.height
-    const imgData = maskCtx.getImageData(0, 0, w, h).data
-    // Algorithm: Hybrid "Smart Fit"
-    // 1. Calculate Moments (for OBB) AND Manhattan Extremes (for Quad Fit) in one pass
-    // Moments State
-    let sumX = 0, sumY = 0, sumXX = 0, sumYY = 0, sumXY = 0
-    let pixelCount = 0
-    // Manhattan State
-    let tl = { val: Number.MAX_VALUE, x: 0, y: 0 }
-    let tr = { val: -Number.MAX_VALUE, x: 0, y: 0 }
-    let br = { val: -Number.MAX_VALUE, x: 0, y: 0 }
-    let bl = { val: Number.MAX_VALUE, x: 0, y: 0 }
 
-    // Bounding Box State (for fast rejection)
-    let minX = w, minY = h, maxX = 0, maxY = 0
-    const step = 2 // Detailed sample for accuracy
-
-    for (let y = 0; y < h; y += step) {
-        for (let x = 0; x < w; x += step) {
-            if (imgData[(y * w + x) * 4 + 3] > 20) {
-                // Common
-                pixelCount++
-                if (x < minX) minX = x
-                if (x > maxX) maxX = x
-                if (y < minY) minY = y
-                if (y > maxY) maxY = y
-
-                // OBB Moments
-                sumX += x; sumY += y
-                sumXX += x * x; sumYY += y * y
-                sumXY += x * y
-
-                // Manhattan Extremes
-                const sum = x + y
-                const diff = x - y
-                if (sum < tl.val) tl = { val: sum, x, y }
-                if (diff > tr.val) tr = { val: diff, x, y }
-                if (sum > br.val) br = { val: sum, x, y }
-                if (diff < bl.val) bl = { val: diff, x, y }
-            }
-        }
-    }
-
-    if (pixelCount < 10) return { quad: currentQuad, cps: currentCPs }
-    // --- Candidate 1: Manhattan Quad (Best for Screens/Perspective) ---
-    // Make copies of points to clean structure
-    const mQuad = [
-
-        { x: tl.x, y: tl.y },
-
-        { x: tr.x, y: tr.y },
-
-        { x: br.x, y: br.y },
-
-        { x: bl.x, y: bl.y }
-
-    ]
-
-
-
-    // --- Candidate 2: PCA OBB (Best for Blobs/T-Shirts) ---
-
-    const meanX = sumX / pixelCount
-
-    const meanY = sumY / pixelCount
-
-    const varXX = (sumXX / pixelCount) - (meanX * meanX)
-
-    const varYY = (sumYY / pixelCount) - (meanY * meanY)
-
-    const varXY = (sumXY / pixelCount) - (meanX * meanY)
-
-
-
-    const theta = 0.5 * Math.atan2(2 * varXY, varXX - varYY)
-
-    const c = Math.cos(theta)
-
-    const s = Math.sin(theta)
-
-
-
-    let minU = Number.MAX_VALUE, maxU = -Number.MAX_VALUE
-
-    let minV = Number.MAX_VALUE, maxV = -Number.MAX_VALUE
-
-
-
-    // Need a second pass/scan for OBB extents?
-
-    // We can't do it in first pass because we didn't know theta.
-
-    // We scan boundary/pixels again? Or just projected BB corners? NO, need tight fit.
-
-    // Scan step can be larger for envelopes.
-
-    const scanStep = 4
-
-    for (let y = minY; y <= maxY; y += scanStep) {
-
-        for (let x = minX; x <= maxX; x += scanStep) {
-
-            if (imgData[(y * w + x) * 4 + 3] > 20) {
-
-                const u = x * c + y * s
-
-                const v = -x * s + y * c
-
-                if (u < minU) minU = u
-
-                if (u > maxU) maxU = u
-
-                if (v < minV) minV = v
-
-                if (v > maxV) maxV = v
-
-            }
-
-        }
-
-    }
-
-
-
-    // Add margin to OBB? User said "greater than".
-
-    const margin = 2
-
-    minU -= margin; maxU += margin; minV -= margin; maxV += margin;
-
-
-
-    const cornersUV = [
-
-        { u: minU, v: minV }, { u: maxU, v: minV },
-
-        { u: maxU, v: maxV }, { u: minU, v: maxV }
-
-    ]
-
-    const obbQuad = cornersUV.map(p => ({
-
-        x: p.u * c - p.v * s,
-
-        y: p.u * s + p.v * c
-
-    }))
-
-    // Sort OBB (TL, TR, BR, BL)
-
-    obbQuad.sort((a, b) => a.y - b.y)
-
-    const obbTop = obbQuad.slice(0, 2).sort((a, b) => a.x - b.x)
-
-    const obbBot = obbQuad.slice(2, 4).sort((a, b) => a.x - b.x)
-
-    const sortedOBB = [obbTop[0], obbTop[1], obbBot[1], obbBot[0]]
-
-
-
-    // --- Selection Logic: Check Fit ---
-
-    // Check if Manhattan Quad "cuts" the mask (Significant Under-segmentation).
-
-    // If Manhattan Quad works, it's preferred (Perspective).
-
-    // If it fails (Many mask pixels outside), fallback to OBB (Enclosing) OR AABB (Simple).
-
-
-
-    // Optimization: Inflate the Manhattan Quad slightly for the check.
-
-    // This handles anti-aliasing or slight edge noise that would otherwise count as "missed".
-
-    // We want to penalize *gross* mismatches (concave shapes), not 1px border errors.
-
-
-
-    // 1. Calc Centroid
-
-    const cx = (tl.x + tr.x + br.x + bl.x) / 4
-
-    const cy = (tl.y + tr.y + br.y + bl.y) / 4
-
-
-
-    // 2. Inflate
-
-    const inflate = 5 // pixels
-
-    const testQuad = mQuad.map(p => {
-
-        const dx = p.x - cx
-
-        const dy = p.y - cy
-
-        const len = Math.sqrt(dx * dx + dy * dy)
-
-        if (len === 0) return p
-
-        return {
-
-            x: p.x + (dx / len) * inflate,
-
-            y: p.y + (dy / len) * inflate
-
-        }
-
-    })
-
-
-
-    let missedPixels = 0
-
-    let checkCount = 0
-
-
-
-    // Helper: Point in Polygon (Ray casting)
-
-    function isInside(p, polygon) {
-
-        let inside = false
-
-        for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-
-            const xi = polygon[i].x, yi = polygon[i].y
-
-            const xj = polygon[j].x, yj = polygon[j].y
-
-            const intersect = ((yi > p.y) !== (yj > p.y)) &&
-
-                (p.x < (xj - xi) * (p.y - yi) / (yj - yi) + xi)
-
-            if (intersect) inside = !inside
-
-        }
-
-        return inside
-
-    }
-
-
-
-    // Sample mask to check coverage
-
-    const checkStep = 8
-
-    for (let y = minY; y <= maxY; y += checkStep) {
-
-        for (let x = minX; x <= maxX; x += checkStep) {
-
-            if (imgData[(y * w + x) * 4 + 3] > 20) {
-
-                checkCount++
-
-                // Check against INFLATED quad
-
-                if (!isInside({ x, y }, testQuad)) {
-
-                    missedPixels++
-
-                }
-
-            }
-
-        }
-
-    }
-
-
-
-    const missRate = checkCount > 0 ? missedPixels / checkCount : 0
-
-
-
-    // Threshold: Increased to 3.0% to be more tolerant of slight curvature/perspective distortion.
-
-    // T-shirts usually miss > 10% when fitted with a tight quad.
-
-    const useEnclosing = missRate > 0.03
-
-
-
-    let newQuad = mQuad
-
-
-
-    if (useEnclosing) {
-
-        // We need an enclosing box. Choice between OBB (Tightest) and AABB (Simplest).
-
-        // User prefers Simple (AABB) for upright objects (mugs, bottles) even if OBB is slightly tighter.
-
-
-
-        const aabbW = maxX - minX
-
-        const aabbH = maxY - minY
-
-        const aabbArea = aabbW * aabbH
-
-
-
-        const obbW = maxU - minU
-
-        const obbH = maxV - minV
-
-        const obbArea = obbW * obbH // Approximation, valid since U,V are orthogonal
-
-
-
-        // Ratio: How much larger is the AABB?
-
-        // If AABB is within 15% of OBB area, we assume the object is effectively upright
-
-        // and the "rotation" is just noise or asymmetry (like a handle).
-
-        const ratio = aabbArea / (obbArea || 1)
-
-
-
-        if (ratio < 1.15) {
-
-            // Prefer AABB
-
-            newQuad = [
-
-                { x: minX, y: minY }, // TL
-
-                { x: maxX, y: minY }, // TR
-
-                { x: maxX, y: maxY }, // BR
-
-                { x: minX, y: maxY }  // BL
-
-            ]
-
-        } else {
-
-            // Object is significantly diagonal/rotated, use OBB
-
-            newQuad = sortedOBB
-
-        }
-
-    }
-
-    let newCPs = [null, null, null, null] // Reset CPs
-
-
-
-    // If empty or reset requested (Or just generally applying the fit)
-
-    if (currentQuad.length === 0 || forceReset) {
-
-        // Logic is same: we are SETTING the quad.
-
-    } else {
-
-        // Logic is same: we are REPLACING the quad with the fitted one.
-
-    }
-
-
-
-    return { quad: newQuad, cps: newCPs }
-
-}
-
-// GOOD FOR SCREEN QUADRANGLES
-export function fitTransformToMaskPerspective(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset = false) {
-    const w = maskCanvas.width
-    const h = maskCanvas.height
-    const imgData = maskCtx.getImageData(0, 0, w, h).data
-
-    // 1. Collect Hull Points (Monotone Chain)
-    // Reduces the mask to a clean polygon "rubber band"
-    const points = []
-    const step = 4
-    for (let y = 0; y < h; y += step) {
-        for (let x = 0; x < w; x += step) {
-            if (imgData[(y * w + x) * 4 + 3] > 20) {
-                points.push({ x, y })
-            }
-        }
-    }
-
-    if (points.length < 20) return { quad: currentQuad, cps: currentCPs }
-
-    points.sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x)
-    const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
-    const lower = [], upper = []
-    for (let p of points) {
-        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop()
-        lower.push(p)
-    }
-    for (let i = points.length - 1; i >= 0; i--) {
-        const p = points[i]
-        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop()
-        upper.push(p)
-    }
-    lower.pop(); upper.pop()
-    const hull = lower.concat(upper)
-    console.log('[PerspectiveFit] Hull Length:', hull.length)
-
-    // 2. Find Centroid
-    let cx = 0, cy = 0
-    for (let p of hull) { cx += p.x; cy += p.y }
-    cx /= hull.length
-    cy /= hull.length
-
-    // 3. Find 4 Corners via Iterative Polygon Simplification (Visvalingam-Whyatt style)
-    // We repeatedly remove the vertex that forms the smallest area triangle with its neighbors.
-    // This naturally simplifies the hull down to the 4 most prominent corners ("best fit").
-
-    // Create a linked list or just an array we reduce.
-    // We need to preserve original hull indices for Step 4.
-    let poly = hull.map((p, i) => ({ ...p, hullIdx: i }))
-
-    // Helper to calc triangle area of 3 points
-    const triArea = (p1, p2, p3) => {
-        return 0.5 * Math.abs(p1.x * (p2.y - p3.y) + p2.x * (p3.y - p1.y) + p3.x * (p1.y - p2.y))
-    }
-
-    // Iteratively remove points until 4 remain
-    while (poly.length > 4) {
-        let minArea = Infinity
-        let removeIdx = -1
-
-        for (let i = 0; i < poly.length; i++) {
-            const prev = poly[(i - 1 + poly.length) % poly.length]
-            const curr = poly[i]
-            const next = poly[(i + 1) % poly.length]
-
-            const area = triArea(prev, curr, next)
-            if (area < minArea) {
-                minArea = area
-                removeIdx = i
-            }
-        }
-        // Remove the point with least contribution to shape
-        poly.splice(removeIdx, 1)
-    }
-
-    // The remaining 4 points are our peaks/corners
-    const peaks = poly.map(p => ({ idx: p.hullIdx, x: p.x, y: p.y }))
-
-    // Sort peaks by index to restore loop order for segment extraction
-    peaks.sort((a, b) => a.idx - b.idx)
-
-    console.log('[PerspectiveFit] Simplified to 4 corners:', peaks)
-
-    // Fallback? Unlikely to fail if hull > 4.
-    if (peaks.length < 4) return { quad: currentQuad, cps: currentCPs }
-
-
-
-    // 4. Extract 4 Segments (Edges) & Fit Lines
-    // Segment 0 is between Peak 0 and Peak 1, etc.
-    const lines = []
-
-    for (let i = 0; i < 4; i++) {
-        const startIdx = peaks[i].idx
-        const endIdx = peaks[(i + 1) % 4].idx
-
-        // Collect points between these two indices (handling wrap-around)
-        const segment = []
-        let curr = startIdx
-        while (curr !== endIdx) {
-            segment.push(hull[curr])
-            curr = (curr + 1) % hull.length
-        }
-        segment.push(hull[endIdx])
-
-        // 5. Trim Curves & Fit Line
-        // We ignore the first 25% and last 25% of the segment to skip the rounded corners.
-        // We fit the line to the flat middle 50%.
-        const trimStart = Math.floor(segment.length * 0.25)
-        const trimEnd = Math.ceil(segment.length * 0.75)
-        const flatPart = segment.slice(trimStart, trimEnd)
-
-        // Safety: If segment is too small, use the whole thing
-        const pointsToFit = flatPart.length > 2 ? flatPart : segment
-
-        // Least Squares Fit (Implicit form ax + by + c = 0 is best, but y=mx+b or x=my+b works)
-        // We check if segment is more horizontal or vertical to choose fitting function
-        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
-        for (let p of pointsToFit) {
-            if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x
-            if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y
-        }
-        const isVertical = (maxY - minY) > (maxX - minX)
-
-        let sx = 0, sy = 0, sxx = 0, sxy = 0
-        for (let p of pointsToFit) {
-            const x = isVertical ? p.y : p.x
-            const y = isVertical ? p.x : p.y
-            sx += x; sy += y; sxx += x * x; sxy += x * y
-        }
-        const n = pointsToFit.length
-        const det = n * sxx - sx * sx
-
-        if (Math.abs(det) < 1e-9) {
-            lines.push(null) // Should not happen with hull points
-        } else {
-            const m = (n * sxy - sx * sy) / det
-            const b = (sy - m * sx) / n
-            lines.push({ m, b, isVertical })
-        }
-    }
-
-    if (lines.includes(null)) return { quad: currentQuad, cps: currentCPs }
-
-    // 6. Intersect 4 Lines
-    // Intersection of Line i and Line i+1
-    function intersect(l1, l2) {
-        // Convert both to standard form Ax + By = C
-        // if !vertical (y = mx + b) -> -mx + 1y = b  => A=-m, B=1, C=b
-        // if vertical (x = my + b)  -> 1x - my = b   => A=1, B=-m, C=b
-
-        const getABC = (l) => l.isVertical ? { A: 1, B: -l.m, C: l.b } : { A: -l.m, B: 1, C: l.b }
-        const L1 = getABC(l1), L2 = getABC(l2)
-
-        const det = L1.A * L2.B - L2.A * L1.B
-        if (Math.abs(det) < 1e-9) return { x: peaks[0].x, y: peaks[0].y } // Fallback
-
-        return {
-            x: (L2.B * L1.C - L1.B * L2.C) / det,
-            y: (L1.A * L2.C - L2.A * L1.C) / det
-        }
-    }
-
-    const corners = []
-    for (let i = 0; i < 4; i++) {
-        corners.push(intersect(lines[i], lines[(i + 1) % 4]))
-    }
-
-    // 7. Sort Clockwise & Align Top-Left
-    const res = sortAndReturnQuad(corners)
-    const finalQuad = res.quad
-
-    // Calculate Solidity (Area of Mask / Area of Hull)
-    // T-shirts (Concave) have lower solidity than Screens (Convex).
-    // Mask pixel count was not passed, but we can re-estimate or rely on caller?
-    // Let's compute Hull Area.
-    let hullArea = 0
-    for (let i = 0; i < hull.length; i++) {
-        const p1 = hull[i], p2 = hull[(i + 1) % hull.length]
-        hullArea += (p1.x * p2.y - p2.x * p1.y)
-    }
-    hullArea = Math.abs(hullArea) / 2
-
-    // Create solidity metric if pixelCount is available? 
-    // We extracted pixelCount in fitTransformToMaskBlob but not here.
-    // Let's return hullArea and let wrapper decide, OR do a quick pixel count here?
-    // To avoid perf hit, let's assume wrapper (fitTransformToMask) handles it or we return it.
-
-    return { quad: finalQuad, cps: [null, null, null, null], hullArea }
-}
-
-function sortAndReturnQuad(corners) {
-    // 7. Sort Clockwise & Align Top-Left
-    // Ensure the output quad is consistent
-    const center = { x: (corners[0].x + corners[2].x) / 2, y: (corners[0].y + corners[2].y) / 2 }
-
-    corners.sort((a, b) => Math.atan2(a.y - center.y, a.x - center.x) - Math.atan2(b.y - center.y, b.x - center.x))
-
-    let bestIdx = 0
-    let minD = Number.MAX_VALUE
-    for (let i = 0; i < 4; i++) {
-        const d = corners[i].x ** 2 + corners[i].y ** 2
-        if (d < minD) { minD = d; bestIdx = i }
-    }
-
-    const finalQuad = [
-        corners[bestIdx],
-        corners[(bestIdx + 1) % 4],
-        corners[(bestIdx + 2) % 4],
-        corners[(bestIdx + 3) % 4]
-    ]
-
-    // We don't have hullArea here easily unless we recalc or pass it.
-    // For fallback purposes, we can return null for hullArea or approx.
-    return { quad: finalQuad, cps: [null, null, null, null], hullArea: 0 }
-}
 
 function fitTransformToMaskLogic(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset = false, context = {}) {
     const { tags } = context || {}
@@ -840,10 +220,7 @@ function fitTransformToMaskLogic(maskCanvas, maskCtx, currentQuad, currentCPs, f
     // Try Quadrangle first (for screens, canvases, etc.)
     const quadrangleResult = fitTransformToMaskQuadrangle(maskCanvas, maskCtx, currentQuad, currentCPs, forceReset)
 
-    // Calculate Solidity
-    // We need pixel count of the mask.
-    // Calculate Solidity
-    // We need pixel count of the mask.
+    // Estimate mask solidity from sampled pixels.
     const w = maskCanvas.width
     const h = maskCanvas.height
     // Re-declare step and pixelCount as they are scoped to this block or unique
@@ -882,14 +259,12 @@ function fitTransformToMaskLogic(maskCanvas, maskCtx, currentQuad, currentCPs, f
     }
 
     // Quick Polygon Test
-    // Use the logic from fitTransformToMaskBlob (isInside) but we can't easily import internal closure functions.
     // Let's copy simple check logic or assume if Perspective fails it returns currentQuad.
 
     // Heuristic: If perspective result is very different from Blob result?
     // Let's implement a simple coverage check using `maskCtx`
 
     // Actually, `checkMaskCoverage` is imported in index.js, maybe we can export it from Shared.js?
-    // Transformation.js imports getShapeBoundingBox.
     // Let's assume we can trust the Perspective Fit to be "tight".
     // If the object is a T-Shirt (Blob), Perspective Fit (convex hull peaks) might cut off sleeves or be weird?
     // Actually, Convex Hull fit on a T-Shirt is often okay, but "4 corners" assumption fails.
@@ -1276,33 +651,9 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         const screenAspect = (avgHeight > 0) ? avgWidth / avgHeight : 1
         const imgAspect = productImg.width / productImg.height
 
-        let drawW, drawH, drawX, drawY
-
-        if (imgAspect > screenAspect) {
-            drawW = paW
-            drawH = paH * screenAspect / imgAspect
-            drawX = paX
-            // Vertical Alignment
-            if (verticalAlign === 'top') {
-                drawY = paY
-            } else if (verticalAlign === 'bottom') {
-                drawY = paY + (paH - drawH)
-            } else {
-                drawY = paY + (paH - drawH) / 2
-            }
-        } else {
-            drawH = paH
-            drawW = paW * imgAspect / screenAspect
-            drawY = paY
-            // Horizontal Alignment
-            if (horizontalAlign === 'left') {
-                drawX = paX
-            } else if (horizontalAlign === 'right') {
-                drawX = paX + (paW - drawW)
-            } else {
-                drawX = paX + (paW - drawW) / 2
-            }
-        }
+        const { x: drawX, y: drawY, width: drawW, height: drawH } = fitImageToArea(
+            imgAspect, screenAspect, { x: paX, y: paY, w: paW, h: paH }, verticalAlign, horizontalAlign
+        )
 
         texCtx.clearRect(0, 0, texWidth, texHeight)
         texCtx.drawImage(productImg, drawX, drawY, drawW, drawH)
@@ -1369,8 +720,6 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
     const hasSplits = warpBoxSplits && warpBoxSplits.length > 0
     const hasCustomWarpBox = warpBox && (warpBox.x > 0 || warpBox.y > 0 || warpBox.w < 1 || warpBox.h < 1)
     const type = (hasControlPoints || hasSplits || hasCustomWarpBox) ? 'bend' : 'perspective'
-
-
 
     if (type === 'bend') {
         transformedCanvas = await transformEngine.applyTransform(imageToTransform, {
@@ -1500,10 +849,6 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         }
     }
 
-
-
-
-
     // ...
 
     // Apply Shading (ONLY for real images)
@@ -1555,8 +900,6 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
         prevCtx.drawImage(texCanvas, 0, 0)
         prevCtx.restore()
 
-
-
     }
 
     const blendedImage = new Image()
@@ -1567,7 +910,4 @@ export async function generatePreview(baseImg, sampleImage, maskCanvas, state) {
 
     return blendedImage
 }
-
-
-
 

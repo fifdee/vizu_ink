@@ -10,7 +10,6 @@ from .views import (
     GenerateTagsAPIView,
     GetGenerationStatusAPIView,
     UploadUrlView,
-    UploadUrlView,
     UpscaleMockupView,
     AutoMaskAPIView,
     PublicMockupDetailView,

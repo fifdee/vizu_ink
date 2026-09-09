@@ -2,7 +2,6 @@
  * Mockup List component for admin users.
  */
 import { getAllMockups, deleteMockup, createTemplate, approveMockup, rejectMockup } from '../../services/mockupApi.js'
-import api from '../../services/api.js'
 import { showToast } from '../../utils/toast.js'
 import { showConfirm } from '../../utils/confirm.js'
 

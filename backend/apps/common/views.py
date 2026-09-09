@@ -7,7 +7,6 @@ from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 from django.utils import timezone
 from django.core.mail import send_mail
-from django.conf import settings
 
 from .models import SupportMessage
 from .serializers import (
@@ -15,13 +14,6 @@ from .serializers import (
     SupportMessageSerializer,
     SupportMessageRespondSerializer
 )
-
-
-class IsAdminUser(permissions.BasePermission):
-    """Permission class that only allows admin users."""
-    
-    def has_permission(self, request, view):
-        return request.user and request.user.is_staff
 
 
 class SubmitFeedbackView(APIView):
@@ -46,7 +38,7 @@ class SubmitFeedbackView(APIView):
 class AdminFeedbackListView(generics.ListAPIView):
     """API endpoint for admins to view all support messages."""
     
-    permission_classes = [IsAdminUser]
+    permission_classes = [permissions.IsAdminUser]
     serializer_class = SupportMessageSerializer
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['status', 'category']
@@ -58,7 +50,7 @@ class AdminFeedbackListView(generics.ListAPIView):
 class AdminFeedbackRespondView(APIView):
     """API endpoint for admins to respond to a support message."""
     
-    permission_classes = [IsAdminUser]
+    permission_classes = [permissions.IsAdminUser]
     
     def post(self, request, pk):
         try:
@@ -109,7 +101,7 @@ class AdminFeedbackRespondView(APIView):
 class AdminFeedbackDeleteView(APIView):
     """API endpoint for admins to delete a support message."""
     
-    permission_classes = [IsAdminUser]
+    permission_classes = [permissions.IsAdminUser]
     
     def delete(self, request, pk):
         try:

@@ -1,0 +1,45 @@
+from rest_framework import serializers
+
+from .models import ListingAsset, ListingDraft
+from .validation import DetailsSerializer
+
+
+class AssetSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ListingAsset
+        fields = ['id', 'kind', 'name', 'content_type', 'size', 'width', 'height', 'rank', 'etsy_id']
+        read_only_fields = fields
+
+
+class DraftSummarySerializer(serializers.ModelSerializer):
+    asset_count = serializers.IntegerField(source='assets.count', read_only=True)
+
+    class Meta:
+        model = ListingDraft
+        fields = ['id', 'title', 'status', 'etsy_listing_id', 'asset_count', 'updated_at']
+
+
+class DraftSerializer(serializers.ModelSerializer):
+    assets = AssetSerializer(many=True, read_only=True)
+    details = DetailsSerializer(required=False)
+    asset_count = serializers.IntegerField(source='assets.count', read_only=True)
+    language = serializers.ChoiceField(choices=['en', 'pl', 'de', 'fr', 'es', 'it', 'nl', 'pt'], required=False)
+    product_notes = serializers.CharField(max_length=5000, allow_blank=True, required=False)
+    step = serializers.IntegerField(min_value=1, max_value=4, required=False)
+    currency = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = ListingDraft
+        fields = ['id', 'title', 'details', 'product_notes', 'language', 'step', 'revision', 'rights_confirmed', 'ai_suggestions',
+                  'status', 'etsy_shop_id', 'etsy_listing_id', 'currency', 'error', 'assets', 'asset_count', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'title', 'revision', 'ai_suggestions', 'status', 'etsy_shop_id', 'etsy_listing_id', 'error', 'created_at', 'updated_at']
+
+    def update(self, instance, validated_data):
+        if 'details' in validated_data:
+            # JSONField must not retain Decimal instances.
+            details = {**instance.details, **validated_data['details']}
+            if details.get('price') is not None:
+                details['price'] = str(details['price'])
+            validated_data['details'] = details
+            validated_data['title'] = details.get('title', '')
+        return super().update(instance, validated_data)

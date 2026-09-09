@@ -1,0 +1,127 @@
+# Oferty cyfrowe Etsy w Vizu
+
+Vizu zapisuje projekty ofert w bazie Django. Kreator działa pod `#listings`, a połączenie sklepu pod `#shops`. Generator mockupów pozostaje dostępny osobno i jest również używany w kreatorze.
+
+## Proces sprzedawcy
+
+1. **Product files:** do 5 plików sprzedawanych klientowi, maksymalnie 20 MB każdy. Uwagi produktu pozwalają podać zawartość ZIP/PDF, rozmiary i potwierdzone warunki licencji. Obraz referencyjny służy do analizy i renderowania.
+2. **Mockups & photos:** wygenerowanie mockupów z istniejących szablonów albo przesłanie własnych zdjęć. Można użyć obrazu referencyjnego jako zdjęcia, wybrać okładkę i edytować teksty alternatywne. Obecny kreator obsługuje maksymalnie 10 zdjęć.
+3. **Listing details:** Gemini analizuje do 3 obrazów referencyjnych i 5 zdjęć oferty. Proponuje tytuł, opis, tagi, formaty/materiały, cenę w walucie sklepu, kategorię, atrybuty oraz teksty alternatywne. Propozycje są osobno zapisane i wprowadzane do formularza przyciskiem. Wszystkie pola można poprawić. Sprzedawca potwierdza autorstwo i czas powstania; AI nie ustala praw do sprzedaży. Język tekstu należy dopasować do języka ofert sklepu.
+4. **Review & send:** podgląd danych i plików, potwierdzenie praw i poprawności oferty, następnie utworzenie **szkicu** w Etsy. Vizu wysyła dane, zdjęcia, atrybuty i pliki do pobrania. Publikacja odbywa się później w panelu Etsy. Aplikacja nie wysyła `state=active`.
+
+Obsługiwane są gotowe pliki do natychmiastowego pobrania. Nie ma fizycznej wysyłki, wariantów, personalizacji ani plików wykonywanych na zamówienie. Format SVG należy spakować do ZIP. AI nie czyta wnętrza ZIP ani dokumentów; sprzedawca dodaje obraz referencyjny i fakty w uwagach. Limity i formaty plików wynikają z [pomocy Etsy dotyczącej ofert cyfrowych](https://help.etsy.com/hc/en-us/articles/115015628347-How-to-Manage-Your-Digital-Listings).
+
+## Rejestracja aplikacji Etsy
+
+Vizu jest aplikacją dla wielu sprzedawców: zarejestruj **Personal App**, a przed szerszym udostępnieniem uzyskaj **Commercial Access**. Seller App jest przeznaczona wyłącznie dla sklepu właściciela aplikacji. Zakres dopuszczonego testowania zależy od przyznanego dostępu. [Aktualna ścieżka rejestracji i warunki Etsy](https://developers.etsy.com/documentation/).
+
+W [Apps You've Made](https://www.etsy.com/developers/your-apps) dodaj dokładny adres przekierowania backendu, np. `https://api.vizu.ink/api/commerce/etsy/callback/` — domena musi odpowiadać rzeczywistemu wdrożeniu. Można użyć `https://vizu.ink/api/commerce/etsy/callback/`, jeśli frontend przekazuje `/api/` do backendu. Ustaw ten sam adres w `ETSY_REDIRECT_URI`. Końcowy ukośnik ma znaczenie. Ustaw `FRONTEND_URL=https://vizu.ink`.
+
+Połączenie używa OAuth Authorization Code z PKCE S256 i zakresów `shops_r listings_r listings_w`. Stan wygasa po 10 minutach, jest jednorazowy i związany z przeglądarką przez ciasteczko HttpOnly. Mostek `/begin/` ustawia ciasteczko przy nawigacji na domenę API, co nie wymaga cookies stron trzecich w zapytaniach AJAX. [Dokumentacja OAuth Etsy](https://developers.etsy.com/documentation/essentials/authentication/).
+
+## Zmienne backendu
+
+| Zmienna | Znaczenie |
+| --- | --- |
+| `ETSY_API_KEY` | Keystring aplikacji Etsy; wyłącznie na backendzie. |
+| `ETSY_SHARED_SECRET` | Shared secret aplikacji. Żądania Etsy wysyłają `x-api-key: keystring:sharedsecret`. |
+| `ETSY_REDIRECT_URI` | Dokładnie zarejestrowany adres HTTPS kończący się `/api/commerce/etsy/callback/`. HTTP dopuszczone tylko przy `DEBUG=True`. |
+| `ETSY_TOKEN_ENCRYPTION_KEY` | Stały klucz Fernet do szyfrowania tokenów i weryfikatorów PKCE. |
+| `ETSY_PRIVATE_BUCKET_NAME` | Osobny, prywatny bucket R2 dla plików produktów, referencji i zdjęć roboczych. |
+| `VIZU_R2_ACCESS_KEY_ID`, `VIZU_R2_SECRET_ACCESS_KEY`, `VIZU_R2_ACCOUNT_ID` | Istniejące poświadczenia R2 z dostępem do nowego prywatnego bucketu. |
+| `VIZU_GOOGLE_API_KEY` | Istniejący klucz Gemini używany do sugestii AI. |
+| `ETSY_AI_MODEL` | Domyślnie `gemini-3-flash-preview`; można ustawić zgodny model obsługujący obrazy i JSON Schema. |
+| `FRONTEND_URL` | Docelowy adres aplikacji po zakończeniu połączenia sklepu. |
+
+Format nagłówka aplikacji jest zgodny z [aktualnymi wymaganiami żądań Etsy](https://developers.etsy.com/documentation/essentials/requests/). Tokeny OAuth i klucz aplikacji nigdy nie trafiają do frontendu ani odpowiedzi API Vizu.
+
+Klucz Fernet wygeneruj jednorazowo w bezpiecznym terminalu:
+
+```bash
+python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+```
+
+Zapisz go w sekretach wdrożenia i kopii zapasowej. Nie zmieniaj przy każdym restarcie. Zmiana klucza bez migracji zaszyfrowanych wartości wymaga ponownego połączenia sklepów. Nie zapisuj poświadczeń w repozytorium ani zmiennych `VITE_*`.
+
+Prywatny bucket musi mieć wyłączony publiczny dostęp, adres `r2.dev` i publiczne domeny. Nie może być tym samym bucketem co publiczne szablony `VIZU_R2_BUCKET_NAME`. Kod nie generuje publicznych URL do plików produktu: pobieranie odbywa się przez uwierzytelniony endpoint, który sprawdza właściciela. W lokalnym trybie DEBUG można pominąć bucket; pliki trafią do ignorowanego `backend/private_uploads/`, poza `MEDIA_ROOT`. W produkcji brak prywatnego bucketu blokuje upload.
+
+## Uruchomienie i wdrożenie
+
+Z katalogu `backend`, po ustawieniu zmiennych:
+
+```bash
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py collectstatic --noinput
+python serve.py
+```
+
+`serve.py` uruchamia Gunicorn na `$PORT` (domyślnie 8000) oraz proces kolejki `commerce_worker`. Docker, Procfile i Railway korzystają z tego samego punktu startu. Gdy któryś proces zakończy się błędem, usługa kończy się z błędem, aby nadzorca wdrożenia mógł ją zrestartować. Railway wykonuje migracje przez `preDeployCommand`, po buildzie i przed uruchomieniem aplikacji. Dla wielu instancji należy użyć PostgreSQL; lokalny SQLite nadaje się do jednej instancji.
+
+### Konkretna konfiguracja dla vizu.ink na Railway
+
+W projekcie Railway wybierz środowisko **Production**, następnie usługę **backendu Django → Variables**. Nazwa usługi może być inna; rozpoznasz ją po katalogu źródłowym `/backend`.
+
+```dotenv
+ETSY_API_KEY=<Keystring z aplikacji Etsy>
+ETSY_SHARED_SECRET=<Shared Secret z aplikacji Etsy>
+ETSY_REDIRECT_URI=https://vizu.ink/api/commerce/etsy/callback/
+ETSY_TOKEN_ENCRYPTION_KEY=<stały klucz Fernet wygenerowany poleceniem powyżej>
+ETSY_PRIVATE_BUCKET_NAME=vizu-private-products
+FRONTEND_URL=https://vizu.ink
+DEBUG=False
+```
+
+`vizu-private-products` to proponowana nazwa — najpierw utwórz taki prywatny bucket w Cloudflare R2 albo podaj rzeczywistą nazwę innego prywatnego bucketu. Istniejące zmienne `VIZU_R2_ACCOUNT_ID`, `VIZU_R2_ACCESS_KEY_ID` i `VIZU_R2_SECRET_ACCESS_KEY` muszą pozwalać backendowi czytać, zapisywać i usuwać obiekty w tym buckecie. Zachowaj dotychczasowy publiczny `VIZU_R2_BUCKET_NAME` dla szablonów. Ustaw `VIZU_GOOGLE_API_KEY`, jeśli jeszcze go nie ma. `ETSY_AI_MODEL` jest opcjonalne i ma wartość domyślną opisaną w tabeli.
+
+W usłudze **frontendu → Variables** ustaw:
+
+```dotenv
+VITE_API_URL=/api
+BACKEND_URL=https://<rzeczywista-domena-backendu>.up.railway.app
+```
+
+`BACKEND_URL` musi wskazywać backend, a nie `vizu.ink`; bez końcówki `/api`. Jeśli dotychczas frontend miał tylko pełny `VITE_API_URL` prowadzący do backendu, najpierw przenieś ten adres bez `/api` do `BACKEND_URL`, a potem ustaw `VITE_API_URL=/api`. Istniejący poprawny `BACKEND_URL` można pozostawić. Alternatywnie można użyć działającego adresu backendu w prywatnej sieci Railway. Sekrety Etsy, Gemini i R2 dodaje się wyłącznie do backendu.
+
+W **Settings** backendu sprawdź Root Directory `/backend` i Config File `/backend/railway.toml`. Frontend powinien korzystać z katalogu `/frontend` oraz `/frontend/railway.toml`. Konfiguracja backendu w repozytorium ustawia Dockerfile, start `python serve.py` i migracje `python manage.py migrate --noinput` jako krok pre-deploy. [Dokumentacja konfiguracji Railway](https://docs.railway.com/config-as-code/reference).
+
+Po zapisaniu zmiennych zastosuj zmiany i wykonaj redeploy obu usług. `VITE_API_URL` jest osadzany podczas budowania frontendu, więc wymaga nowego buildu. W panelu aplikacji Etsy zarejestruj **dokładnie** `https://vizu.ink/api/commerce/etsy/callback/`, a potem otwórz **Connected shops** w Vizu i połącz sklep. Proxy `/api/` musi kierować do backendu bez blokady ze strony dodatkowego WAF.
+
+Podczas pracy z przeładowaniem Django uruchom osobno dwa terminale:
+
+```bash
+python manage.py runserver
+python manage.py commerce_worker
+```
+
+Kolejka przechowuje zadania w bazie, a nie w pamięci procesu HTTP. Nie wymaga Redis ani Celery. Bez workera zadania pozostają w kolejce. `python manage.py commerce_worker --once` przetwarza jedno zadanie i kończy pracę. Frontend uruchamia się standardowo przez `npm run dev` lub `npm run build` i `npm start`.
+
+## Przerwania i ponawianie
+
+- Każdy zapis formularza wymaga aktualnej rewizji projektu; starsza karta nie nadpisze nowej wersji.
+- Ponowne kliknięcie wysyłania zwraca to samo zadanie. Po utworzeniu szkicu zapisywany jest `etsy_listing_id`.
+- Po częściowym przesłaniu zdjęć lub plików wznowienie najpierw sprawdza stan w Etsy i identyfikuje już przesłane zasoby. Nie tworzy nowej oferty. Nie edytuj galerii ani plików bezpośrednio w Etsy, dopóki wysyłanie nie zostanie ukończone.
+- Po błędzie można poprawić dane opisu, ceny lub kategorii i wznowić aktualizację istniejącego szkicu. Pliki i kolejność zdjęć pozostają wtedy zamrożone.
+- Jeśli odpowiedź na samo utworzenie oferty zaginęła i nie znamy ID, automatyczne ponowienie jest zablokowane. Sprzedawca odnajduje szkic w Etsy i podaje jego ID. Vizu weryfikuje sklep, stan, tytuł i opis. Jeśli nie da się znaleźć szkicu, potrzebne jest sprawdzenie przez operatora lub wsparcie Etsy; aplikacja nie zakłada, że timeout oznacza brak utworzenia oferty.
+- Zadanie bez aktualizacji blokady przez 10 minut przechodzi do stanu wymagającego sprawdzenia. AI można wtedy ponownie otworzyć bez ID Etsy.
+- Odłączenie sklepu usuwa lokalne tokeny; pełne odwołanie zgody jest dostępne w ustawieniach konta Etsy. Usunięcie projektu w Vizu nie usuwa utworzonego szkicu Etsy.
+
+Backend ogranicza sugestie AI do 10 żądań na godzinę na konto oraz operacje zapisu do 120 na godzinę. Odczyty postępu i zdjęć nie zużywają limitu zapisu. Ceny AI są szacunkami, a wywołania Gemini mogą generować koszty po skonfigurowaniu integracji.
+
+## Weryfikacja
+
+```bash
+# backend
+DEBUG=True DATABASE_URL=sqlite:///:memory: python manage.py test
+python manage.py makemigrations --check --dry-run
+
+# frontend
+npm test
+npm run build
+```
+
+Testy używają atrap granic Etsy i Gemini. Obejmują PKCE, jednorazowy stan i powiązanie przeglądarki, rotację tokenów, własność plików, walidację, rewizje, kolejkę, wznowienia i formularz DOM. Nie tworzą ofert ani nie wykonują płatnej analizy obrazów.
+
+Po dodaniu prawdziwych poświadczeń konieczny jest test integracyjny na sklepie uprawnionym przez Etsy: połączenie, przesłanie małego produktu testowego jako szkic, sprawdzenie pobieranych plików, zdjęć i kategorii, a następnie weryfikacja ponowienia po kontrolowanej awarii. Integracja nie ma trybu udającego udane połączenie.
+
+Kontrakt API oparto na [oficjalnej specyfikacji OpenAPI](https://www.etsy.com/openapi/generated/oas/3.0.0.json) i [przewodniku tworzenia ofert](https://developers.etsy.com/documentation/tutorials/listings/), sprawdzonych 9 września 2026. Kategorie i atrybuty pobierane są dynamicznie (cache 24 godziny). Lista `when_made`, dozwolone formaty i ograniczenia API powinny być aktualizowane wraz ze zmianami Etsy.

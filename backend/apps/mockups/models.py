@@ -3,10 +3,7 @@ Models for mockups app.
 """
 from django.db import models
 from django.contrib.auth.models import User
-from PIL import Image
-import io
 import uuid
-from django.core.files.base import ContentFile
 from django.utils.text import slugify
 
 

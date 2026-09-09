@@ -1,0 +1,342 @@
+import { commerceApi, commerceError } from '../../services/commerceApi.js'
+import { getPublicMockups, getPublicMockupDetail } from '../../services/mockupApi.js'
+import { renderMockup } from '../../services/mockupRenderer.js'
+import { getUser } from '../../services/auth.js'
+import { loadImage } from '../../utils/images.js'
+import { escapeHtml as e, page, message, statusLabel } from './shared.js'
+import { steps, languages, madeBy, madeWhen, splitTags, fileSize, submissionIssues } from './listingForm.js'
+import './commerce.css'
+
+const options = (values, selected, blank = 'Select…') => `<option value="">${blank}</option>${Object.entries(values).map(([value, label]) => `<option value="${e(value)}" ${String(selected) === value ? 'selected' : ''}>${e(label)}</option>`).join('')}`
+const field = (name, label, content, hint = '') => `<label class="commerce-field"><span>${label}</span>${content}<small>${hint}</small></label>`
+const textInput = (name, value, extra = '') => `<input name="${name}" value="${e(value)}" ${extra}>`
+const uploadControl = (kind, label, accept, help) => `<label class="commerce-upload"><strong>${label}</strong><span>${help}</span><input type="file" data-upload="${kind}" accept="${accept}" multiple></label>`
+
+export function ListingWizard(id) {
+  const el = page()
+  el.innerHTML = '<p role="status">Loading your listing…</p>'
+  let draft, snapshot, connection, nodes = [], definitions = [], selectedReference, templates = [], templatePage = 1, hasMore = false
+  let busy = false, disposed = false, dirty = false, pollTimer, renderNumber = 0
+  const selectedTemplates = new Set(), assetUrls = new Map()
+  const alive = () => !disposed
+  const locked = () => ['submitting', 'analyzing', 'uncertain', 'complete'].includes(draft.status) || (draft.status === 'attention' && Boolean(draft.etsy_listing_id))
+  const beforeUnload = event => { if (dirty) { event.preventDefault(); event.returnValue = '' } }
+  window.addEventListener('beforeunload', beforeUnload)
+  el.dispose = () => {
+    disposed = true
+    clearTimeout(pollTimer)
+    window.removeEventListener('beforeunload', beforeUnload)
+    for (const promise of assetUrls.values()) promise.then(url => URL.revokeObjectURL(url)).catch(() => {})
+  }
+  const showMessage = (text, error = false) => { const target = el.querySelector('[data-message]'); if (target) message(target, text, error) }
+  const getUrl = asset => {
+    if (!assetUrls.has(asset.id)) assetUrls.set(asset.id, commerceApi.asset(id, asset.id).then(blob => URL.createObjectURL(blob)).catch(error => { assetUrls.delete(asset.id); throw error }))
+    return assetUrls.get(asset.id)
+  }
+  const refresh = async () => { draft = await commerceApi.get(id); snapshot = JSON.parse(JSON.stringify(draft)) }
+  const changed = () => {
+    dirty = true
+    const state = el.querySelector('[data-save-state]')
+    if (state) state.textContent = 'Unsaved changes'
+  }
+  const run = async work => {
+    if (busy) return
+    busy = true
+    el.setAttribute('aria-busy', 'true')
+    el.querySelectorAll('button, input, textarea, select').forEach(node => { node.dataset.wasDisabled = String(node.disabled); node.disabled = true })
+    try { await work() }
+    catch (error) { if (alive()) showMessage(commerceError(error), true) }
+    finally {
+      busy = false
+      if (alive()) {
+        el.removeAttribute('aria-busy')
+        el.querySelectorAll('[data-was-disabled]').forEach(node => { node.disabled = node.dataset.wasDisabled === 'true'; delete node.dataset.wasDisabled })
+      }
+    }
+  }
+
+  function readForm() {
+    const form = el.querySelector('form')
+    if (!form || locked()) return {}
+    const value = name => form.elements.namedItem(name)?.value
+    if (draft.step === 1) return { product_notes: value('product_notes') || '', language: value('language') || draft.language }
+    if (draft.step === 2) return { details: { ...draft.details, image_alt_texts: Object.fromEntries(draft.assets.filter(a => a.kind === 'image').map(a => [a.id, value(`alt_${a.id}`) || ''])) } }
+    if (draft.step !== 3) return {}
+    const details = { ...draft.details,
+      title: value('title') || '', description: value('description') || '', price: value('price') || null,
+      quantity: value('quantity') === '' ? null : Number(value('quantity')),
+      tags: splitTags(value('tags') || ''), materials: splitTags(value('materials') || ''),
+      taxonomy_id: nodes.find(node => node.name === value('category'))?.id || null,
+      who_made: value('who_made') || '', when_made: value('when_made') || '',
+      is_supply: Boolean(form.elements.namedItem('is_supply')?.checked),
+      should_auto_renew: Boolean(form.elements.namedItem('should_auto_renew')?.checked),
+      properties: [],
+    }
+    for (const definition of definitions) {
+      const control = form.elements.namedItem(`property_${definition.property_id}`)
+      if (!control) continue
+      const entry = { property_id: definition.property_id, value_ids: [], values: [] }
+      if (definition.possible_values?.length) entry.value_ids = [...control.selectedOptions].map(option => Number(option.value)).filter(Boolean)
+      else entry.values = control.value.trim() ? [control.value.trim()] : []
+      const scale = value(`scale_${definition.property_id}`)
+      if (scale) entry.scale_id = Number(scale)
+      if (entry.value_ids.length || entry.values.length) details.properties.push(entry)
+    }
+    return { details }
+  }
+
+  async function save(extra = {}) {
+    if (locked()) return
+    const values = readForm()
+    // Only send changed form sections, so saving navigation does not invalidate review.
+    const changes = Object.fromEntries(Object.entries(values).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(snapshot[key])))
+    draft = await commerceApi.save(id, { ...changes, ...extra, revision: draft.revision })
+    snapshot = JSON.parse(JSON.stringify(draft))
+    dirty = false
+  }
+
+  function assetCards(kind, editable = true) {
+    const assets = draft.assets.filter(a => a.kind === kind)
+    if (!assets.length) return `<p class="commerce-muted">${kind === 'digital' ? 'No download files yet.' : 'No images added yet.'}</p>`
+    if (kind === 'digital') return `<ul class="commerce-file-list">${assets.map(a => `<li><div><strong>${e(a.name)}</strong><span>${fileSize(a.size)} · Buyer download</span></div>${editable ? `<div class="commerce-image-actions">${['image/png', 'image/jpeg'].includes(a.content_type) ? `<button type="button" data-reuse="${a.id}" data-kind="reference">Use as design</button>` : ''}<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button></div>` : ''}</li>`).join('')}</ul>`
+    return `<div class="commerce-image-grid">${assets.map(a => `<article class="commerce-image-card"><div class="commerce-image-frame"><img data-asset-image="${a.id}" alt="${e(a.name)}" loading="lazy">${kind === 'image' && a.rank === 1 ? '<span class="commerce-cover">Cover</span>' : ''}</div><p>${e(a.name)}</p>${kind === 'image' && editable ? field(`alt_${a.id}`, 'Image description', textInput(`alt_${a.id}`, draft.details.image_alt_texts?.[a.id], 'maxlength="500"'), 'Alt text for buyers using screen readers.') : ''}${editable ? `<div class="commerce-image-actions">${kind === 'reference' ? `<label><input type="radio" name="reference" value="${a.id}" ${selectedReference === a.id ? 'checked' : ''}> Use design</label><button type="button" data-reuse="${a.id}" data-kind="image">Add as photo</button>` : `<button type="button" data-cover="${a.id}" ${a.rank === 1 ? 'disabled' : ''}>Make cover</button>`}<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button></div>` : ''}</article>`).join('')}</div>`
+  }
+
+  function productStep() {
+    return `<section class="commerce-panel"><h2>What will your customers download?</h2><p class="commerce-muted">Upload the final files exactly as buyers should receive them. ZIP files can contain a bundle of designs or unsupported formats such as SVG.</p>${uploadControl('digital', 'Choose product files', '.bmp,.doc,.gif,.jpeg,.jpg,.mobi,.mov,.mp3,.mpeg,.pdf,.png,.psp,.rtf,.stl,.txt,.zip,.epub,.ibook', 'Up to 5 files · 20 MB each · Stored privately')}${assetCards('digital')}
+      ${field('product_notes', 'Product notes', `<textarea name="product_notes" rows="4" maxlength="5000" placeholder="What is included? Add sizes, file formats inside ZIP files, intended use and any license terms you can confirm.">${e(draft.product_notes)}</textarea>`, 'AI uses these facts together with your design images. It cannot inspect the contents of ZIP files.')}
+      ${field('language', 'Listing language', `<select name="language">${options(languages, draft.language)}</select>`, 'Choose the language used for listings in your Etsy shop.')}</section>
+      <section class="commerce-panel"><h2>Add your design reference</h2><p class="commerce-muted">Upload an image of the digital product. We will use it to create mockups and suggest listing details.</p>${uploadControl('reference', 'Choose design images', 'image/png,image/jpeg,image/webp', 'PNG, JPEG or WebP · Transparent PNG works best for mockups')}${assetCards('reference')}</section>`
+  }
+
+  function photosStep() {
+    return `<section class="commerce-panel"><div class="commerce-section-heading"><div><h2>Build your listing gallery</h2><p class="commerce-muted">Show how the design looks in context. Buyers receive only your digital files.</p></div><span class="commerce-badge">${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images} photos</span></div>${assetCards('image')}${uploadControl('image', 'Add your own listing photos', 'image/png,image/jpeg,image/webp', 'Upload finished photos, or generate mockups below.')}</section>
+      <section class="commerce-panel"><h2>Create mockups from your design</h2>${draft.assets.some(a => a.kind === 'reference') ? assetCards('reference') : '<p class="commerce-muted">Add a design reference in step 1 to generate mockups.</p>'}
+        <div class="commerce-template-toolbar"><h3>Choose mockup templates</h3><button type="button" class="btn-secondary" data-load-templates>Browse templates</button></div>
+        <div data-templates></div><button type="button" class="btn-primary" data-generate ${!selectedReference ? 'disabled' : ''}>Generate selected mockups</button><p class="commerce-muted commerce-small">Mockups use your existing Vizu templates and plan settings. You can also add photos directly.</p></section>`
+  }
+
+  function detailsStep() {
+    const d = draft.details
+    const suggested = draft.ai_suggestions?.details
+    return `<section class="commerce-ai-panel"><div><p class="commerce-eyebrow">AI LISTING ASSISTANT</p><h2>Start with your design. Refine every detail.</h2><p>AI reads your design references, listing photos and product notes.</p></div><button type="button" class="btn-primary" data-suggest ${draft.etsy_listing_id || !connection.ai_configured || !connection.configured ? 'disabled' : ''}>${suggested ? 'Generate again' : 'Suggest listing details'}</button>
+      ${!connection.ai_configured || !connection.configured ? '<p class="commerce-small">AI suggestions are awaiting setup. You can fill in all fields below.</p>' : ''}
+      ${suggested ? `<div class="commerce-ai-result"><strong>Suggestions are ready to review</strong><p>${e(suggested.title)}</p><p class="commerce-small">${e(draft.ai_suggestions.category)}</p><ul>${(draft.ai_suggestions.warnings || []).map(w => `<li>${e(w)}</li>`).join('')}</ul><button type="button" class="btn-secondary" data-apply ${draft.etsy_listing_id ? 'disabled' : ''}>Use AI suggestions in the form</button><p class="commerce-small">This replaces the suggested fields. Review and edit them before sending.</p></div>` : ''}</section>
+      <section class="commerce-panel"><h2>Describe your digital product</h2>${field('title', 'Title', textInput('title', d.title, 'maxlength="140" placeholder="A clear title describing the digital product"'), 'Up to 140 characters.')}
+        ${field('description', 'Description', `<textarea name="description" rows="11" maxlength="20000">${e(d.description)}</textarea>`, 'Explain what is included, how to use it and that no physical item will be shipped.')}
+        <div class="commerce-two-columns">${field('price', `Price (${e(connection.shop?.currency || draft.currency || 'shop currency')})`, textInput('price', d.price, 'type="number" min="0.20" max="50000" step="0.01"'))}${field('quantity', 'Available quantity', textInput('quantity', d.quantity, 'type="number" min="1" max="999" step="1"'), 'Etsy requires a quantity for digital listings too.')}</div>
+        ${field('tags', 'Tags', textInput('tags', (d.tags || []).join(', ')), 'Separate with commas. Up to 13 tags, 20 characters each.')}
+        ${field('materials', 'Digital materials / formats', textInput('materials', (d.materials || []).join(', ')), 'Optional. Use only formats or materials included in the download.')}
+      </section><section class="commerce-panel"><h2>Category and attributes</h2>
+        ${field('category', 'Etsy category', `<input name="category" list="etsy-categories" value="${e(nodes.find(n => n.id === d.taxonomy_id)?.name || '')}" autocomplete="off" placeholder="Type to search Etsy categories"><datalist id="etsy-categories">${nodes.map(n => `<option value="${e(n.name)}"></option>`).join('')}</datalist>`, 'Select a category from the suggestions. Attributes depend on the category.')}
+        <div data-properties></div></section>
+      <section class="commerce-panel"><h2>Confirm the product facts</h2><p class="commerce-muted">These details come from you. AI cannot verify authorship or when a product was made.</p><div class="commerce-two-columns">${field('who_made', 'Who made it?', `<select name="who_made">${options(madeBy, d.who_made)}</select>`)}${field('when_made', 'When was it made?', `<select name="when_made">${options(madeWhen, d.when_made)}</select>`)}</div>
+        <label class="commerce-checkbox"><input type="checkbox" name="is_supply" ${d.is_supply ? 'checked' : ''}> This is a craft supply or tool.</label><label class="commerce-checkbox"><input type="checkbox" name="should_auto_renew" ${d.should_auto_renew ? 'checked' : ''}> Automatically renew this listing after it is published in Etsy.</label><p class="commerce-small commerce-muted">Renewal can incur Etsy fees. Creating a draft here does not publish it.</p></section>`
+  }
+
+  function reviewStep() {
+    const d = draft.details, issues = submissionIssues(draft, connection.shop)
+    return `<section class="commerce-panel"><div class="commerce-section-heading"><div><span class="commerce-badge">Instant digital download</span><h2>${e(d.title || 'Untitled digital product')}</h2></div><strong class="commerce-price">${e(d.price || '—')} ${e(connection.shop?.currency || draft.currency)}</strong></div>${assetCards('image', false)}${draft.assets.filter(a => a.kind === 'image' && d.image_alt_texts?.[a.id]).length ? `<details class="commerce-divider"><summary>Image descriptions</summary><ul>${draft.assets.filter(a => a.kind === 'image').map(a => `<li>${e(a.name)}: ${e(d.image_alt_texts?.[a.id] || 'No alt text')}</li>`).join('')}</ul></details>` : ''}<p class="commerce-description">${e(d.description || 'Add a description in step 3.')}</p><div class="commerce-tags">${(d.tags || []).map(tag => `<span>${e(tag)}</span>`).join('')}</div>
+      <dl class="commerce-review-facts"><dt>Category</dt><dd>${e(nodes.find(n => n.id === d.taxonomy_id)?.name || draft.ai_suggestions?.category || 'Choose a category in step 3')}</dd><dt>Quantity</dt><dd>${e(d.quantity)}</dd><dt>Made by</dt><dd>${e(madeBy[d.who_made] || 'Not confirmed')}</dd><dt>Made</dt><dd>${e(madeWhen[d.when_made] || 'Not confirmed')}</dd><dt>Craft supply</dt><dd>${d.is_supply ? 'Yes' : 'No'}</dd><dt>Renewal after publication</dt><dd>${d.should_auto_renew ? 'Automatic' : 'Manual'}</dd><dt>Formats / materials</dt><dd>${e((d.materials || []).join(', ') || 'None specified')}</dd></dl>
+      ${(d.properties || []).length ? `<h3>Category attributes</h3><ul>${d.properties.map(p => `<li>${e(definitions.find(x => x.property_id === p.property_id)?.display_name || 'Attribute')}: ${e(p.values?.length ? p.values.join(', ') : p.value_ids.map(value => definitions.find(x => x.property_id === p.property_id)?.possible_values?.find(x => x.value_id === value)?.name || 'Review value in step 3').join(', '))}</li>`).join('')}</ul>` : ''}
+      <h3 class="commerce-divider">Files customers receive</h3>${assetCards('digital', false)}</section>
+      <section class="commerce-panel"><h2>Create a draft in ${e(connection.shop?.name || 'your Etsy shop')}</h2><p class="commerce-muted">Vizu will send the listing details, gallery and download files. The listing stays unpublished until you publish it in Etsy.</p>
+        ${issues.length ? `<ul class="commerce-validation">${issues.map(issue => `<li>${e(issue)}</li>`).join('')}</ul>` : ''}
+        <label class="commerce-checkbox commerce-review-confirm"><input type="checkbox" name="rights_confirmed" ${draft.rights_confirmed ? 'checked' : ''}> I have the rights to sell these files. I reviewed the description, price, images and product facts, and confirm that this is a digital download.</label>
+        <button type="button" class="btn-primary commerce-submit" data-submit ${issues.length ? 'disabled' : ''}>Create Etsy draft <span aria-hidden="true">↗</span></button></section>`
+  }
+
+  function statePanel() {
+    const remote = draft.etsy_listing_id
+    const isComplete = draft.status === 'complete'
+    return `<section class="commerce-panel commerce-job"><span class="commerce-badge">${e(statusLabel(draft.status))}</span><h2>${isComplete ? 'Your digital listing is ready in Etsy' : draft.status === 'analyzing' ? 'AI is preparing your listing suggestions' : draft.status === 'submitting' ? 'Sending your digital product to Etsy' : 'Review the saved progress'}</h2><p>${isComplete ? 'The title, description, photos and download files have been saved as a draft. Open Etsy to review and publish it.' : ['analyzing', 'submitting'].includes(draft.status) ? 'You can leave this page. Your task continues and its progress is saved.' : e(draft.error || 'Resume to finish the saved Etsy draft.')}</p>
+      ${remote ? `<p>Etsy listing ID: ${remote}</p><a class="btn-secondary" href="https://www.etsy.com/your/shops/me/listing-editor/edit/${remote}" target="_blank" rel="noopener noreferrer">Open draft in Etsy ↗</a>` : ''}
+      ${remote && draft.status === 'attention' ? '<button type="button" class="btn-secondary" data-edit-remote>Correct listing details</button>' : ''}
+      ${remote && ['attention', 'uncertain'].includes(draft.status) ? '<button type="button" class="btn-primary" data-resume>Resume sending</button>' : ''}
+      ${draft.status === 'uncertain' && !remote ? `<div class="commerce-divider"><p>For an interrupted listing creation, find the matching draft in Etsy Shop Manager and enter its ID. Vizu will verify the shop and listing before resuming.</p><label class="commerce-field"><span>Etsy listing ID</span><input name="reconcile_id" inputmode="numeric"></label><button type="button" class="btn-secondary" data-reconcile>Check saved operation</button><p class="commerce-small">If only AI analysis was interrupted, leave the listing ID empty to return to editing.</p></div>` : ''}
+      <p class="commerce-divider"><a href="#listings">Back to your listings →</a></p></section>`
+  }
+
+  function render() {
+    if (!alive()) return
+    renderNumber += 1
+    if (!selectedReference || !draft.assets.some(a => a.id === selectedReference)) selectedReference = draft.assets.find(a => a.kind === 'reference')?.id
+    el.innerHTML = `<header class="commerce-heading"><div><a href="#listings" class="commerce-small">← Your listings</a><h1>${e(draft.title || 'New digital product')}</h1><p data-save-state>${locked() ? e(statusLabel(draft.status)) : dirty ? 'Unsaved changes' : 'Progress saved in Vizu'}</p></div>${!locked() ? '<button type="button" class="btn-secondary" data-save-exit>Save & exit</button>' : ''}</header>
+      <nav aria-label="Listing creation steps" class="commerce-steps">${steps.map((label, index) => `<button type="button" data-step="${index + 1}" ${locked() || (draft.etsy_listing_id && index < 2) ? 'disabled' : ''} ${draft.step === index + 1 ? 'aria-current="step"' : ''}><span>${index + 1}</span>${label}</button>`).join('')}</nav>
+      <div data-message role="status" aria-live="polite" hidden></div>
+      <div class="commerce-wizard-layout"><div>${locked() ? statePanel() : `<form novalidate>${draft.step === 1 ? productStep() : draft.step === 2 ? photosStep() : draft.step === 3 ? detailsStep() : reviewStep()}</form><footer class="commerce-wizard-footer"><button type="button" class="btn-secondary" data-back ${draft.step === 1 || (draft.etsy_listing_id && draft.step === 3) ? 'disabled' : ''}>Back</button><span class="commerce-muted commerce-small">Step ${draft.step} of 4</span>${draft.step < 4 ? '<button type="button" class="btn-primary" data-next>Save & continue →</button>' : '<button type="button" class="btn-secondary" data-save>Save review</button>'}</footer>`}</div>
+      <aside class="commerce-summary"><p class="commerce-eyebrow">YOUR DIGITAL PRODUCT</p><h2>${e(draft.title || 'Untitled product')}</h2><dl><dt>Downloads</dt><dd>${draft.assets.filter(a => a.kind === 'digital').length} / 5</dd><dt>Listing photos</dt><dd>${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images}</dd><dt>Sales channel</dt><dd>Etsy</dd><dt>Shop</dt><dd>${e(connection.shop?.name || 'Not connected')}</dd><dt>Delivery</dt><dd>Instant download</dd></dl><a href="#shops">${connection.shop ? 'Manage connection' : 'Connect Etsy shop'} →</a><p class="commerce-small commerce-divider">Your source files stay private in Vizu. Only listing photos become visible when you publish in Etsy.</p>${!connection.storage_ready ? '<p class="commerce-message commerce-message-error">Private file storage is awaiting setup. Uploads are currently unavailable.</p>' : ''}</aside></div>`
+    if (!connection.storage_ready) el.querySelectorAll('[data-upload]').forEach(input => { input.disabled = true })
+    bindEvents()
+    hydrateImages()
+    if (draft.step === 2 && !locked()) renderTemplates()
+    if (draft.step === 3 && !locked()) renderProperties()
+    if (draft.error && !locked()) showMessage(draft.error, true)
+    if (['analyzing', 'submitting'].includes(draft.status)) schedulePoll()
+  }
+
+  function hydrateImages() {
+    const version = renderNumber
+    el.querySelectorAll('[data-asset-image]').forEach(img => {
+      const asset = draft.assets.find(a => a.id === img.dataset.assetImage)
+      getUrl(asset).then(url => { if (alive() && version === renderNumber) img.src = url }).catch(() => { if (alive() && version === renderNumber) img.alt = `Preview unavailable: ${asset.name}` })
+    })
+  }
+
+  function renderTemplates() {
+    const area = el.querySelector('[data-templates]')
+    if (!area) return
+    area.innerHTML = templates.length ? `<div class="commerce-template-grid">${templates.map(t => `<label><input type="checkbox" data-template="${t.id}" ${selectedTemplates.has(t.id) ? 'checked' : ''}><img crossorigin="anonymous" src="${e(t.preview_thumbnail_url || t.thumbnail_url || t.base_image_url)}" alt="${e((t.tags || []).slice(0, 3).join(', ') || 'Mockup template')}" loading="lazy"><span>${e((t.tags || []).slice(0, 3).join(', ') || 'Mockup template')}</span></label>`).join('')}</div>${hasMore ? '<button type="button" class="btn-secondary" data-more-templates>Load more templates</button>' : ''}` : '<p class="commerce-muted">Browse the template library, then select templates to generate.</p>'
+    area.querySelectorAll('[data-template]').forEach(input => { input.onchange = () => input.checked ? selectedTemplates.add(Number(input.dataset.template)) : selectedTemplates.delete(Number(input.dataset.template)) })
+    const more = area.querySelector('[data-more-templates]')
+    if (more) more.onclick = () => run(() => loadTemplates(templatePage + 1))
+  }
+
+  async function loadTemplates(pageNumber = 1) {
+    showMessage('Loading templates…')
+    const result = await getPublicMockups({ page: pageNumber })
+    templates = pageNumber === 1 ? (result.results || result) : [...templates, ...(result.results || result)]
+    templatePage = pageNumber
+    hasMore = Boolean(result.next)
+    renderTemplates()
+    showMessage(templates.length ? 'Choose templates below, then generate your mockups.' : 'No templates are available yet. You can upload your own listing photos.')
+  }
+
+  function renderProperties() {
+    const area = el.querySelector('[data-properties]')
+    if (!area) return
+    if (!draft.details.taxonomy_id) { area.innerHTML = '<p class="commerce-muted">Choose a category to see its attributes.</p>'; return }
+    area.innerHTML = definitions.length ? definitions.map(def => {
+      const saved = (draft.details.properties || []).find(p => p.property_id === def.property_id)
+      const entries = def.possible_values || []
+      const control = entries.length ? `<select name="property_${def.property_id}" ${def.is_multivalued ? 'multiple size="4"' : ''}><option value="">Select…</option>${entries.map(value => `<option value="${value.value_id}" ${saved?.value_ids?.includes(value.value_id) ? 'selected' : ''}>${e(value.name)}</option>`).join('')}</select>` : textInput(`property_${def.property_id}`, saved?.values?.[0])
+      return field(`property_${def.property_id}`, `${e(def.display_name)}${def.is_required ? ' *' : ''}`, control, def.is_multivalued ? 'Select all relevant values. Use Ctrl / ⌘ for multiple selections.' : '') + (def.scales?.length ? field(`scale_${def.property_id}`, `${e(def.display_name)} unit`, `<select name="scale_${def.property_id}">${options(Object.fromEntries(def.scales.map(s => [s.scale_id, s.display_name || s.name])), saved?.scale_id)}</select>`) : '')
+    }).join('') : '<p class="commerce-muted">No additional attributes for this category.</p>'
+  }
+
+  async function fetchProperties() {
+    definitions = draft.details.taxonomy_id ? await commerceApi.properties(draft.details.taxonomy_id) : []
+  }
+
+  function schedulePoll() {
+    clearTimeout(pollTimer)
+    pollTimer = setTimeout(async () => {
+      if (!alive()) return
+      try {
+        const previous = draft.status
+        await refresh()
+        if (previous !== draft.status) {
+          if (draft.status === 'editing' && previous === 'analyzing') draft.step = 3
+          render()
+        } else schedulePoll()
+      } catch (error) { showMessage(`${commerceError(error)} Checking again shortly.`, true); schedulePoll() }
+    }, 4000)
+  }
+
+  function bindEvents() {
+    const on = (selector, handler) => { const target = el.querySelector(selector); if (target) target.onclick = () => run(handler) }
+    el.querySelector('form')?.addEventListener('submit', event => event.preventDefault())
+    el.querySelector('form')?.addEventListener('input', event => { if (!event.target.matches('[data-upload], [data-template], [name="reference"]')) changed() })
+    on('[data-save-exit]', async () => { await save(); window.location.hash = '#listings' })
+    on('[data-save]', async () => { await save({ rights_confirmed: Boolean(el.querySelector('[name="rights_confirmed"]')?.checked) }); render() })
+    const go = async step => {
+      if (step > 1 && !draft.assets.some(a => a.kind === 'digital')) { showMessage('Add at least one file for buyers to download.', true); return }
+      if (step > 2 && !draft.assets.some(a => a.kind === 'image')) { showMessage('Add at least one listing photo. You can upload one or generate a mockup.', true); return }
+      await save({ step })
+      if (step >= 3) await fetchProperties()
+      render()
+      el.querySelector('h1')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+    on('[data-next]', () => go(Math.min(4, draft.step + 1)))
+    on('[data-back]', () => go(Math.max(1, draft.step - 1)))
+    el.querySelectorAll('[data-step]').forEach(button => { button.onclick = () => run(() => go(Number(button.dataset.step))) })
+    el.querySelectorAll('[data-upload]').forEach(input => {
+      input.onchange = () => {
+        const files = [...input.files], kind = input.dataset.upload
+        run(async () => {
+          await save()
+          let completed = 0, uploadError
+          for (const file of files) {
+            showMessage(`Uploading ${file.name}…`)
+            try { await commerceApi.upload(id, file, kind); completed += 1 }
+            catch (error) { uploadError = error; break }
+          }
+          await refresh()
+          render()
+          showMessage(uploadError ? `${completed} file(s) saved. ${commerceError(uploadError)}` : `${completed} file(s) saved.`, Boolean(uploadError))
+        })
+      }
+    })
+    el.querySelectorAll('[data-remove]').forEach(button => { button.onclick = () => run(async () => { await save(); await commerceApi.removeAsset(id, button.dataset.remove); await refresh(); render() }) })
+    el.querySelectorAll('[name="reference"]').forEach(input => { input.onchange = () => { selectedReference = input.value; const button = el.querySelector('[data-generate]'); if (button) button.disabled = false } })
+    el.querySelectorAll('[data-cover]').forEach(button => { button.onclick = () => run(async () => {
+      const images = draft.assets.filter(a => a.kind === 'image').map(a => a.id)
+      await save({ image_order: [button.dataset.cover, ...images.filter(value => value !== button.dataset.cover)] }); render()
+    }) })
+    el.querySelectorAll('[data-reuse]').forEach(button => { button.onclick = () => run(async () => {
+      await save()
+      const asset = draft.assets.find(a => a.id === button.dataset.reuse)
+      const blob = await commerceApi.asset(id, asset.id)
+      await commerceApi.upload(id, new File([blob], asset.name, { type: blob.type }), button.dataset.kind)
+      await refresh(); render(); showMessage(button.dataset.kind === 'image' ? 'Design added to your listing gallery.' : 'Image added as your design reference.')
+    }) })
+    on('[data-load-templates]', () => loadTemplates())
+    on('[data-generate]', async () => {
+      if (!selectedReference || !selectedTemplates.size) { showMessage('Choose a design reference and at least one template.', true); return }
+      if (selectedTemplates.size + draft.assets.filter(a => a.kind === 'image').length > connection.max_images) { showMessage(`Your gallery can contain up to ${connection.max_images} photos. Select fewer templates.`, true); return }
+      await save()
+      const reference = draft.assets.find(a => a.id === selectedReference)
+      const productImage = await loadImage(await getUrl(reference))
+      let count = 0, failure
+      for (const templateId of [...selectedTemplates]) {
+        if (!alive()) break
+        showMessage(`Generating mockup ${count + 1} of ${selectedTemplates.size + count}…`)
+        try {
+          const template = await getPublicMockupDetail(templateId)
+          const role = getUser()?.profile?.role
+          const result = await renderMockup(template, productImage, { overrides: { format: 'jpeg', resolution: '2k', quality: 0.92 }, applyWatermark: !['community', 'pro', 'admin'].includes(role) })
+          try { await commerceApi.upload(id, new File([result.blob], `mockup-${templateId}-${Date.now()}.jpg`, { type: 'image/jpeg' }), 'image') }
+          finally { URL.revokeObjectURL(result.url) }
+          selectedTemplates.delete(templateId)
+          count += 1
+        } catch (error) { failure = error; break }
+      }
+      await refresh(); render()
+      showMessage(failure ? `${count} mockup(s) saved. ${commerceError(failure)}` : `${count} mockup(s) added to your gallery.`, Boolean(failure))
+    })
+    on('[data-suggest]', async () => { await save(); draft = await commerceApi.suggest(id); render() })
+    on('[data-apply]', async () => {
+      const current = readForm()
+      draft.details = { ...draft.details, ...(current.details || {}), ...draft.ai_suggestions.details }
+      await fetchProperties(); dirty = true; render()
+    })
+    const category = el.querySelector('[name="category"]')
+    if (category) category.onchange = () => run(async () => {
+      const values = readForm()
+      const previous = draft.details.taxonomy_id
+      draft.details = values.details
+      if (previous !== draft.details.taxonomy_id) draft.details.properties = []
+      await fetchProperties(); renderProperties(); changed()
+    })
+    on('[data-submit]', async () => {
+      const confirmed = el.querySelector('[name="rights_confirmed"]')?.checked
+      if (!confirmed) { showMessage('Confirm the product rights and review before sending.', true); return }
+      await save({ rights_confirmed: true })
+      draft = await commerceApi.submit(id, draft.revision); render()
+    })
+    on('[data-edit-remote]', async () => { draft = await commerceApi.edit(id, draft.revision); snapshot = JSON.parse(JSON.stringify(draft)); await fetchProperties(); render() })
+    on('[data-resume]', async () => { draft = await commerceApi.submit(id, draft.revision); render() })
+    on('[data-reconcile]', async () => { draft = await commerceApi.reconcile(id, el.querySelector('[name="reconcile_id"]')?.value || null); render() })
+  }
+
+  Promise.all([commerceApi.get(id), commerceApi.status()]).then(async ([saved, state]) => {
+    if (!alive()) return
+    draft = saved; snapshot = JSON.parse(JSON.stringify(saved)); connection = state
+    render()
+    if (state.configured) {
+      try { nodes = await commerceApi.taxonomy(); await fetchProperties(); if (!dirty && !busy) render(); else { const list = el.querySelector('#etsy-categories'); if (list) list.innerHTML = nodes.map(n => `<option value="${e(n.name)}"></option>`).join('') } }
+      catch (error) { showMessage(`Categories could not be loaded. ${commerceError(error)}`, true) }
+    }
+  }).catch(error => { if (alive()) el.innerHTML = `<div class="commerce-message commerce-message-error" role="alert">${e(commerceError(error))}</div><a href="#listings">Back to your listings</a>` })
+  return el
+}

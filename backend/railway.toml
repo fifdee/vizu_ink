@@ -1,5 +1,6 @@
 [build]
-builder = "nixpacks"
+builder = "DOCKERFILE"
 
 [deploy]
-releaseCommand = "python manage.py migrate --noinput && python manage.py collectstatic --noinput"
+startCommand = "python serve.py"
+preDeployCommand = ["python manage.py migrate --noinput"]

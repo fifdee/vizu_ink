@@ -1,3 +1,4 @@
+import { getPointAtUV as interpolateQuad, fitImageToArea, getEdgeFactor, applyWarpVectors } from '../utils/geometry.js'
 /*
 Transform engine for geometric transformations.
 Uses Three.js for proper WebGL-based perspective transforms.
@@ -75,16 +76,6 @@ class RendererPool {
 }
 
 const globalRendererPool = new RendererPool(4);
-
-// Helper to use the pool
-async function withRenderer(width, height, callback) {
-  const renderer = await globalRendererPool.acquire(width, height);
-  try {
-    return await callback(renderer);
-  } finally {
-    globalRendererPool.release(renderer);
-  }
-}
 
 // Deprecated direct create
 function createRenderer(width, height) {
@@ -342,19 +333,7 @@ export const transformEngine = {
     return percentage > 5
   },
 
-  getPointAtUV(u, v, points) {
-    const p0 = points[0]
-    const p1 = points[1]
-    const p2 = points[2]
-    const p3 = points[3]
-    const topX = p0.x + (p1.x - p0.x) * u
-    const topY = p0.y + (p1.y - p0.y) * u
-    const bottomX = p3.x + (p2.x - p3.x) * u
-    const bottomY = p3.y + (p2.y - p3.y) * u
-    const x = topX + (bottomX - topX) * v
-    const y = topY + (bottomY - topY) * v
-    return { x, y }
-  },
+  getPointAtUV: interpolateQuad,
 
   async applyTransform(image, transformConfig) {
     console.log('applyTransform', transformConfig?.type, transformConfig?.fit, transformConfig?.position);
@@ -448,33 +427,9 @@ export const transformEngine = {
       const screenAspect = (avgHeight > 0) ? avgWidth / avgHeight : 1
       const imgAspect = image.width / image.height
 
-      let drawW, drawH, drawX, drawY
-
-      if (imgAspect > screenAspect) {
-        drawW = paW
-        drawH = paH * screenAspect / imgAspect
-        drawX = paX
-        // Vertical Alignment
-        if (verticalAlign === 'top') {
-          drawY = paY
-        } else if (verticalAlign === 'bottom') {
-          drawY = paY + (paH - drawH)
-        } else {
-          drawY = paY + (paH - drawH) / 2
-        }
-      } else {
-        drawH = paH
-        drawW = paW * imgAspect / screenAspect
-        drawY = paY
-        // Horizontal Alignment
-        if (horizontalAlign === 'left') {
-          drawX = paX
-        } else if (horizontalAlign === 'right') {
-          drawX = paX + (paW - drawW)
-        } else {
-          drawX = paX + (paW - drawW) / 2
-        }
-      }
+      let { x: drawX, y: drawY, width: drawW, height: drawH } = fitImageToArea(
+        imgAspect, screenAspect, { x: paX, y: paY, w: paW, h: paH }, verticalAlign, horizontalAlign
+      )
 
       // Apply Offsets
       if (offsets) {
@@ -591,11 +546,7 @@ export const transformEngine = {
     const p3 = maskQuadrilateral[3];
 
     // Helper to interpolate point on perspective quad
-    const getPointAtUV = (u, v) => {
-      const top = { x: p0.x * (1 - u) + p1.x * u, y: p0.y * (1 - u) + p1.y * u };
-      const bot = { x: p3.x * (1 - u) + p2.x * u, y: p3.y * (1 - u) + p2.y * u };
-      return { x: top.x * (1 - v) + bot.x * v, y: top.y * (1 - v) + bot.y * v };
-    };
+    const getPointAtUV = (u, v) => interpolateQuad(u, v, maskQuadrilateral);
 
     // Compute warp box corners (or use full quad if no warp box)
     let wb0, wb1, wb2, wb3; // TL, TR, BR, BL of warp region
@@ -909,36 +860,14 @@ export const transformEngine = {
 
         // Calculate edge proximity factor (0 at edges, 1 in center)
         // Use a larger margin to completely prevent displacement near boundaries
-        const edgeMargin = 0.15; // 15% margin from edges - more aggressive
-        const edgeFalloff = (val) => {
-          if (val < edgeMargin) return Math.pow(val / edgeMargin, 2); // Quadratic falloff
-          if (val > 1 - edgeMargin) return Math.pow((1 - val) / edgeMargin, 2);
-          return 1;
-        };
-        const edgeFactor = Math.min(edgeFalloff(u), edgeFalloff(v));
+        const edgeFactor = getEdgeFactor(u, v);
 
         // Skip all displacement effects if we're very close to the edge
         const isNearEdge = u < 0.02 || u > 0.98 || v < 0.02 || v > 0.98;
 
         // Apply Warp Vectors (Displacement) with edge attenuation
         if (!isNearEdge && warpVectors && warpVectors.length > 0) {
-          warpVectors.forEach(vec => {
-            const startX = vec.start.x * width;
-            const startY = vec.start.y * height;
-            const endX = vec.end.x * width;
-            const endY = vec.end.y * height;
-
-            const dx = x - startX;
-            const dy = y - startY;
-            const dist = Math.sqrt(dx * dx + dy * dy);
-            const radius = 100; // Influence radius
-
-            if (dist < radius) {
-              const influence = (1 - dist / radius) ** 2 * edgeFactor;
-              x += (endX - startX) * influence;
-              y += (endY - startY) * influence;
-            }
-          });
+          ({ x, y } = applyWarpVectors(x, y, warpVectors, width, height, edgeFactor));
         }
 
         // Apply Displacement Map (Luminance-based) with edge attenuation
@@ -1433,36 +1362,14 @@ async function applyPerspectiveTransform(image, targetPoints, fit, canvasWidth, 
 
       // Calculate edge proximity factor (0 at edges, 1 in center)
       // Use a larger margin to completely prevent displacement near boundaries
-      const edgeMargin = 0.15; // 15% margin from edges
-      const edgeFalloff = (val) => {
-        if (val < edgeMargin) return Math.pow(val / edgeMargin, 2);
-        if (val > 1 - edgeMargin) return Math.pow((1 - val) / edgeMargin, 2);
-        return 1;
-      };
-      const edgeFactor = Math.min(edgeFalloff(u), edgeFalloff(v));
+      const edgeFactor = getEdgeFactor(u, v);
 
       // Skip all displacement effects if we're very close to the edge
       const isNearEdge = u < 0.02 || u > 0.98 || v < 0.02 || v > 0.98;
 
       // Apply Warp Vectors (Displacement) with edge attenuation
       if (!isNearEdge && warpVectors && warpVectors.length > 0) {
-        warpVectors.forEach(vec => {
-          const startX = vec.start.x * width;
-          const startY = vec.start.y * height;
-          const endX = vec.end.x * width;
-          const endY = vec.end.y * height;
-
-          const dx = x - startX;
-          const dy = y - startY;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          const radius = 100;
-
-          if (dist < radius) {
-            const influence = (1 - dist / radius) ** 2 * edgeFactor;
-            x += (endX - startX) * influence;
-            y += (endY - startY) * influence;
-          }
-        });
+        ({ x, y } = applyWarpVectors(x, y, warpVectors, width, height, edgeFactor));
       }
 
       // Apply Displacement Map (Luminance-based) with edge attenuation

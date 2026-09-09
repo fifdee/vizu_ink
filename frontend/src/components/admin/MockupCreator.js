@@ -1,3 +1,4 @@
+import { fitImageToArea } from '../../utils/geometry.js'
 /*
  * Mockup Creator component for admin users.
  */
@@ -253,24 +254,9 @@ export const MockupCreator = () => {
     const img = previewImg
     if (!img.naturalWidth) return // Image not loaded yet
 
-    const imgAspect = img.naturalWidth / img.naturalHeight
-    const canvasAspect = width / height
-
-    let renderWidth, renderHeight, offsetX, offsetY
-
-    if (canvasAspect > imgAspect) {
-      // Canvas is wider than image -> Image fits height
-      renderHeight = height
-      renderWidth = height * imgAspect
-      offsetX = (width - renderWidth) / 2
-      offsetY = 0
-    } else {
-      // Canvas is taller than image -> Image fits width
-      renderWidth = width
-      renderHeight = width / imgAspect
-      offsetX = 0
-      offsetY = (height - renderHeight) / 2
-    }
+    const { x: offsetX, y: offsetY, width: renderWidth, height: renderHeight } = fitImageToArea(
+      img.naturalWidth / img.naturalHeight, width / height, { x: 0, y: 0, w: width, h: height }
+    )
 
     // Draw Raster Mask (Clipping Area) if available
     if (currentMaskBlob) {

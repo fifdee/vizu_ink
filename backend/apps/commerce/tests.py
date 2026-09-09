@@ -1,0 +1,395 @@
+import io
+import tempfile
+from datetime import timedelta
+from unittest.mock import Mock, patch
+from urllib.parse import parse_qs, urlparse
+
+import requests
+from cryptography.fernet import Fernet
+from django.contrib.auth.models import User
+from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from PIL import Image
+from rest_framework.test import APIClient
+from rest_framework.exceptions import ValidationError
+
+from .assets import add_asset
+from .ai import generate_suggestions
+from .etsy import EtsyClient, EtsyError, decrypt, encrypt, request_json
+from .jobs import process_next_job
+from .models import EtsyConnection, ListingDraft, OAuthAttempt
+from .validation import validate_properties
+
+KEY = Fernet.generate_key().decode()
+ETSY_SETTINGS = dict(ETSY_API_KEY='test-key', ETSY_SHARED_SECRET='test-secret', ETSY_TOKEN_ENCRYPTION_KEY=KEY,
+                     ETSY_REDIRECT_URI='http://testserver/api/commerce/etsy/callback/', DEBUG=True,
+                     GOOGLE_GEMINI_API_KEY='test-ai', ETSY_PRIVATE_BUCKET_NAME='')
+DETAILS = {'title': 'Botanical printable art', 'description': 'Digital download. One PNG file. No physical item.',
+           'price': '4.50', 'quantity': 999, 'taxonomy_id': 7, 'who_made': 'i_did', 'when_made': '2020_2026',
+           'tags': ['printable art'], 'materials': ['PNG'], 'properties': [], 'should_auto_renew': False, 'is_supply': False}
+
+
+def image_upload(name='design.png', color='green'):
+    output = io.BytesIO()
+    Image.new('RGBA', (100, 100), color).save(output, 'PNG')
+    return SimpleUploadedFile(name, output.getvalue(), content_type='image/png')
+
+
+@override_settings(**ETSY_SETTINGS)
+class CommerceTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.storage_override = override_settings(STORAGES={'commerce': {'BACKEND': 'django.core.files.storage.FileSystemStorage', 'OPTIONS': {'location': self.tmp.name}}})
+        self.storage_override.enable()
+        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(self.storage_override.disable)
+        self.user = User.objects.create_user('seller', password='test-password')
+        self.other = User.objects.create_user('other', password='test-password')
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.connection = EtsyConnection.objects.create(user=self.user, shop_id=100, etsy_user_id=10, shop_name='TestShop', currency='USD',
+            access_token=encrypt('10.access'), refresh_token=encrypt('10.refresh'), expires_at=timezone.now() + timedelta(hours=1))
+        self.draft = ListingDraft.objects.create(user=self.user, title=DETAILS['title'], details=DETAILS.copy(), currency='USD', rights_confirmed=True)
+        self.url = f'/api/commerce/listings/{self.draft.pk}/'
+        self.nodes = patch('apps.commerce.validation.taxonomy_nodes', return_value=[{'id': 7, 'name': 'Art > Prints'}])
+        self.properties = patch('apps.commerce.validation.taxonomy_properties', return_value=[])
+        self.nodes.start()
+        self.properties.start()
+        self.addCleanup(self.nodes.stop)
+        self.addCleanup(self.properties.stop)
+
+    def product_assets(self):
+        self.digital = add_asset(self.draft, image_upload(), 'digital')
+        self.photo = add_asset(self.draft, image_upload('photo.png'), 'image')
+        self.reference = add_asset(self.draft, image_upload('reference.png'), 'reference')
+
+    def test_connection_response_never_exposes_tokens(self):
+        response = self.client.get('/api/commerce/etsy/')
+        self.assertEqual(response.data['shop']['shop_id'], 100)
+        self.assertNotIn('access', str(response.data))
+        self.assertNotIn('refresh', str(response.data))
+        self.assertNotEqual(self.connection.access_token, '10.access')
+        self.assertEqual(decrypt(self.connection.access_token), '10.access')
+
+    def test_oauth_uses_pkce_browser_binding_and_single_use_state(self):
+        response = self.client.post('/api/commerce/etsy/connect/')
+        state = parse_qs(urlparse(response.data['url']).query)['state'][0]
+        attempt = OAuthAttempt.objects.get(user=self.user)
+        self.assertNotEqual(attempt.state_hash, state)
+        verifier = decrypt(attempt.verifier)
+        self.assertGreaterEqual(len(verifier), 43)
+        bridge = self.client.get(response.data['url'])
+        params = parse_qs(urlparse(bridge.url).query)
+        self.assertEqual(params['scope'], ['shops_r listings_r listings_w'])
+        self.assertEqual(params['code_challenge_method'], ['S256'])
+        self.assertNotIn(verifier, bridge.url)
+        self.assertTrue(bridge.cookies['vizu_etsy_oauth']['httponly'])
+        foreign_browser = APIClient()
+        rejected = foreign_browser.get('/api/commerce/etsy/callback/', {'state': state, 'code': 'code'})
+        self.assertIn('expired', rejected.url)
+        self.assertTrue(OAuthAttempt.objects.filter(pk=attempt.pk).exists())
+        token = {'access_token': '10.new', 'refresh_token': '10.rotated', 'expires_in': 3600}
+        with patch('apps.commerce.views.exchange_token', return_value=token) as exchange, patch('apps.commerce.views.EtsyClient.request', return_value={'shop_id': 100, 'user_id': 10, 'shop_name': 'TestShop', 'currency_code': 'USD'}):
+            result = self.client.get('/api/commerce/etsy/callback/', {'state': state, 'code': 'code'})
+            self.assertIn('connected', result.url)
+            exchange.assert_called_once_with(grant_type='authorization_code', redirect_uri=ETSY_SETTINGS['ETSY_REDIRECT_URI'], code='code', code_verifier=verifier)
+            replay = self.client.get('/api/commerce/etsy/callback/', {'state': state, 'code': 'code'})
+            self.assertIn('expired', replay.url)
+            self.assertEqual(exchange.call_count, 1)
+
+    def test_denied_oauth_consumes_state(self):
+        start = self.client.post('/api/commerce/etsy/connect/').data['url']
+        state = parse_qs(urlparse(start).query)['state'][0]
+        self.client.get(start)
+        result = self.client.get('/api/commerce/etsy/callback/', {'state': state, 'error': 'access_denied'})
+        self.assertIn('cancelled', result.url)
+        self.assertFalse(OAuthAttempt.objects.filter(user=self.user).exists())
+
+    def test_expired_oauth_is_rejected_without_calling_etsy(self):
+        self.client.post('/api/commerce/etsy/connect/')
+        OAuthAttempt.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+        with patch('apps.commerce.views.exchange_token') as exchange:
+            self.client.get('/api/commerce/etsy/callback/', {'state': 'bad', 'code': 'code'})
+            exchange.assert_not_called()
+
+    def test_refresh_rotates_encrypted_tokens_and_uses_required_header(self):
+        self.connection.expires_at = timezone.now() - timedelta(seconds=1)
+        self.connection.save()
+        with patch('apps.commerce.etsy.exchange_token', return_value={'access_token': '10.new', 'refresh_token': '10.rotated', 'expires_in': 3600}), patch('apps.commerce.etsy.request_json', return_value={}) as request:
+            EtsyClient(self.connection).request('GET', '/users/10/shops')
+        headers = request.call_args.kwargs['headers']
+        self.assertEqual(headers['x-api-key'], 'test-key:test-secret')
+        self.assertEqual(headers['Authorization'], 'Bearer 10.new')
+        self.connection.refresh_from_db()
+        self.assertEqual(decrypt(self.connection.refresh_token), '10.rotated')
+
+    def test_private_assets_and_drafts_are_owner_scoped(self):
+        self.product_assets()
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertEqual(self.client.get(f'{self.url}assets/{self.digital.id}/content/').status_code, 404)
+        self.assertEqual(self.client.delete(f'{self.url}assets/{self.photo.id}/').status_code, 404)
+        self.assertEqual(self.client.post(f'{self.url}submit/', {}, format='json').status_code, 404)
+        self.assertEqual(self.client.get('/api/commerce/listings/').data, [])
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+
+    def test_private_file_response_and_serialization(self):
+        self.product_assets()
+        data = self.client.get(self.url).data
+        self.assertNotIn('file', data['assets'][0])
+        self.assertNotIn('url', data['assets'][0])
+        response = self.client.get(f'{self.url}assets/{self.digital.pk}/content/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        self.assertIn('attachment', response['Content-Disposition'])
+        response.close()
+
+    @override_settings(DEBUG=False)
+    def test_production_upload_cannot_fall_back_to_local_or_public_bucket(self):
+        result = self.client.post(f'{self.url}assets/', {'kind': 'digital', 'file': image_upload()}, format='multipart')
+        self.assertEqual(result.status_code, 500)
+        self.assertFalse(self.draft.assets.exists())
+
+    def test_upload_limits_unsupported_formats_and_fake_images(self):
+        for file, kind in [(SimpleUploadedFile('design.svg', b'<svg/>'), 'digital'), (SimpleUploadedFile('fake.png', b'not an image'), 'image')]:
+            self.assertEqual(self.client.post(f'{self.url}assets/', {'kind': kind, 'file': file}, format='multipart').status_code, 400)
+        with patch('apps.commerce.assets.MAX_FILE_SIZE', 5):
+            self.assertEqual(self.client.post(f'{self.url}assets/', {'kind': 'digital', 'file': SimpleUploadedFile('large.txt', b'123456')}, format='multipart').status_code, 400)
+        for index in range(5):
+            add_asset(self.draft, SimpleUploadedFile(f'file-{index}.txt', str(index).encode()), 'digital')
+        self.assertEqual(self.client.post(f'{self.url}assets/', {'kind': 'digital', 'file': image_upload()}, format='multipart').status_code, 400)
+
+    def test_asset_names_are_safe_and_duplicates_rejected(self):
+        first = self.client.post(f'{self.url}assets/', {'kind': 'digital', 'file': image_upload('My design!.png')}, format='multipart')
+        self.assertEqual(first.data['name'], 'My_design.png')
+        self.assertEqual(self.client.post(f'{self.url}assets/', {'kind': 'digital', 'file': image_upload('another.png')}, format='multipart').status_code, 400)
+        self.draft.refresh_from_db()
+        self.assertFalse(self.draft.rights_confirmed)
+
+    def test_revision_prevents_stale_edits_and_rights_reset_on_changes(self):
+        result = self.client.patch(self.url, {'revision': 1, 'details': {'title': 'New title'}, 'rights_confirmed': True}, format='json')
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.data['title'], 'New title')
+        self.assertFalse(result.data['rights_confirmed'])
+        self.assertEqual(result.data['revision'], 2)
+        stale = self.client.patch(self.url, {'revision': 1, 'details': {'title': 'Stale edit'}}, format='json')
+        self.assertEqual(stale.status_code, 409)
+        confirmed = self.client.patch(self.url, {'revision': 2, 'rights_confirmed': True}, format='json')
+        self.assertTrue(confirmed.data['rights_confirmed'])
+
+    def test_partial_save_preserves_other_listing_fields(self):
+        result = self.client.patch(self.url, {'revision': 1, 'details': {'price': '7.25'}}, format='json')
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.data['details']['description'], DETAILS['description'])
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.details['price'], '7.25')
+
+    def test_listing_validation_rejects_invalid_tags_and_made_to_order(self):
+        for details in [{'tags': ['x' * 21]}, {'tags': ['art', 'ART']}, {'tags': ['#tag']}, {'title': 'x' * 141}, {'when_made': 'made_to_order'}, {'quantity': 0}]:
+            self.assertEqual(self.client.patch(self.url, {'revision': 1, 'details': details}, format='json').status_code, 400)
+
+    def test_required_taxonomy_attributes_use_real_values_and_units(self):
+        definitions = [{'property_id': 1, 'display_name': 'Color', 'supports_attributes': True, 'is_required': True,
+                        'possible_values': [{'value_id': 2, 'name': 'Green', 'scale_id': None}], 'scales': []}]
+        with patch('apps.commerce.validation.taxonomy_properties', return_value=definitions):
+            for values in [[], [{'property_id': 1, 'value_ids': [99], 'values': ['Invented']}]]:
+                with self.assertRaises(ValidationError):
+                    validate_properties(7, values)
+            result = validate_properties(7, [{'property_id': 1, 'value_ids': [2], 'values': ['Wrong name']}])
+            self.assertEqual(result[0]['values'], ['Green'])
+
+    def test_submission_requires_complete_review_and_shop_currency(self):
+        self.assertEqual(self.client.post(f'{self.url}submit/', {'revision': 1}, format='json').status_code, 400)
+        self.product_assets()
+        self.draft.rights_confirmed = False
+        self.draft.save()
+        self.assertEqual(self.client.post(f'{self.url}submit/', {'revision': 1}, format='json').status_code, 400)
+        self.draft.rights_confirmed, self.draft.currency = True, 'EUR'
+        self.draft.save()
+        self.assertEqual(self.client.post(f'{self.url}submit/', {'revision': 1}, format='json').status_code, 400)
+
+    def test_submission_is_idempotently_queued_and_frozen(self):
+        self.product_assets()
+        first = self.client.post(f'{self.url}submit/', {'revision': 1}, format='json')
+        self.assertEqual(first.status_code, 202)
+        second = self.client.post(f'{self.url}submit/', {'revision': 1}, format='json')
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second.data['revision'], first.data['revision'])
+        self.assertEqual(self.client.patch(self.url, {'revision': 2, 'details': {'price': '1.00'}}, format='json').status_code, 409)
+        self.assertEqual(self.client.delete(self.url).status_code, 409)
+        self.assertEqual(self.client.delete('/api/commerce/etsy/').status_code, 409)
+
+    def fake_etsy(self):
+        uploaded_files, uploaded_images = [], []
+
+        def request(method, path, **kwargs):
+            if method == 'POST' and path.endswith('/listings'):
+                return {'listing_id': 200}
+            if method == 'GET' and path == '/listings/200':
+                return {'shop_id': 100, 'state': 'draft', 'type': 'download'}
+            if path.endswith('/files'):
+                if method == 'POST':
+                    uploaded_files.append({'listing_file_id': 300, 'filename': kwargs['data']['name']})
+                    return uploaded_files[-1]
+                return {'results': uploaded_files}
+            if path.endswith('/images'):
+                if method == 'POST':
+                    uploaded_images.append({'listing_image_id': 400, 'rank': kwargs['data']['rank']})
+                    return uploaded_images[-1]
+                return {'results': uploaded_images}
+            if method in ('PUT', 'PATCH'):
+                return {}
+            raise AssertionError((method, path))
+        return request
+
+    def test_worker_creates_complete_digital_draft_without_publishing_or_reference_uploads(self):
+        self.product_assets()
+        self.client.post(f'{self.url}submit/', {'revision': 1}, format='json')
+        with patch('apps.commerce.jobs.EtsyClient.request', side_effect=self.fake_etsy()) as request:
+            self.assertTrue(process_next_job())
+            self.assertFalse(process_next_job())
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.status, 'complete')
+        self.assertEqual(self.draft.etsy_listing_id, 200)
+        self.assertEqual(self.draft.assets.exclude(kind='reference').filter(etsy_id__isnull=False).count(), 2)
+        calls = request.call_args_list
+        creation = next(call for call in calls if call.args == ('POST', '/shops/100/listings'))
+        self.assertEqual(creation.kwargs['data']['type'], 'download')
+        self.assertNotIn('shipping_profile_id', creation.kwargs['data'])
+        self.assertNotIn('state', creation.kwargs['data'])
+        self.assertEqual(len([call for call in calls if call.args[0] == 'POST']), 3)
+        self.assertFalse(any('active' in str(call) for call in calls))
+
+    def test_unknown_creation_is_never_automatically_retried(self):
+        self.product_assets()
+        self.client.post(f'{self.url}submit/', {'revision': 1}, format='json')
+        with patch('apps.commerce.jobs.EtsyClient.request', side_effect=EtsyError('Unknown response', uncertain=True)) as request:
+            process_next_job()
+            process_next_job()
+            self.assertEqual(request.call_count, 1)
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.status, 'uncertain')
+        self.assertEqual(self.client.post(f'{self.url}submit/', {'revision': self.draft.revision}, format='json').status_code, 409)
+
+    def test_resume_recovers_uploaded_files_without_duplicates(self):
+        self.product_assets()
+        self.draft.status, self.draft.etsy_listing_id, self.draft.etsy_shop_id = 'submitting', 200, 100
+        self.draft.save()
+        fake = self.fake_etsy()
+        fake('POST', '/shops/100/listings/200/files', data={'name': self.digital.name})
+        fake('POST', '/shops/100/listings/200/images', data={'rank': self.photo.rank})
+        with patch('apps.commerce.jobs.EtsyClient.request', side_effect=fake) as request:
+            process_next_job()
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.status, 'complete')
+        self.assertFalse(any(call.args[0] == 'POST' for call in request.call_args_list))
+
+    def test_stale_worker_marks_for_review_instead_of_replaying_post(self):
+        self.draft.status, self.draft.checkpoint = 'submitting', 'creating'
+        self.draft.locked_at = timezone.now() - timedelta(minutes=11)
+        self.draft.save()
+        with patch('apps.commerce.jobs.send_listing') as send:
+            self.assertFalse(process_next_job())
+            send.assert_not_called()
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.status, 'uncertain')
+
+    def test_reconciliation_requires_matching_shop_and_content(self):
+        self.draft.status, self.draft.etsy_shop_id = 'uncertain', 100
+        self.draft.save()
+        remote = {'shop_id': 999, 'state': 'draft', 'title': self.draft.title, 'description': DETAILS['description']}
+        with patch('apps.commerce.views.EtsyClient.request', return_value=remote):
+            self.assertEqual(self.client.post(f'{self.url}reconcile/', {'listing_id': 200}, format='json').status_code, 400)
+        remote['shop_id'] = 100
+        with patch('apps.commerce.views.EtsyClient.request', return_value=remote):
+            response = self.client.post(f'{self.url}reconcile/', {'listing_id': 200}, format='json')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.data['etsy_listing_id'], 200)
+
+    def test_ai_queue_saves_suggestions_without_overwriting_seller_data(self):
+        self.product_assets()
+        response = self.client.post(f'{self.url}suggest/')
+        self.assertEqual(response.status_code, 202)
+        with patch('apps.commerce.jobs.generate_suggestions', return_value={'details': {'title': 'AI suggestion'}, 'warnings': ['Review the estimate.']}):
+            process_next_job()
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.status, 'editing')
+        self.assertEqual(self.draft.title, DETAILS['title'])
+        self.assertEqual(self.draft.ai_suggestions['details']['title'], 'AI suggestion')
+
+    def test_disconnect_clears_credentials_but_keeps_shop_and_drafts(self):
+        self.assertEqual(self.client.delete('/api/commerce/etsy/').status_code, 204)
+        self.connection.refresh_from_db()
+        self.assertFalse(self.connection.connected)
+        self.assertEqual(self.connection.access_token, '')
+        self.assertEqual(self.connection.refresh_token, '')
+        self.assertTrue(ListingDraft.objects.filter(pk=self.draft.pk).exists())
+
+    def test_incomplete_remote_draft_can_correct_metadata_but_not_files(self):
+        self.draft.status, self.draft.etsy_listing_id = 'attention', 200
+        self.draft.save()
+        result = self.client.post(f'{self.url}edit/', {'revision': 1}, format='json')
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.data['step'], 3)
+        self.assertFalse(result.data['rights_confirmed'])
+        saved = self.client.patch(self.url, {'revision': 2, 'details': {'title': 'Corrected title'}}, format='json')
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(self.client.post(f'{self.url}assets/', {'kind': 'digital', 'file': image_upload()}, format='multipart').status_code, 409)
+        self.assertEqual(self.client.patch(self.url, {'revision': 3, 'step': 1}, format='json').status_code, 409)
+
+    def test_ai_uses_owned_image_bytes_and_valid_category_without_inventing_authorship(self):
+        self.product_assets()
+        vision = {'title': 'Botanical download', 'description': 'A digital image. No physical product.', 'price': 5.5,
+                  'tags': ['botanical'], 'materials': ['PNG'], 'category_query': 'digital printable art', 'warnings': ['Confirm price.'],
+                  'image_alt_texts': [{'id': str(self.photo.pk), 'text': 'A green square.'}]}
+        client = Mock()
+        import json
+        client.models.generate_content.return_value = Mock(text=json.dumps(vision))
+        with patch('apps.commerce.ai.genai.Client', return_value=client), patch('apps.commerce.ai.taxonomy_nodes', return_value=[{'id': 7, 'name': 'Art > Prints'}]), patch('apps.commerce.ai.taxonomy_properties', return_value=[]):
+            suggestion = generate_suggestions(self.draft)
+        self.assertEqual(suggestion['details']['price'], '5.50')
+        self.assertEqual(suggestion['details']['taxonomy_id'], 7)
+        self.assertNotIn('who_made', suggestion['details'])
+        self.assertNotIn('when_made', suggestion['details'])
+        contents = client.models.generate_content.call_args.kwargs['contents']
+        self.assertEqual(sum(hasattr(part, 'inline_data') for part in contents), 2)
+        self.assertIn('NOT physical objects', contents[0])
+        self.assertNotIn('https://', contents[0])
+        client.close.assert_called_once()
+
+    def test_completed_listing_can_be_removed_locally_without_deleting_from_etsy(self):
+        self.product_assets()
+        self.draft.status, self.draft.etsy_listing_id = 'complete', 200
+        self.draft.save()
+        with patch('apps.commerce.etsy.requests.request') as request:
+            response = self.client.delete(self.url)
+            self.assertEqual(response.status_code, 204)
+            request.assert_not_called()
+        self.assertFalse(ListingDraft.objects.filter(pk=self.draft.pk).exists())
+
+    def test_malformed_ids_return_not_found_instead_of_a_server_error(self):
+        self.assertEqual(self.client.post('/api/commerce/listings/not-a-uuid/submit/', {}, format='json').status_code, 404)
+
+
+class EtsyTransportTests(TestCase):
+    def test_timeouts_and_server_failures_are_uncertain_only_for_mutations(self):
+        for method, uncertain in [('GET', False), ('POST', True)]:
+            with patch('apps.commerce.etsy.requests.request', side_effect=requests.Timeout):
+                with self.assertRaises(EtsyError) as caught:
+                    request_json(method, 'https://api.etsy.com/test')
+                self.assertEqual(caught.exception.uncertain, uncertain)
+        with patch('apps.commerce.etsy.requests.request', return_value=Mock(status_code=503)):
+            with self.assertRaises(EtsyError) as caught:
+                request_json('POST', 'https://api.etsy.com/test')
+            self.assertTrue(caught.exception.uncertain)
+
+    def test_external_error_body_is_not_exposed(self):
+        response = Mock(status_code=401, text='sensitive token and private request data')
+        with patch('apps.commerce.etsy.requests.request', return_value=response):
+            with self.assertRaises(EtsyError) as caught:
+                request_json('GET', 'https://api.etsy.com/test')
+            self.assertNotIn('sensitive', str(caught.exception))

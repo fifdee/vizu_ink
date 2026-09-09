@@ -80,83 +80,6 @@ def mask_from_green(image_path, binary_threshold=128, return_soft=False, soft_mi
     return binary_mask
 
 
-def fit_line_to_segment(points):
-    # points: list of [x, y]
-    if len(points) < 2:
-        return None
-    
-    # Check verticality
-    pts = np.array(points)
-    min_x, max_x = np.min(pts[:, 0]), np.max(pts[:, 0])
-    min_y, max_y = np.min(pts[:, 1]), np.max(pts[:, 1])
-    
-    is_vertical = (max_y - min_y) > (max_x - min_x)
-    
-    xs = pts[:, 1] if is_vertical else pts[:, 0]
-    ys = pts[:, 0] if is_vertical else pts[:, 1]
-    
-    # Least squares: y = mx + b
-    # A = [x, 1]
-    A = np.vstack([xs, np.ones(len(xs))]).T
-    try:
-        m, b = np.linalg.lstsq(A, ys, rcond=None)[0]
-    except Exception:
-        return None
-        
-    return {'m': m, 'b': b, 'is_vertical': is_vertical}
-
-def intersect_lines(l1, l2, fallback_point):
-    if not l1 or not l2: 
-        return fallback_point
-        
-    def get_abc(l):
-        # Ax + By = C
-        if l['is_vertical']:
-            return 1, -l['m'], l['b']
-        else:
-            return -l['m'], 1, l['b']
-            
-    A1, B1, C1 = get_abc(l1)
-    A2, B2, C2 = get_abc(l2)
-    
-    det = A1 * B2 - A2 * B1
-    if abs(det) < 1e-9:
-        return fallback_point
-        
-    x = (B2 * C1 - B1 * C2) / det
-    y = (A1 * C2 - A2 * C1) / det
-    return [x, y]
-
-def iterative_polygon_simplification_indices(hull):
-    # hull is (N, 1, 2) or (N, 2)
-    points = hull.reshape(-1, 2).tolist()
-    
-    # Store indices: (original_index, x, y)
-    poly = [{'idx': i, 'pt': p} for i, p in enumerate(points)]
-    
-    def tri_area(p1, p2, p3):
-         return 0.5 * abs(p1['pt'][0]*(p2['pt'][1]-p3['pt'][1]) + 
-                          p2['pt'][0]*(p3['pt'][1]-p1['pt'][1]) + 
-                          p3['pt'][0]*(p1['pt'][1]-p2['pt'][1]))
-
-    while len(poly) > 4:
-        min_area = float('inf')
-        remove_idx = -1
-        n = len(poly)
-        
-        for i in range(n):
-            prev = poly[(i-1+n) % n]
-            curr = poly[i]
-            next = poly[(i+1) % n]
-            area = tri_area(prev, curr, next)
-            if area < min_area:
-                min_area = area
-                remove_idx = i
-        
-        poly.pop(remove_idx)
-        
-    return poly
-
 def expand_quad(quad, amount=10.0):
     if len(quad) != 4: return quad
     quad = np.array(quad)
@@ -470,7 +393,7 @@ def fit_manhattan_quad(contour):
     """
     Fits a "Manhattan Quad" by finding the 4 points with extreme diagonal coordinates:
     TL: min(x + y), TR: max(x - y), BR: max(x + y), BL: min(x - y)
-    Matches frontend's fitTransformToMaskBlob Manhattan logic.
+    Uses diagonal extrema to approximate the contour with four corners.
     """
     if len(contour) < 4: return None
     

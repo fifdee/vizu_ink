@@ -43,6 +43,7 @@ urlpatterns = [
     path('api/', include('apps.mockups.urls')),
     path('api/', include('apps.common.urls')),
     path('api/admin/', include('apps.mockups.admin_urls')),
+    path('api/commerce/', include('apps.commerce.urls')),
     path('api/generated/', include('apps.generated.urls')),
     path('api/subscriptions/', include('apps.subscriptions.urls')),
     # Redirect to Frontend (uses FRONTEND_URL from settings)

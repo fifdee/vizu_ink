@@ -6,6 +6,7 @@ Features:
 - Graceful fallback to anonymous on auth failure
 */
 import axios from 'axios'
+import { clearAuthData } from './authStorage.js'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api'
 
@@ -63,16 +64,6 @@ async function refreshAccessToken() {
   return access
 }
 
-/**
- * Clear all auth data and return to anonymous state
- */
-function clearAuthData() {
-  localStorage.removeItem('access_token')
-  localStorage.removeItem('refresh_token')
-  localStorage.removeItem('user')
-  localStorage.removeItem('user_session_active')
-}
-
 // Request interceptor - proactively refresh token if expiring soon
 api.interceptors.request.use(
   async (config) => {
@@ -128,18 +119,13 @@ api.interceptors.response.use(
           const newToken = await refreshAccessToken()
           originalRequest.headers.Authorization = `Bearer ${newToken}`
           return api(originalRequest)
-        } catch (refreshError) {
-          // Refresh failed -> Fallback to Anonymous
-          clearAuthData()
-          delete originalRequest.headers.Authorization
-          return api(originalRequest)
+        } catch {
+          // Refresh failed; retry anonymously below.
         }
-      } else {
-        // No refresh token -> Fallback to Anonymous
-        clearAuthData()
-        delete originalRequest.headers.Authorization
-        return api(originalRequest)
       }
+      clearAuthData()
+      delete originalRequest.headers.Authorization
+      return api(originalRequest)
     }
 
     return Promise.reject(error)

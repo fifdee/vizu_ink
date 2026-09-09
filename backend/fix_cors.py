@@ -1,4 +1,3 @@
-import os
 import boto3
 from botocore.config import Config
 from decouple import config

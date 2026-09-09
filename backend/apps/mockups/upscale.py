@@ -1,12 +1,9 @@
 import requests
 import time
-import io
 import os
-import json
-from PIL import Image
 from django.conf import settings
 from .models import Mockup
-from apps.common.utils.r2 import upload_file_content, generate_presigned_get_url, delete_object
+from apps.common.utils.r2 import upload_file_content, generate_presigned_get_url
 
 # FAL API Configuration
 FAL_API_URL = "https://queue.fal.run/fal-ai/seedvr/upscale/image"

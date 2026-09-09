@@ -1,76 +1,8 @@
 
 // Math & Geometry Helpers
 
-export function getPointAtUV(u, v, quad) {
-    // Bilinear interpolation of the quad
-    const p0 = quad[0]
-    const p1 = quad[1]
-    const p2 = quad[2]
-    const p3 = quad[3]
-
-    const topX = p0.x * (1 - u) + p1.x * u
-    const topY = p0.y * (1 - u) + p1.y * u
-
-    const bottomX = p3.x * (1 - u) + p2.x * u
-    const bottomY = p3.y * (1 - u) + p2.y * u
-
-    const x = topX * (1 - v) + bottomX * v
-    const y = topY * (1 - v) + bottomY * v
-
-    return { x, y }
-}
-
-export function getBezierExtrema(p0, p2, p1) {
-    // Quadratic Bezier: B(t) = (1-t)^2 P0 + 2(1-t)t P1 + t^2 P2
-    // Derivative roots for extrema
-    const tX = (p0.x - p1.x) / (p0.x - 2 * p1.x + p2.x)
-    const tY = (p0.y - p1.y) / (p0.y - 2 * p1.y + p2.y)
-
-    const xValues = [p0.x, p2.x]
-    const yValues = [p0.y, p2.y]
-
-    if (tX > 0 && tX < 1) {
-        const x = (1 - tX) ** 2 * p0.x + 2 * (1 - tX) * tX * p1.x + tX ** 2 * p2.x
-        xValues.push(x)
-    }
-    if (tY > 0 && tY < 1) {
-        const y = (1 - tY) ** 2 * p0.y + 2 * (1 - tY) * tY * p1.y + tY ** 2 * p2.y
-        yValues.push(y)
-    }
-
-    return {
-        minX: Math.min(...xValues),
-        maxX: Math.max(...xValues),
-        minY: Math.min(...yValues),
-        maxY: Math.max(...yValues)
-    }
-}
-
-export function getShapeBoundingBox(quad, controlPoints) {
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
-
-    for (let i = 0; i < 4; i++) {
-        const p1 = quad[i]
-        const p2 = quad[(i + 1) % 4]
-        const cp = controlPoints[i]
-
-        if (cp) {
-            // Bezier extrema
-            const extrema = getBezierExtrema(p1, p2, cp)
-            minX = Math.min(minX, extrema.minX)
-            maxX = Math.max(maxX, extrema.maxX)
-            minY = Math.min(minY, extrema.minY)
-            maxY = Math.max(maxY, extrema.maxY)
-        } else {
-            // Line segment
-            minX = Math.min(minX, p1.x, p2.x)
-            maxX = Math.max(maxX, p1.x, p2.x)
-            minY = Math.min(minY, p1.y, p2.y)
-            maxY = Math.max(maxY, p1.y, p2.y)
-        }
-    }
-    return { minX, maxX, minY, maxY }
-}
+import { getPointAtUV } from '../../../utils/geometry.js'
+export { getPointAtUV }
 
 export function isPointInPolygon(p, polygon) {
     let inside = false

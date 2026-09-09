@@ -27,7 +27,7 @@ local_settings.py
 db.sqlite3
 db.sqlite3-journal
 /media/
-/staticfiles/
+staticfiles/
 /static/
 /media/
 /uploads/
@@ -65,9 +65,6 @@ Thumbs.db
 .env.local
 .env.production
 
-# Docker
-.dockerignore
-
 # Coverage
 .coverage
 .coverage.*
@@ -87,3 +84,9 @@ coverage.xml
 # Uploads
 /backend/media/
 /backend/static/
+
+# Temporary source backups
+*.bak
+
+# Private digital products (local development only)
+/backend/private_uploads/
