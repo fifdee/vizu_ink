@@ -47,6 +47,8 @@ Backend odtwarza `staticfiles/` poleceniem `python manage.py collectstatic --noi
 
 Automatyczne tworzenie szablonów obsługuje polecenie Django `python manage.py generate_template`. Wymaga skonfigurowanych integracji i danych administratora `GENERATOR_ADMIN_EMAIL` oraz `GENERATOR_ADMIN_PASSWORD`; może wykonywać płatne wywołania API.
 
+Istniejąca usługa cron Railway `generator_script` korzysta z `generator_script/main.py`. Ten punkt startowy przekazuje wykonanie do wspólnego polecenia Django, zachowując domyślną liczbę 5 szablonów oraz opcje `--count` i `--dry-run`.
+
 ## Licencja
 
 MIT License.

@@ -60,7 +60,7 @@ python serve.py
 
 ### Konkretna konfiguracja dla vizu.ink na Railway
 
-W projekcie Railway wybierz środowisko **Production**, następnie usługę **backendu Django → Variables**. Nazwa usługi może być inna; rozpoznasz ją po katalogu źródłowym `/backend`.
+W projekcie Railway **vizu-ink** wybierz środowisko **production**, następnie usługę **backend → Variables** (katalog źródłowy `/backend`, domena `api.vizu.ink`).
 
 ```dotenv
 ETSY_API_KEY=<Keystring z aplikacji Etsy>
@@ -78,7 +78,7 @@ W usłudze **frontendu → Variables** ustaw:
 
 ```dotenv
 VITE_API_URL=/api
-BACKEND_URL=https://<rzeczywista-domena-backendu>.up.railway.app
+BACKEND_URL=https://api.vizu.ink
 ```
 
 `BACKEND_URL` musi wskazywać backend, a nie `vizu.ink`; bez końcówki `/api`. Jeśli dotychczas frontend miał tylko pełny `VITE_API_URL` prowadzący do backendu, najpierw przenieś ten adres bez `/api` do `BACKEND_URL`, a potem ustaw `VITE_API_URL=/api`. Istniejący poprawny `BACKEND_URL` można pozostawić. Alternatywnie można użyć działającego adresu backendu w prywatnej sieci Railway. Sekrety Etsy, Gemini i R2 dodaje się wyłącznie do backendu.
@@ -86,6 +86,8 @@ BACKEND_URL=https://<rzeczywista-domena-backendu>.up.railway.app
 W **Settings** backendu sprawdź Root Directory `/backend` i Config File `/backend/railway.toml`. Frontend powinien korzystać z katalogu `/frontend` oraz `/frontend/railway.toml`. Konfiguracja backendu w repozytorium ustawia Dockerfile, start `python serve.py` i migracje `python manage.py migrate --noinput` jako krok pre-deploy. [Dokumentacja konfiguracji Railway](https://docs.railway.com/config-as-code/reference).
 
 Po zapisaniu zmiennych zastosuj zmiany i wykonaj redeploy obu usług. `VITE_API_URL` jest osadzany podczas budowania frontendu, więc wymaga nowego buildu. W panelu aplikacji Etsy zarejestruj **dokładnie** `https://vizu.ink/api/commerce/etsy/callback/`, a potem otwórz **Connected shops** w Vizu i połącz sklep. Proxy `/api/` musi kierować do backendu bez blokady ze strony dodatkowego WAF.
+
+Osobna usługa Railway **generator_script** nadal korzysta z `generator_script/main.py`, który uruchamia wspólne polecenie Django `generate_template`. Zachowuje dotychczasową domyślną liczbę 5 szablonów i opcje `--count` oraz `--dry-run`. Nie wymaga nowych sekretów Etsy. Wdrożenie musi zawierać także katalog `backend`, z którego pobiera kod i zależności.
 
 Podczas pracy z przeładowaniem Django uruchom osobno dwa terminale:
 

@@ -7,7 +7,7 @@ tag/SEO generation → upscaling.
 Usage:
     python manage.py generate_template              # Generate 1 template
     python manage.py generate_template --count 5    # Generate 5 templates
-    python manage.py generate_template --dry-run    # Prompt + enhancement only (no API cost)
+    python manage.py generate_template --dry-run    # Prompt + paid enhancement only (no image generation)
 """
 import io
 import uuid
@@ -15,7 +15,7 @@ import random
 import time
 import requests
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from PIL import Image
@@ -343,6 +343,8 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         count = options['count']
         dry_run = options['dry_run']
+        if count < 1:
+            raise CommandError('--count must be at least 1.')
 
         self.stdout.write(self.style.NOTICE(
             f'\n[Generator] Starting automated template generation. '
@@ -356,8 +358,7 @@ class Command(BaseCommand):
                 f'[Generator] Authenticated as: {admin_user.email}'
             ))
         except Exception as e:
-            self.stderr.write(self.style.ERROR(f'[Generator] Auth failed: {e}'))
-            return
+            raise CommandError(f'[Generator] Auth failed: {e}') from e
 
         success_count = 0
         fail_count = 0
@@ -380,3 +381,6 @@ class Command(BaseCommand):
             f'\n[Generator] Done! '
             f'Success: {success_count} | Failed: {fail_count}'
         ))
+
+        if fail_count:
+            raise CommandError(f'[Generator] {fail_count} template(s) failed.')

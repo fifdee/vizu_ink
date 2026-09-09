@@ -1,0 +1,2 @@
+# The cron entry point bootstraps the sibling Django backend.
+-r ../backend/requirements.txt
