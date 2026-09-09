@@ -1,5 +1,5 @@
 import express from 'express';
-import { createProxyMiddleware } from 'http-proxy-middleware';
+import { createBackendProxy } from './backendProxy.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -42,13 +42,7 @@ app.use((req, res, next) => {
 });
 
 // Proxy Configuration
-const seoProxy = createProxyMiddleware({
-    target: BACKEND_URL,
-    changeOrigin: true,
-    logger: console,
-    // Ensure we don't verify SSL if internal/self-signed (optional, but safe for some setups)
-    secure: false
-});
+const seoProxy = createBackendProxy(BACKEND_URL, process.env.BACKEND_INTERNAL_URL);
 
 // Custom Proxy Routing to prevent path stripping
 app.use((req, res, next) => {

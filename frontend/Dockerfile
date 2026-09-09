@@ -34,7 +34,7 @@ RUN npm ci --only=production
 COPY --from=build /app/dist ./dist
 
 # Copy server script
-COPY server.js .
+COPY server.js backendProxy.js ./
 
 # Expose port (Railway will override with PORT env var)
 EXPOSE 3000

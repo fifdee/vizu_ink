@@ -3,13 +3,14 @@ Mockups API service.
 */
 import api from './api'
 import { isAdmin } from './auth'
+import { paginationPath } from './pagination.js'
 
 const getBaseUrl = () => isAdmin() ? '/admin/mockups/' : '/my-mockups/'
 
 export const getPublicMockups = async (params = {}) => {
   // Support direct URL for pagination (next page)
   if (params.url) {
-    const response = await api.get(params.url)
+    const response = await api.get(paginationPath(params.url, '/mockups/'))
     return response.data
   }
   const response = await api.get('/mockups/', { params })
@@ -98,7 +99,7 @@ export const deleteMockup = async (id) => {
 
 export const getAllMockups = async (params = {}) => {
   if (params.url) {
-    const response = await api.get(params.url)
+    const response = await api.get(paginationPath(params.url, getBaseUrl()))
     return response.data
   }
 

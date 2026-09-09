@@ -79,9 +79,12 @@ W usłudze **frontendu → Variables** ustaw:
 ```dotenv
 VITE_API_URL=/api
 BACKEND_URL=https://api.vizu.ink
+BACKEND_INTERNAL_URL=http://vizuink.railway.internal:8080
 ```
 
-`BACKEND_URL` musi wskazywać backend, a nie `vizu.ink`; bez końcówki `/api`. Jeśli dotychczas frontend miał tylko pełny `VITE_API_URL` prowadzący do backendu, najpierw przenieś ten adres bez `/api` do `BACKEND_URL`, a potem ustaw `VITE_API_URL=/api`. Istniejący poprawny `BACKEND_URL` można pozostawić. Alternatywnie można użyć działającego adresu backendu w prywatnej sieci Railway. Sekrety Etsy, Gemini i R2 dodaje się wyłącznie do backendu.
+`BACKEND_URL` określa publiczny host backendu, bez końcówki `/api`. `BACKEND_INTERNAL_URL` kieruje żądania Express bezpośrednio do backendu w prywatnej sieci Railway, zachowując nagłówek Host `api.vizu.ink` i przekazany protokół HTTPS. Dzięki temu żądania nie przechodzą drugi raz przez Cloudflare. Adres prywatny i port zweryfikowano w ustawieniach usługi backend; przy zmianie nazwy usługi lub portu trzeba je zaktualizować. Nie ustawiaj adresu prywatnego w `VITE_API_URL`, ponieważ przeglądarka nie ma dostępu do sieci Railway. Sekrety Etsy, Gemini i R2 dodaje się wyłącznie do backendu.
+
+W **backend → Settings → Networking** port docelowy domeny `api.vizu.ink` musi odpowiadać portowi Gunicorna z logów startowych (obecnie **8080**). Sam status udanego wdrożenia nie sprawdza tej zgodności. Błąd Cloudflare 502 może wskazywać niewłaściwy port, a błąd 1000 przy wejściu przez frontend może wynikać z ponownego przekazania żądania przez Cloudflare. Sprawdź `/api/health/` i listę szablonów w przeglądarce po wdrożeniu.
 
 W **Settings** backendu sprawdź Root Directory `/backend` i Config File `/backend/railway.toml`. Frontend powinien korzystać z katalogu `/frontend` oraz `/frontend/railway.toml`. Konfiguracja backendu w repozytorium ustawia Dockerfile, start `python serve.py` i migracje `python manage.py migrate --noinput` jako krok pre-deploy. [Dokumentacja konfiguracji Railway](https://docs.railway.com/config-as-code/reference).
 
