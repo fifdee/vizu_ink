@@ -95,7 +95,10 @@ def send_listing(draft):
     final = client.request('GET', f'/listings/{draft.etsy_listing_id}')
     files = client.request('GET', f'{base}/files').get('results', [])
     images = client.request('GET', f'/listings/{draft.etsy_listing_id}/images').get('results', [])
-    if final.get('type') != 'download' or final.get('state') != 'draft':
+    # Etsy accepts `type` in writes, but returns `listing_type` in ShopListing reads.
+    if final.get('shop_id') != conn.shop_id or final.get('state') != 'draft':
+        raise EtsyError('The connected Etsy listing must still be a draft in the selected shop.')
+    if final.get('listing_type') != 'download':
         raise EtsyError('Etsy has not confirmed a digital draft. Review it in Shop Manager.')
     if not {a.etsy_id for a in draft.assets.filter(kind='digital')} <= {f['listing_file_id'] for f in files} or not {a.etsy_id for a in draft.assets.filter(kind='image')} <= {i['listing_image_id'] for i in images}:
         raise EtsyError('Some files were not confirmed by Etsy. Resume to finish the draft.')

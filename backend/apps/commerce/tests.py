@@ -234,7 +234,7 @@ class CommerceTests(TestCase):
             if method == 'POST' and path.endswith('/listings'):
                 return {'listing_id': 200}
             if method == 'GET' and path == '/listings/200':
-                return {'shop_id': 100, 'state': 'draft', 'type': 'download'}
+                return {'shop_id': 100, 'state': 'draft', 'listing_type': 'download'}
             if path.endswith('/files'):
                 if method == 'POST':
                     uploaded_files.append({'listing_file_id': 300, 'filename': kwargs['data']['name']})
@@ -268,6 +268,34 @@ class CommerceTests(TestCase):
         self.assertEqual(len([call for call in calls if call.args[0] == 'POST']), 3)
         self.assertFalse(any('active' in str(call) for call in calls))
 
+    def test_final_verification_rejects_wrong_type_state_or_shop(self):
+        self.product_assets()
+        for final in (
+            {'shop_id': 100, 'state': 'draft', 'listing_type': 'physical'},
+            {'shop_id': 100, 'state': 'draft', 'listing_type': 'both'},
+            {'shop_id': 100, 'state': 'draft'},
+            {'shop_id': 100, 'state': 'draft', 'type': 'download'},
+            {'shop_id': 100, 'state': 'active', 'listing_type': 'download'},
+            {'shop_id': 999, 'state': 'draft', 'listing_type': 'download'},
+        ):
+            with self.subTest(final=final):
+                self.draft.status, self.draft.etsy_listing_id, self.draft.etsy_shop_id = 'submitting', 200, 100
+                self.draft.save()
+                fake = self.fake_etsy()
+                reads = 0
+                def response(method, path, **kwargs):
+                    nonlocal reads
+                    if method == 'GET' and path == '/listings/200':
+                        reads += 1
+                        if reads == 2:
+                            return final
+                    return fake(method, path, **kwargs)
+                with patch('apps.commerce.jobs.EtsyClient.request', side_effect=response):
+                    process_next_job()
+                self.draft.refresh_from_db()
+                self.assertEqual(self.draft.status, 'attention')
+                self.assertTrue(self.draft.error)
+
     def test_unknown_creation_is_never_automatically_retried(self):
         self.product_assets()
         self.client.post(f'{self.url}submit/', {'revision': 1}, format='json')
@@ -281,8 +309,11 @@ class CommerceTests(TestCase):
 
     def test_resume_recovers_uploaded_files_without_duplicates(self):
         self.product_assets()
-        self.draft.status, self.draft.etsy_listing_id, self.draft.etsy_shop_id = 'submitting', 200, 100
+        self.draft.status, self.draft.etsy_listing_id, self.draft.etsy_shop_id = 'attention', 200, 100
+        self.draft.error = 'Etsy has not confirmed a digital draft. Review it in Shop Manager.'
+        self.draft.checkpoint = 'verifying'
         self.draft.save()
+        self.assertEqual(self.client.post(f'{self.url}submit/', {'revision': self.draft.revision}, format='json').status_code, 202)
         fake = self.fake_etsy()
         fake('POST', '/shops/100/listings/200/files', data={'name': self.digital.name})
         fake('POST', '/shops/100/listings/200/images', data={'rank': self.photo.rank})
@@ -290,6 +321,8 @@ class CommerceTests(TestCase):
             process_next_job()
         self.draft.refresh_from_db()
         self.assertEqual(self.draft.status, 'complete')
+        self.assertEqual(self.draft.etsy_listing_id, 200)
+        self.assertEqual(self.draft.error, '')
         self.assertFalse(any(call.args[0] == 'POST' for call in request.call_args_list))
 
     def test_stale_worker_marks_for_review_instead_of_replaying_post(self):
