@@ -138,7 +138,7 @@ export function ListingWizard(id) {
 
   function detailsStep() {
     const d = draft.details
-    const suggested = draft.ai_suggestions?.details
+    const suggested = !draft.error && draft.ai_suggestions?.details
     return `<section class="commerce-ai-panel"><div><p class="commerce-eyebrow">AI LISTING ASSISTANT</p><h2>Start with your design. Refine every detail.</h2><p>AI reads your design references, listing photos and product notes.</p></div><button type="button" class="btn-primary" data-suggest ${draft.etsy_listing_id || !connection.ai_configured || !connection.configured ? 'disabled' : ''}>${suggested ? 'Generate again' : 'Suggest listing details'}</button>
       ${!connection.ai_configured || !connection.configured ? '<p class="commerce-small">AI suggestions are awaiting setup. You can fill in all fields below.</p>' : ''}
       ${suggested ? `<div class="commerce-ai-result"><strong>Suggestions are ready to review</strong><p>${e(suggested.title)}</p><p class="commerce-small">${e(draft.ai_suggestions.category)}</p><ul>${(draft.ai_suggestions.warnings || []).map(w => `<li>${e(w)}</li>`).join('')}</ul><button type="button" class="btn-secondary" data-apply ${draft.etsy_listing_id ? 'disabled' : ''}>Use AI suggestions in the form</button><p class="commerce-small">This replaces the suggested fields. Review and edit them before sending.</p></div>` : ''}</section>
