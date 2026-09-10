@@ -9,7 +9,10 @@ test('login, registration, logout and failed session checks share credential sto
   const user = { id: 1, profile: { role: 'admin' } }
   const storage = memoryStorage({ consent: 'accepted' })
   let response = { access: 'access', refresh: 'refresh', user }
-  const api = { post: async () => ({ data: response }), get: async () => { throw new Error('expired') } }
+  const api = { post: async () => ({ data: response }), get: async url => {
+    if (url === '/auth/csrf/') return { data: { csrfToken: 'test-csrf' } }
+    throw new Error('expired')
+  } }
   const auth = await loadModule(service('auth'), { localStorage: storage, window: { location: { hash: '', search: '' } } }, { './api': { default: api } })
   await auth.login('user@example.test', 'password')
   assert.equal(storage.getItem('access_token'), 'access')
