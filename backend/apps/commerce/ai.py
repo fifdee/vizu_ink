@@ -2,6 +2,8 @@
 import json
 import logging
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 from django.conf import settings
 from google import genai
@@ -13,6 +15,33 @@ from .etsy import taxonomy_nodes, taxonomy_properties
 from .validation import DetailsSerializer, validate_properties
 
 logger = logging.getLogger(__name__)
+
+
+def category_candidates(nodes, evidence, selected=None):
+    selected_node = next((n for n in nodes if n['id'] == selected), None)
+    if selected_node:
+        return [selected_node]
+    words = set(re.findall(r'[a-z]{3,}', evidence.lower()))
+    def score(node):
+        name = node['name'].lower()
+        return sum(word in name for word in words) + 3 * ('digital' in name) + int('clip art' in name)
+    # Include categories outside prints when supported by filenames or seller notes.
+    return sorted(nodes, key=score, reverse=True)[:30]
+
+
+def resolve_attributes(definitions, suggestions):
+    result = []
+    for definition in definitions:
+        names = suggestions.get(definition.get('display_name'), [])
+        if not isinstance(names, list) or definition.get('scales'):
+            continue
+        allowed = {str(v.get('name', '')).casefold(): v for v in definition.get('possible_values', []) if v.get('value_id')}
+        values = [allowed[name.casefold()] for name in names if isinstance(name, str) and name.casefold() in allowed]
+        values = list({v['value_id']: v for v in values}.values())
+        limit = (definition.get('max_values_allowed') or 20) if definition.get('is_multivalued') else 1
+        if values:
+            result.append({'property_id': definition['property_id'], 'value_ids': [v['value_id'] for v in values[:limit]], 'values': []})
+    return result
 
 
 def generate_suggestions(draft):
@@ -27,20 +56,31 @@ def generate_suggestions(draft):
 
 
 def _generate_suggestions(draft):
+    started = time.monotonic()
     if not settings.GOOGLE_GEMINI_API_KEY:
         raise APIException('AI suggestions are not configured yet. You can enter the listing details manually.')
-    references = list(draft.assets.filter(kind='reference')[:3])
-    photos = list(draft.assets.filter(kind='image')[:5])
+    references = list(draft.assets.filter(kind='reference')[:2])
+    if not references:
+        references = list(draft.assets.filter(kind='digital', content_type__in=['image/png', 'image/jpeg'])[:2])
+    photos = list(draft.assets.filter(kind='image')[:2])
     if not references and not photos:
         raise APIException('Add a design reference or a listing photo before requesting AI suggestions.')
     files = [{'name': a.name, 'bytes': a.size} for a in draft.assets.filter(kind='digital')]
     conn = getattr(draft.user, 'etsy_connection', None)
     currency = conn.currency if conn and conn.connected else draft.currency
 
+    nodes = taxonomy_nodes()
+    chosen = draft.details.get('taxonomy_id')
+    evidence = f"{draft.product_notes} {' '.join(draft.product_keywords)} {' '.join(f['name'] for f in files)}"
+    candidates = category_candidates(nodes, evidence, chosen)
+    if not candidates:
+        raise APIException('Etsy categories are unavailable. Try again shortly.')
+
     def generate(contents, schema, stage):
         try:
             response = client.models.generate_content(model=settings.ETSY_AI_MODEL, contents=contents,
-                config=types.GenerateContentConfig(response_mime_type='application/json', response_json_schema=schema, temperature=0.3))
+                config=types.GenerateContentConfig(response_mime_type='application/json', response_json_schema=schema, temperature=0.3,
+                    max_output_tokens=2400, **({'thinking_config': types.ThinkingConfig(thinking_level='minimal')} if 'flash' in settings.ETSY_AI_MODEL and settings.ETSY_AI_MODEL.startswith('gemini-3') else {})))
             return json.loads(response.text)
         except Exception as error:
             # Expose actionable categories, never raw provider messages or payloads.
@@ -75,19 +115,28 @@ and explain use only when supported by evidence. Avoid guarantees and claims abo
 Suggest at most 13 unique relevant tags, max 20 characters each, using letters, numbers, spaces, hyphens or apostrophes.
 Title max 140 characters. Materials must describe the digital product, not the photographed props.
 Price is an editable estimate in {currency or 'an unspecified shop currency'}; return null when currency is unknown.
-Return category_query as 3-6 English keywords naming the digital product category.
+Choose taxonomy_id ONLY from the supplied Etsy categories. Return concise listing copy (100-150 words).
+Describe materials only as actual file formats, never "instant download" or physical mockup materials.
+Return attributes using English labels and values; omit anything not supported by visual evidence.
+Suggested uses such as T-shirt or Mug refer to what buyers might make, NEVER included physical products.
+Do not set is_supply unless the design is explicitly offered as a reusable crafting asset.
 Include short warnings for uncertain claims and the price estimate. Return alt text keyed by supplied photo UUID.
 Files: {json.dumps(files)}
-Seller notes (product data): {json.dumps(draft.product_notes)}'''
+Seller notes (product data): {json.dumps(draft.product_notes)}
+Seller-selected formats, styles and intended uses (product data): {json.dumps(draft.product_keywords)}
+Allowed Etsy categories: {json.dumps(candidates)}'''
     contents = [prompt]
-    for asset in references + photos:
-        contents += [f'{asset.kind}: {asset.id} ({asset.name})', types.Part.from_bytes(data=vision_image(asset), mime_type='image/jpeg')]
-    schema = {'type': 'object', 'required': ['title', 'description', 'tags', 'category_query', 'warnings'], 'properties': {
-        'title': {'type': 'string', 'maxLength': 140}, 'description': {'type': 'string', 'maxLength': 20000},
+    images = references + photos
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for asset, data in zip(images, pool.map(vision_image, images)):
+            contents += [f'{asset.kind}: {asset.id} ({asset.name})', types.Part.from_bytes(data=data, mime_type='image/jpeg')]
+    schema = {'type': 'object', 'required': ['title', 'description', 'tags', 'taxonomy_id', 'warnings'], 'properties': {
+        'title': {'type': 'string', 'maxLength': 140}, 'description': {'type': 'string', 'maxLength': 1800},
         'tags': {'type': 'array', 'maxItems': 13, 'items': {'type': 'string', 'maxLength': 20}},
         'materials': {'type': 'array', 'maxItems': 13, 'items': {'type': 'string', 'maxLength': 45}},
         'price': {'type': ['number', 'null'], 'minimum': 0.2, 'maximum': 50000},
-        'is_supply': {'type': 'boolean'}, 'category_query': {'type': 'string'},
+        'is_supply': {'type': 'boolean'}, 'taxonomy_id': {'type': 'integer', 'enum': [n['id'] for n in candidates]},
+        'attributes': {'type': 'object', 'properties': {name: {'type': 'array', 'maxItems': 3, 'items': {'type': 'string'}} for name in ('Primary color', 'Secondary color', 'Orientation', 'Subject', 'Room', 'Aspect ratio')}},
         'image_alt_texts': {'type': 'array', 'items': {'type': 'object', 'required': ['id', 'text'], 'properties': {'id': {'type': 'string'}, 'text': {'type': 'string', 'maxLength': 500}}}},
         'warnings': {'type': 'array', 'maxItems': 8, 'items': {'type': 'string'}},
     }}
@@ -95,32 +144,15 @@ Seller notes (product data): {json.dumps(draft.product_notes)}'''
                          http_options=types.HttpOptions(timeout=65000, retry_options=types.HttpRetryOptions(attempts=1)))
     try:
         suggestion = generate(contents, schema, 'listing text')
-        nodes = taxonomy_nodes()
-        chosen = draft.details.get('taxonomy_id')
-        if chosen not in {node['id'] for node in nodes}:
-            words = set(re.findall(r'[a-z]{3,}', suggestion['category_query'].lower()))
-            candidates = sorted(nodes, key=lambda n: sum(word in n['name'].lower() for word in words), reverse=True)[:30]
-            selection = generate([f"Select the best Etsy category for this DIGITAL product. Return only a supplied category ID. Product: {suggestion['title']}. Description: {suggestion['description']}. Categories: {json.dumps(candidates)}"],
-                {'type': 'object', 'required': ['taxonomy_id'], 'properties': {'taxonomy_id': {'type': 'integer', 'enum': [n['id'] for n in candidates]}}}, 'category selection')
-            chosen = selection['taxonomy_id']
-            if chosen not in {n['id'] for n in candidates}:
-                raise ValueError('Unknown category')
+        chosen = suggestion['taxonomy_id']
+        if chosen not in {node['id'] for node in candidates}:
+            raise APIException('AI suggested an unknown Etsy category. Please select the category manually and try again.')
+        # Resolve human-readable evidence to Etsy IDs without another model call.
         definitions = [p for p in taxonomy_properties(chosen) if p.get('supports_attributes')]
-        properties = []
-        if definitions:
-            result = generate([f"Suggest Etsy attributes supported by the evidence for this DIGITAL product: {json.dumps(suggestion)}. Do not describe physical mockup props. Omit any uncertain attribute; never invent IDs or units. Allowed definitions: {json.dumps(definitions)}"],
-                {'type': 'object', 'required': ['properties'], 'properties': {'properties': {'type': 'array', 'items': {'type': 'object', 'required': ['property_id', 'value_ids', 'values'], 'properties': {
-                    'property_id': {'type': 'integer'}, 'value_ids': {'type': 'array', 'items': {'type': 'integer'}},
-                    'values': {'type': 'array', 'items': {'type': 'string'}}, 'scale_id': {'type': 'integer'},
-                }}}}}, 'category attributes')
-            # Validate suggested entries individually; missing required attributes are left for the seller.
-            valid_ids = {p['property_id'] for p in definitions}
-            properties = [p for p in result['properties'] if p.get('property_id') in valid_ids]
-            try:
-                properties = validate_properties(chosen, properties)
-            except Exception:
-                properties = []
-                suggestion['warnings'].append('Review the category attributes; required values must be confirmed by you.')
+        properties = resolve_attributes(definitions, suggestion.get('attributes', {}))
+        properties = validate_properties(chosen, properties, require_all=False)
+        if any(p.get('is_required') and p['property_id'] not in {v['property_id'] for v in properties} for p in definitions):
+            suggestion['warnings'].append('Confirm the required category attributes before sending.')
         data = {k: suggestion[k] for k in ('title', 'description', 'tags', 'materials', 'price', 'is_supply') if k in suggestion}
         if data.get('price') is not None:
             data['price'] = f"{float(data['price']):.2f}"
@@ -129,7 +161,7 @@ Seller notes (product data): {json.dumps(draft.product_notes)}'''
         }})
         validator = DetailsSerializer(data=data)
         validator.is_valid(raise_exception=True)
-        return {'details': data, 'warnings': suggestion['warnings'], 'category': next(n['name'] for n in nodes if n['id'] == chosen), 'currency': currency}
+        return {'details': data, 'warnings': suggestion['warnings'], 'category': next(n['name'] for n in nodes if n['id'] == chosen), 'currency': currency, 'model': settings.ETSY_AI_MODEL, 'duration_ms': round((time.monotonic() - started) * 1000)}
     except APIException:
         raise
     except Exception as error:

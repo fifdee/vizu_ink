@@ -207,7 +207,7 @@ class ListingViewSet(ModelViewSet):
                     assets[asset_id].rank = rank
                     assets[asset_id].save(update_fields=['rank'])
             conn = EtsyConnection.objects.filter(user=request.user, connected=True).first()
-            changed = any(field in request.data for field in ('details', 'product_notes', 'language', 'image_order'))
+            changed = any(field in request.data for field in ('details', 'product_notes', 'product_keywords', 'language', 'image_order'))
             serializer.save(revision=draft.revision + 1, status='editing', error='',
                             rights_confirmed=False if changed else serializer.validated_data.get('rights_confirmed', draft.rights_confirmed),
                             currency=conn.currency if conn else draft.currency)
@@ -267,7 +267,7 @@ class ListingViewSet(ModelViewSet):
             self.require_editable(draft)
             if not settings.GOOGLE_GEMINI_API_KEY:
                 raise ValidationError('AI suggestions are not configured. You can enter the details manually.')
-            if not draft.assets.filter(kind='digital').exists() or not draft.assets.filter(kind__in=['reference', 'image']).exists():
+            if not draft.assets.filter(kind='digital').exists() or not (draft.assets.filter(kind__in=['reference', 'image']).exists() or draft.assets.filter(kind='digital', content_type__in=['image/png', 'image/jpeg']).exists()):
                 raise ValidationError('Add a download file and at least one design reference or listing photo.')
             if not configured():
                 raise ValidationError('Etsy must be configured before AI can suggest a valid category and attributes.')

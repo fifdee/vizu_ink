@@ -5,6 +5,7 @@ import { getUser } from '../../services/auth.js'
 import { loadImage } from '../../utils/images.js'
 import { escapeHtml as e, page, message, statusLabel } from './shared.js'
 import { steps, languages, madeBy, madeWhen, splitTags, fileSize, submissionIssues } from './listingForm.js'
+import { keywordGroups, designAssets, fileKeywords, templateQueries, rankTemplates } from './designSuggestions.js'
 import './commerce.css'
 
 const options = (values, selected, blank = 'Select…') => `<option value="">${blank}</option>${Object.entries(values).map(([value, label]) => `<option value="${e(value)}" ${String(selected) === value ? 'selected' : ''}>${e(label)}</option>`).join('')}`
@@ -18,6 +19,7 @@ export function ListingWizard(id) {
   let draft, snapshot, connection, nodes = [], definitions = [], selectedReference, templates = [], templatePage = 1, hasMore = false
   let busy = false, disposed = false, dirty = false, pollTimer, renderNumber = 0
   const selectedTemplates = new Set(), assetUrls = new Map()
+  let templateLoading = false, templateKey = null, generation = null
   const alive = () => !disposed
   const locked = () => ['submitting', 'analyzing', 'uncertain', 'complete'].includes(draft.status) || (draft.status === 'attention' && Boolean(draft.etsy_listing_id))
   const beforeUnload = event => { if (dirty) { event.preventDefault(); event.returnValue = '' } }
@@ -43,7 +45,7 @@ export function ListingWizard(id) {
     if (busy) return
     busy = true
     el.setAttribute('aria-busy', 'true')
-    el.querySelectorAll('button, input, textarea, select').forEach(node => { node.dataset.wasDisabled = String(node.disabled); node.disabled = true })
+    disableControls()
     try { await work() }
     catch (error) { if (alive()) showMessage(commerceError(error), true) }
     finally {
@@ -55,11 +57,28 @@ export function ListingWizard(id) {
     }
   }
 
+  function disableControls() {
+    el.querySelectorAll('button, input, textarea, select').forEach(node => {
+      if (!('wasDisabled' in node.dataset)) node.dataset.wasDisabled = String(node.disabled)
+      node.disabled = true
+    })
+  }
+
+  function keywordButtons() {
+    const selected = draft.product_keywords || []
+    return `<div class="commerce-keywords">${Object.entries(keywordGroups).map(([group, values]) => `<fieldset><legend>${e(group)}</legend><div>${values.map(value => `<button type="button" class="commerce-keyword" data-keyword="${e(value)}" aria-pressed="${selected.includes(value)}">${e(value)}</button>`).join('')}</div></fieldset>`).join('')}<p class="commerce-small commerce-muted">Choose uses and styles for your design. Formats describe the files included; only select SVG for a ZIP if it actually contains SVG files. Physical products shown in mockups are not included.</p></div>`
+  }
+
+  function generationProgress() {
+    if (!generation) return ''
+    return `<section class="commerce-generation" role="status" aria-live="polite"><strong>${e(generation.label)}</strong><progress max="${generation.total}" value="${generation.done}" aria-label="Saved mockups"></progress><span>${generation.done} / ${generation.total} mockups saved</span><p class="commerce-small">Completed images appear in your gallery one at a time. Keep this tab open until the batch finishes.</p></section>`
+  }
+
   function readForm() {
     const form = el.querySelector('form')
     if (!form || locked()) return {}
     const value = name => form.elements.namedItem(name)?.value
-    if (draft.step === 1) return { product_notes: value('product_notes') || '', language: value('language') || draft.language }
+    if (draft.step === 1) return { product_keywords: draft.product_keywords || [], product_notes: value('product_notes') || '', language: value('language') || draft.language }
     if (draft.step === 2) return { details: { ...draft.details, image_alt_texts: Object.fromEntries(draft.assets.filter(a => a.kind === 'image').map(a => [a.id, value(`alt_${a.id}`) || ''])) } }
     if (draft.step !== 3) return {}
     const details = { ...draft.details,
@@ -96,23 +115,24 @@ export function ListingWizard(id) {
   }
 
   function assetCards(kind, editable = true) {
-    const assets = draft.assets.filter(a => a.kind === kind)
+    const assets = kind === 'design' ? designAssets(draft.assets) : draft.assets.filter(a => a.kind === kind)
     if (!assets.length) return `<p class="commerce-muted">${kind === 'digital' ? 'No download files yet.' : 'No images added yet.'}</p>`
-    if (kind === 'digital') return `<ul class="commerce-file-list">${assets.map(a => `<li><div><strong>${e(a.name)}</strong><span>${fileSize(a.size)} · Buyer download</span></div>${editable ? `<div class="commerce-image-actions">${['image/png', 'image/jpeg'].includes(a.content_type) ? `<button type="button" data-reuse="${a.id}" data-kind="reference">Use as design</button>` : ''}<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button></div>` : ''}</li>`).join('')}</ul>`
-    return `<div class="commerce-image-grid">${assets.map(a => `<article class="commerce-image-card"><div class="commerce-image-frame"><img data-asset-image="${a.id}" alt="${e(a.name)}" loading="lazy">${kind === 'image' && a.rank === 1 ? '<span class="commerce-cover">Cover</span>' : ''}</div><p>${e(a.name)}</p>${kind === 'image' && editable ? field(`alt_${a.id}`, 'Image description', textInput(`alt_${a.id}`, draft.details.image_alt_texts?.[a.id], 'maxlength="500"'), 'Alt text for buyers using screen readers.') : ''}${editable ? `<div class="commerce-image-actions">${kind === 'reference' ? `<label><input type="radio" name="reference" value="${a.id}" ${selectedReference === a.id ? 'checked' : ''}> Use design</label><button type="button" data-reuse="${a.id}" data-kind="image">Add as photo</button>` : `<button type="button" data-cover="${a.id}" ${a.rank === 1 ? 'disabled' : ''}>Make cover</button>`}<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button></div>` : ''}</article>`).join('')}</div>`
+    if (kind === 'digital') return `<ul class="commerce-file-list">${assets.map(a => `<li><div><strong>${e(a.name)}</strong><span>${fileSize(a.size)} · Buyer download</span></div>${editable ? `<div class="commerce-image-actions">${['image/png', 'image/jpeg'].includes(a.content_type) ? `<span class="commerce-badge">Available for mockups</span>` : ''}<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button></div>` : ''}</li>`).join('')}</ul>`
+    return `<div class="commerce-image-grid">${assets.map(a => `<article class="commerce-image-card"><div class="commerce-image-frame"><img data-asset-image="${a.id}" alt="${e(a.name)}" loading="lazy">${kind === 'image' && a.rank === 1 ? '<span class="commerce-cover">Cover</span>' : ''}</div><p>${e(a.name)}</p>${kind === 'image' && editable ? field(`alt_${a.id}`, 'Image description', textInput(`alt_${a.id}`, draft.details.image_alt_texts?.[a.id], 'maxlength="500"'), 'Alt text for buyers using screen readers.') : ''}${editable ? `<div class="commerce-image-actions">${kind === 'reference' || kind === 'design' ? `<label><input type="radio" name="reference" value="${a.id}" ${selectedReference === a.id ? 'checked' : ''}> Use design</label><button type="button" data-reuse="${a.id}" data-kind="image">Add as photo</button>` : `<button type="button" data-cover="${a.id}" ${a.rank === 1 ? 'disabled' : ''}>Make cover</button>`}${a.kind !== 'digital' ? `<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button>` : ''}</div>` : ''}</article>`).join('')}</div>`
   }
 
   function productStep() {
     return `<section class="commerce-panel"><h2>What will your customers download?</h2><p class="commerce-muted">Upload the final files exactly as buyers should receive them. ZIP files can contain a bundle of designs or unsupported formats such as SVG.</p>${uploadControl('digital', 'Choose product files', '.bmp,.doc,.gif,.jpeg,.jpg,.mobi,.mov,.mp3,.mpeg,.pdf,.png,.psp,.rtf,.stl,.txt,.zip,.epub,.ibook', 'Up to 5 files · 20 MB each · Stored privately')}${assetCards('digital')}
-      ${field('product_notes', 'Product notes', `<textarea name="product_notes" rows="4" maxlength="5000" placeholder="What is included? Add sizes, file formats inside ZIP files, intended use and any license terms you can confirm.">${e(draft.product_notes)}</textarea>`, 'AI uses these facts together with your design images. It cannot inspect the contents of ZIP files.')}
+      ${keywordButtons()}
+      ${field('product_notes', 'Anything else buyers should know?', `<textarea name="product_notes" rows="4" maxlength="5000" placeholder="What is included? Add sizes, file formats inside ZIP files, intended use and any license terms you can confirm.">${e(draft.product_notes)}</textarea>`, 'AI uses these facts together with your design images. It cannot inspect the contents of ZIP files.')}
       ${field('language', 'Listing language', `<select name="language">${options(languages, draft.language)}</select>`, 'Choose the language used for listings in your Etsy shop.')}</section>
-      <section class="commerce-panel"><h2>Add your design reference</h2><p class="commerce-muted">Upload an image of the digital product. We will use it to create mockups and suggest listing details.</p>${uploadControl('reference', 'Choose design images', 'image/png,image/jpeg,image/webp', 'PNG, JPEG or WebP · Transparent PNG works best for mockups')}${assetCards('reference')}</section>`
+      <section class="commerce-panel"><h2>Your design for mockups</h2><p class="commerce-muted">PNG and JPG download files are used automatically. For ZIP, PDF or other files, add a preview image below. You can also add a different design reference.</p>${uploadControl('reference', 'Choose design images', 'image/png,image/jpeg,image/webp', 'PNG, JPEG or WebP · Transparent PNG works best for mockups')}${assetCards('design')}</section>`
   }
 
   function photosStep() {
-    return `<section class="commerce-panel"><div class="commerce-section-heading"><div><h2>Build your listing gallery</h2><p class="commerce-muted">Show how the design looks in context. Buyers receive only your digital files.</p></div><span class="commerce-badge">${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images} photos</span></div>${assetCards('image')}${uploadControl('image', 'Add your own listing photos', 'image/png,image/jpeg,image/webp', 'Upload finished photos, or generate mockups below.')}</section>
-      <section class="commerce-panel"><h2>Create mockups from your design</h2>${draft.assets.some(a => a.kind === 'reference') ? assetCards('reference') : '<p class="commerce-muted">Add a design reference in step 1 to generate mockups.</p>'}
-        <div class="commerce-template-toolbar"><h3>Choose mockup templates</h3><button type="button" class="btn-secondary" data-load-templates>Browse templates</button></div>
+    return `${generationProgress()}<section class="commerce-panel"><div class="commerce-section-heading"><div><h2>Build your listing gallery</h2><p class="commerce-muted">Show how the design looks in context. Buyers receive only your digital files.</p></div><span class="commerce-badge">${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images} photos</span></div>${assetCards('image')}${uploadControl('image', 'Add your own listing photos', 'image/png,image/jpeg,image/webp', 'Upload finished photos, or generate mockups below.')}</section>
+      <section class="commerce-panel"><h2>Create mockups from your design</h2>${designAssets(draft.assets).length ? assetCards('design') : '<p class="commerce-muted">Add a design reference in step 1 to generate mockups.</p>'}
+        <div class="commerce-template-toolbar"><h3>Suggested mockup templates</h3><button type="button" class="btn-secondary" data-load-templates>Browse templates</button></div>
         <div data-templates></div><button type="button" class="btn-primary" data-generate ${!selectedReference ? 'disabled' : ''}>Generate selected mockups</button><p class="commerce-muted commerce-small">Mockups use your existing Vizu templates and plan settings. You can also add photos directly.</p></section>`
   }
 
@@ -122,16 +142,18 @@ export function ListingWizard(id) {
     return `<section class="commerce-ai-panel"><div><p class="commerce-eyebrow">AI LISTING ASSISTANT</p><h2>Start with your design. Refine every detail.</h2><p>AI reads your design references, listing photos and product notes.</p></div><button type="button" class="btn-primary" data-suggest ${draft.etsy_listing_id || !connection.ai_configured || !connection.configured ? 'disabled' : ''}>${suggested ? 'Generate again' : 'Suggest listing details'}</button>
       ${!connection.ai_configured || !connection.configured ? '<p class="commerce-small">AI suggestions are awaiting setup. You can fill in all fields below.</p>' : ''}
       ${suggested ? `<div class="commerce-ai-result"><strong>Suggestions are ready to review</strong><p>${e(suggested.title)}</p><p class="commerce-small">${e(draft.ai_suggestions.category)}</p><ul>${(draft.ai_suggestions.warnings || []).map(w => `<li>${e(w)}</li>`).join('')}</ul><button type="button" class="btn-secondary" data-apply ${draft.etsy_listing_id ? 'disabled' : ''}>Use AI suggestions in the form</button><p class="commerce-small">This replaces the suggested fields. Review and edit them before sending.</p></div>` : ''}</section>
-      <section class="commerce-panel"><h2>Describe your digital product</h2>${field('title', 'Title', textInput('title', d.title, 'maxlength="140" placeholder="A clear title describing the digital product"'), 'Up to 140 characters.')}
+      <section class="commerce-panel"><h2>Required listing details</h2>${field('title', 'Title', textInput('title', d.title, 'maxlength="140" placeholder="A clear title describing the digital product"'), 'Up to 140 characters.')}
         ${field('description', 'Description', `<textarea name="description" rows="11" maxlength="20000">${e(d.description)}</textarea>`, 'Explain what is included, how to use it and that no physical item will be shipped.')}
         <div class="commerce-two-columns">${field('price', `Price (${e(connection.shop?.currency || draft.currency || 'shop currency')})`, textInput('price', d.price, 'type="number" min="0.20" max="50000" step="0.01"'))}${field('quantity', 'Available quantity', textInput('quantity', d.quantity, 'type="number" min="1" max="999" step="1"'), 'Etsy requires a quantity for digital listings too.')}</div>
+      </section><section class="commerce-panel"><h2>Required category</h2>
+        ${field('category', 'Etsy category', `<input name="category" list="etsy-categories" value="${e(nodes.find(n => n.id === d.taxonomy_id)?.name || '')}" autocomplete="off" placeholder="Type to search Etsy categories"><datalist id="etsy-categories">${nodes.map(n => `<option value="${e(n.name)}"></option>`).join('')}</datalist>`, 'Select a category from the suggestions. Attributes depend on the category.')}
+        <div data-required-properties></div></section>
+      <section class="commerce-panel"><h2>Confirm the product facts</h2><p class="commerce-muted">These details come from you. AI cannot verify authorship or when a product was made.</p><div class="commerce-two-columns">${field('who_made', 'Who made it?', `<select name="who_made">${options(madeBy, d.who_made)}</select>`)}${field('when_made', 'When was it made?', `<select name="when_made">${options(madeWhen, d.when_made)}</select>`)}</div>
+      </section><details class="commerce-panel commerce-optional" data-optional><summary>Optional details <span>Tags, formats, attributes and renewal · suggested by AI</span></summary><p class="commerce-small commerce-muted">AI suggestions also fill these fields. Expand to review or change them.</p>
         ${field('tags', 'Tags', textInput('tags', (d.tags || []).join(', ')), 'Separate with commas. Up to 13 tags, 20 characters each.')}
         ${field('materials', 'Digital materials / formats', textInput('materials', (d.materials || []).join(', ')), 'Optional. Use only formats or materials included in the download.')}
-      </section><section class="commerce-panel"><h2>Category and attributes</h2>
-        ${field('category', 'Etsy category', `<input name="category" list="etsy-categories" value="${e(nodes.find(n => n.id === d.taxonomy_id)?.name || '')}" autocomplete="off" placeholder="Type to search Etsy categories"><datalist id="etsy-categories">${nodes.map(n => `<option value="${e(n.name)}"></option>`).join('')}</datalist>`, 'Select a category from the suggestions. Attributes depend on the category.')}
-        <div data-properties></div></section>
-      <section class="commerce-panel"><h2>Confirm the product facts</h2><p class="commerce-muted">These details come from you. AI cannot verify authorship or when a product was made.</p><div class="commerce-two-columns">${field('who_made', 'Who made it?', `<select name="who_made">${options(madeBy, d.who_made)}</select>`)}${field('when_made', 'When was it made?', `<select name="when_made">${options(madeWhen, d.when_made)}</select>`)}</div>
-        <label class="commerce-checkbox"><input type="checkbox" name="is_supply" ${d.is_supply ? 'checked' : ''}> This is a craft supply or tool.</label><label class="commerce-checkbox"><input type="checkbox" name="should_auto_renew" ${d.should_auto_renew ? 'checked' : ''}> Automatically renew this listing after it is published in Etsy.</label><p class="commerce-small commerce-muted">Renewal can incur Etsy fees. Creating a draft here does not publish it.</p></section>`
+        <h3>Optional category attributes</h3><div data-properties></div>
+        <label class="commerce-checkbox"><input type="checkbox" name="is_supply" ${d.is_supply ? 'checked' : ''}> This is a craft supply or tool.</label><label class="commerce-checkbox"><input type="checkbox" name="should_auto_renew" ${d.should_auto_renew ? 'checked' : ''}> Automatically renew this listing after it is published in Etsy.</label><p class="commerce-small commerce-muted">Renewal can incur Etsy fees. Creating a draft here does not publish it.</p></details>`
   }
 
   function reviewStep() {
@@ -160,7 +182,7 @@ export function ListingWizard(id) {
   function render() {
     if (!alive()) return
     renderNumber += 1
-    if (!selectedReference || !draft.assets.some(a => a.id === selectedReference)) selectedReference = draft.assets.find(a => a.kind === 'reference')?.id
+    if (!selectedReference || !draft.assets.some(a => a.id === selectedReference)) selectedReference = designAssets(draft.assets)[0]?.id
     el.innerHTML = `<header class="commerce-heading"><div><a href="#listings" class="commerce-small">← Your listings</a><h1>${e(draft.title || 'New digital product')}</h1><p data-save-state>${locked() ? e(statusLabel(draft.status)) : dirty ? 'Unsaved changes' : 'Progress saved in Vizu'}</p></div>${!locked() ? '<button type="button" class="btn-secondary" data-save-exit>Save & exit</button>' : ''}</header>
       <nav aria-label="Listing creation steps" class="commerce-steps">${steps.map((label, index) => `<button type="button" data-step="${index + 1}" ${locked() || (draft.etsy_listing_id && index < 2) ? 'disabled' : ''} ${draft.step === index + 1 ? 'aria-current="step"' : ''}><span>${index + 1}</span>${label}</button>`).join('')}</nav>
       <div data-message role="status" aria-live="polite" hidden></div>
@@ -169,10 +191,15 @@ export function ListingWizard(id) {
     if (!connection.storage_ready) el.querySelectorAll('[data-upload]').forEach(input => { input.disabled = true })
     bindEvents()
     hydrateImages()
-    if (draft.step === 2 && !locked()) renderTemplates()
+    if (draft.step === 2 && !locked()) {
+      renderTemplates()
+      const key = JSON.stringify(templateQueries(draft))
+      if (!templateLoading && templateKey !== key) void suggestTemplates(key)
+    }
     if (draft.step === 3 && !locked()) renderProperties()
     if (draft.error && !locked()) showMessage(draft.error, true)
     if (['analyzing', 'submitting'].includes(draft.status)) schedulePoll()
+    if (busy) disableControls()
   }
 
   function hydrateImages() {
@@ -186,16 +213,30 @@ export function ListingWizard(id) {
   function renderTemplates() {
     const area = el.querySelector('[data-templates]')
     if (!area) return
-    area.innerHTML = templates.length ? `<div class="commerce-template-grid">${templates.map(t => `<label><input type="checkbox" data-template="${t.id}" ${selectedTemplates.has(t.id) ? 'checked' : ''}><img crossorigin="anonymous" src="${e(t.preview_thumbnail_url || t.thumbnail_url || t.base_image_url)}" alt="${e((t.tags || []).slice(0, 3).join(', ') || 'Mockup template')}" loading="lazy"><span>${e((t.tags || []).slice(0, 3).join(', ') || 'Mockup template')}</span></label>`).join('')}</div>${hasMore ? '<button type="button" class="btn-secondary" data-more-templates>Load more templates</button>' : ''}` : '<p class="commerce-muted">Browse the template library, then select templates to generate.</p>'
+    area.innerHTML = templateLoading ? '<p class="commerce-muted" role="status">Finding templates for your design…</p>' : templates.length ? `<div class="commerce-template-grid">${templates.map(t => `<label><input type="checkbox" data-template="${t.id}" ${selectedTemplates.has(t.id) ? 'checked' : ''}><img crossorigin="anonymous" src="${e(t.preview_thumbnail_url || t.thumbnail_url || t.base_image_url)}" alt="${e((t.tags || []).slice(0, 3).join(', ') || 'Mockup template')}" loading="lazy"><span>${e((t.tags || []).slice(0, 3).join(', ') || 'Mockup template')}</span></label>`).join('')}</div>${hasMore ? '<button type="button" class="btn-secondary" data-more-templates>Load more templates</button>' : ''}` : '<p class="commerce-muted">No matching templates yet. Browse the library to choose another product.</p>'
     area.querySelectorAll('[data-template]').forEach(input => { input.onchange = () => input.checked ? selectedTemplates.add(Number(input.dataset.template)) : selectedTemplates.delete(Number(input.dataset.template)) })
     const more = area.querySelector('[data-more-templates]')
     if (more) more.onclick = () => run(() => loadTemplates(templatePage + 1))
   }
 
+  async function suggestTemplates(key) {
+    templateLoading = true
+    templateKey = key
+    renderTemplates()
+    try {
+      const results = await Promise.all(templateQueries(draft).map(search => getPublicMockups({ search, page: 1 })))
+      if (!alive() || templateKey !== key) return
+      templates = rankTemplates(results.flatMap(result => result.results || result), draft).slice(0, 12)
+      templatePage = 0
+      hasMore = true // Browse the unfiltered library after the suggestions.
+    } catch (error) { if (alive()) showMessage(`Could not suggest templates. ${commerceError(error)}`, true) }
+    finally { templateLoading = false; if (alive()) { renderTemplates(); if (busy) disableControls() } }
+  }
+
   async function loadTemplates(pageNumber = 1) {
     showMessage('Loading templates…')
     const result = await getPublicMockups({ page: pageNumber })
-    templates = pageNumber === 1 ? (result.results || result) : [...templates, ...(result.results || result)]
+    templates = rankTemplates(pageNumber === 1 ? (result.results || result) : [...templates, ...(result.results || result)], draft)
     templatePage = pageNumber
     hasMore = Boolean(result.next)
     renderTemplates()
@@ -204,14 +245,20 @@ export function ListingWizard(id) {
 
   function renderProperties() {
     const area = el.querySelector('[data-properties]')
+    const requiredArea = el.querySelector('[data-required-properties]')
     if (!area) return
+    if (requiredArea) requiredArea.innerHTML = ''
     if (!draft.details.taxonomy_id) { area.innerHTML = '<p class="commerce-muted">Choose a category to see its attributes.</p>'; return }
-    area.innerHTML = definitions.length ? definitions.map(def => {
+    const propertyField = def => {
       const saved = (draft.details.properties || []).find(p => p.property_id === def.property_id)
       const entries = def.possible_values || []
       const control = entries.length ? `<select name="property_${def.property_id}" ${def.is_multivalued ? 'multiple size="4"' : ''}><option value="">Select…</option>${entries.map(value => `<option value="${value.value_id}" ${saved?.value_ids?.includes(value.value_id) ? 'selected' : ''}>${e(value.name)}</option>`).join('')}</select>` : textInput(`property_${def.property_id}`, saved?.values?.[0])
       return field(`property_${def.property_id}`, `${e(def.display_name)}${def.is_required ? ' *' : ''}`, control, def.is_multivalued ? 'Select all relevant values. Use Ctrl / ⌘ for multiple selections.' : '') + (def.scales?.length ? field(`scale_${def.property_id}`, `${e(def.display_name)} unit`, `<select name="scale_${def.property_id}">${options(Object.fromEntries(def.scales.map(s => [s.scale_id, s.display_name || s.name])), saved?.scale_id)}</select>`) : '')
-    }).join('') : '<p class="commerce-muted">No additional attributes for this category.</p>'
+    }
+    const required = definitions.filter(def => def.is_required)
+    const optional = definitions.filter(def => !def.is_required)
+    if (requiredArea) requiredArea.innerHTML = required.map(propertyField).join('')
+    area.innerHTML = optional.length ? optional.map(propertyField).join('') : '<p class="commerce-muted">No optional attributes for this category.</p>'
   }
 
   async function fetchProperties() {
@@ -230,7 +277,7 @@ export function ListingWizard(id) {
           render()
         } else schedulePoll()
       } catch (error) { showMessage(`${commerceError(error)} Checking again shortly.`, true); schedulePoll() }
-    }, 4000)
+    }, draft.status === 'analyzing' ? 700 : 4000)
   }
 
   function bindEvents() {
@@ -247,6 +294,13 @@ export function ListingWizard(id) {
       render()
       el.querySelector('h1')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
+    el.querySelectorAll('[data-keyword]').forEach(button => { button.onclick = () => {
+      const selected = new Set(draft.product_keywords || [])
+      selected.has(button.dataset.keyword) ? selected.delete(button.dataset.keyword) : selected.add(button.dataset.keyword)
+      draft.product_keywords = [...selected]
+      button.setAttribute('aria-pressed', String(selected.has(button.dataset.keyword)))
+      changed()
+    } })
     on('[data-next]', () => go(Math.min(4, draft.step + 1)))
     on('[data-back]', () => go(Math.max(1, draft.step - 1)))
     el.querySelectorAll('[data-step]').forEach(button => { button.onclick = () => run(() => go(Number(button.dataset.step))) })
@@ -262,6 +316,7 @@ export function ListingWizard(id) {
             catch (error) { uploadError = error; break }
           }
           await refresh()
+          if (kind === 'digital' && completed) await save({ product_keywords: [...new Set([...(draft.product_keywords || []), ...fileKeywords(files.slice(0, completed))])] })
           render()
           showMessage(uploadError ? `${completed} file(s) saved. ${commerceError(uploadError)}` : `${completed} file(s) saved.`, Boolean(uploadError))
         })
@@ -286,21 +341,32 @@ export function ListingWizard(id) {
       if (selectedTemplates.size + draft.assets.filter(a => a.kind === 'image').length > connection.max_images) { showMessage(`Your gallery can contain up to ${connection.max_images} photos. Select fewer templates.`, true); return }
       await save()
       const reference = draft.assets.find(a => a.id === selectedReference)
-      const productImage = await loadImage(await getUrl(reference))
+      const pending = [...selectedTemplates]
+      generation = { done: 0, total: pending.length, label: 'Preparing your design…' }
+      render()
+      el.querySelector('.commerce-generation')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       let count = 0, failure
-      for (const templateId of [...selectedTemplates]) {
-        if (!alive()) break
-        showMessage(`Generating mockup ${count + 1} of ${selectedTemplates.size + count}…`)
-        try {
+      try {
+        const productImage = await loadImage(await getUrl(reference))
+        for (const templateId of pending) {
+          if (!alive()) break
+          generation.label = `Rendering mockup ${count + 1} of ${pending.length}…`
+          render()
           const template = await getPublicMockupDetail(templateId)
           const role = getUser()?.profile?.role
           const result = await renderMockup(template, productImage, { overrides: { format: 'jpeg', resolution: '2k', quality: 0.92 }, applyWatermark: !['community', 'pro', 'admin'].includes(role) })
+          generation.label = `Saving mockup ${count + 1} of ${pending.length}…`
+          render()
           try { await commerceApi.upload(id, new File([result.blob], `mockup-${templateId}-${Date.now()}.jpg`, { type: 'image/jpeg' }), 'image') }
           finally { URL.revokeObjectURL(result.url) }
           selectedTemplates.delete(templateId)
           count += 1
-        } catch (error) { failure = error; break }
-      }
+          generation.done = count
+          await refresh()
+          render()
+        }
+      } catch (error) { failure = error }
+      generation.label = failure ? 'Batch stopped. Completed mockups are saved.' : 'Your mockups are ready.'
       await refresh(); render()
       showMessage(failure ? `${count} mockup(s) saved. ${commerceError(failure)}` : `${count} mockup(s) added to your gallery.`, Boolean(failure))
     })

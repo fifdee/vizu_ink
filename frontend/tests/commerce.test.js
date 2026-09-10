@@ -15,7 +15,7 @@ const draftFixture = () => ({
   ai_suggestions: { details: { title: 'Suggested botanical art', description: 'AI description of the digital design.', tags: ['botanical art'], taxonomy_id: 7, properties: [] }, warnings: [], category: 'Art > Prints' },
 })
 
-async function mount(t, data = draftFixture(), overrides = {}) {
+async function mount(t, data = draftFixture(), overrides = {}, services = {}) {
   const dom = new JSDOM('<!doctype html><body></body>', { url: `http://localhost/#listings/${data.id}` })
   dom.window.HTMLElement.prototype.scrollIntoView = () => {}
   let saved = copy(data)
@@ -32,6 +32,7 @@ async function mount(t, data = draftFixture(), overrides = {}) {
       saved.title = saved.details.title
       return copy(saved)
     },
+    upload: async (id, file, kind) => { const asset = { id: `asset-${saved.assets.length}`, name: file.name, kind, content_type: file.type, rank: saved.assets.length + 1, size: 1000 }; saved.assets.push(asset); return copy(asset) },
     submit: async (id, revision) => { submissions.push({ id, revision }); saved.status = 'submitting'; return copy(saved) },
     suggest: async () => { saved.status = 'analyzing'; return copy(saved) },
     ...overrides,
@@ -41,8 +42,8 @@ async function mount(t, data = draftFixture(), overrides = {}) {
     setTimeout, clearTimeout,
   }, {
     '../../services/commerceApi.js': { commerceApi: api, commerceError: error => error.response?.data?.detail || error.message },
-    '../../services/mockupApi.js': { getPublicMockups: async () => ({ results: [] }), getPublicMockupDetail: async () => ({}) },
-    '../../services/mockupRenderer.js': { renderMockup: async () => ({}) },
+    '../../services/mockupApi.js': { getPublicMockups: services.getPublicMockups || (async () => ({ results: [] })), getPublicMockupDetail: async id => ({ id }) },
+    '../../services/mockupRenderer.js': { renderMockup: services.renderMockup || (async () => ({ blob: new Blob(['image']), url: 'blob:test' })) },
     '../../services/auth.js': { getUser: () => ({ profile: { role: 'pro' } }) },
     '../../utils/images.js': { loadImage: async () => ({}) },
     './commerce.css': {},
@@ -136,6 +137,60 @@ test('missing download files or photos block forward navigation', async t => {
   await ui.click('[data-next]')
   assert.equal(ui.saves.length, 0)
   assert.match(ui.el.querySelector('[data-message]').textContent, /at least one file/)
+})
+
+test('keywords toggle accessibly and persist without changing seller notes', async t => {
+  const data = draftFixture(); data.step = 1; data.product_notes = 'My licence terms'; data.product_keywords = []
+  const ui = await mount(t, data)
+  await ui.click('[data-keyword="T-shirt"]')
+  await ui.click('[data-keyword="PNG"]')
+  assert.equal(ui.el.querySelector('[data-keyword="T-shirt"]').getAttribute('aria-pressed'), 'true')
+  await ui.click('[data-keyword="PNG"]')
+  await ui.click('[data-save-exit]')
+  assert.deepEqual(ui.saves.at(-1).product_keywords, ['T-shirt'])
+  assert.equal(ui.saved().product_notes, 'My licence terms')
+})
+
+test('PNG downloads become the default design and matching templates load automatically', async t => {
+  const data = draftFixture(); data.step = 2; data.product_keywords = ['T-shirt', 'PNG']
+  data.assets[0].content_type = 'image/png'
+  const queries = []
+  const ui = await mount(t, data, {}, { getPublicMockups: async params => { queries.push(params); return { results: [{ id: 11, tags: ['white shirt'], thumbnail_url: 'shirt.jpg' }] } } })
+  assert.equal(ui.el.querySelector('[name="reference"]:checked').value, 'file')
+  assert.equal(ui.el.querySelector('[data-generate]').disabled, false)
+  assert.ok(queries.some(q => q.search === 'shirt'))
+  assert.ok(ui.el.querySelector('[data-template="11"]'))
+})
+
+test('optional AI fields stay collapsed, while required category attributes stay visible', async t => {
+  const ui = await mount(t, draftFixture(), { properties: async () => [
+    { property_id: 1, display_name: 'Required color', is_required: true, possible_values: [] },
+    { property_id: 2, display_name: 'Optional room', possible_values: [] },
+  ] })
+  assert.equal(ui.el.querySelector('[data-optional]').open, false)
+  assert.ok(ui.el.querySelector('[name="tags"]').closest('[data-optional]'))
+  assert.equal(ui.el.querySelector('[name="property_1"]').closest('[data-optional]'), null)
+  assert.ok(ui.el.querySelector('[name="property_2"]').closest('[data-optional]'))
+})
+
+test('mockup progress shows each saved image while the next render is pending', async t => {
+  const data = draftFixture(); data.step = 2; data.assets[0].content_type = 'image/png'
+  let release, renders = 0
+  const second = new Promise(resolve => { release = resolve })
+  const ui = await mount(t, data, {}, {
+    getPublicMockups: async () => ({ results: [{ id: 11, tags: ['frame'] }, { id: 12, tags: ['card'] }] }),
+    renderMockup: async () => { if (++renders === 2) await second; return { blob: new Blob(['image']), url: 'blob:rendered' } },
+  })
+  await ui.click('[data-template="11"]'); await ui.click('[data-template="12"]')
+  await ui.click('[data-generate]')
+  assert.equal(ui.el.querySelector('progress').value, 1)
+  assert.equal(ui.el.querySelector('progress').max, 2)
+  assert.ok(ui.el.textContent.includes('mockup-11-'))
+  assert.equal(ui.el.querySelector('[data-next]').disabled, true)
+  release(); await settle()
+  assert.equal(ui.el.querySelector('progress').value, 2)
+  assert.equal(ui.el.querySelector('[data-next]').disabled, false)
+  assert.equal(renders, 2)
 })
 
 test('a failed Etsy authorization request can be retried from the connection page', async t => {

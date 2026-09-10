@@ -6,7 +6,7 @@ Vizu zapisuje projekty ofert w bazie Django. Kreator działa pod `#listings`, a 
 
 1. **Product files:** do 5 plików sprzedawanych klientowi, maksymalnie 20 MB każdy. Uwagi produktu pozwalają podać zawartość ZIP/PDF, rozmiary i potwierdzone warunki licencji. Obraz referencyjny służy do analizy i renderowania.
 2. **Mockups & photos:** wygenerowanie mockupów z istniejących szablonów albo przesłanie własnych zdjęć. Można użyć obrazu referencyjnego jako zdjęcia, wybrać okładkę i edytować teksty alternatywne. Obecny kreator obsługuje maksymalnie 10 zdjęć.
-3. **Listing details:** Gemini analizuje do 3 obrazów referencyjnych i 5 zdjęć oferty. Proponuje tytuł, opis, tagi, formaty/materiały, cenę w walucie sklepu, kategorię, atrybuty oraz teksty alternatywne. Propozycje są osobno zapisane i wprowadzane do formularza przyciskiem. Wszystkie pola można poprawić. Sprzedawca potwierdza autorstwo i czas powstania; AI nie ustala praw do sprzedaży. Język tekstu należy dopasować do języka ofert sklepu.
+3. **Listing details:** Gemini analizuje do 2 obrazów referencyjnych (lub plików PNG/JPG produktu, jeśli brak osobnych referencji) oraz 2 zdjęć oferty. Jedno wywołanie modelu proponuje treść, kategorię i podstawowe atrybuty; wartości atrybutów są dopasowywane do dozwolonych identyfikatorów Etsy na serwerze. Proponuje tytuł, opis, tagi, formaty/materiały, cenę w walucie sklepu, kategorię, atrybuty oraz teksty alternatywne. Propozycje są osobno zapisane i wprowadzane do formularza przyciskiem. Wszystkie pola można poprawić. Sprzedawca potwierdza autorstwo i czas powstania; AI nie ustala praw do sprzedaży. Język tekstu należy dopasować do języka ofert sklepu.
 4. **Review & send:** podgląd danych i plików, potwierdzenie praw i poprawności oferty, następnie utworzenie **szkicu** w Etsy. Vizu wysyła dane, zdjęcia, atrybuty i pliki do pobrania. Publikacja odbywa się później w panelu Etsy. Aplikacja nie wysyła `state=active`.
 
 Obsługiwane są gotowe pliki do natychmiastowego pobrania. Nie ma fizycznej wysyłki, wariantów, personalizacji ani plików wykonywanych na zamówienie. Format SVG należy spakować do ZIP. AI nie czyta wnętrza ZIP ani dokumentów; sprzedawca dodaje obraz referencyjny i fakty w uwagach. Limity i formaty plików wynikają z [pomocy Etsy dotyczącej ofert cyfrowych](https://help.etsy.com/hc/en-us/articles/115015628347-How-to-Manage-Your-Digital-Listings).
@@ -30,7 +30,7 @@ Połączenie używa OAuth Authorization Code z PKCE S256 i zakresów `shops_r li
 | `ETSY_PRIVATE_BUCKET_NAME` | Osobny, prywatny bucket R2 dla plików produktów, referencji i zdjęć roboczych. |
 | `VIZU_R2_ACCESS_KEY_ID`, `VIZU_R2_SECRET_ACCESS_KEY`, `VIZU_R2_ACCOUNT_ID` | Istniejące poświadczenia R2 z dostępem do nowego prywatnego bucketu. |
 | `VIZU_GOOGLE_API_KEY` | Istniejący klucz Gemini używany do sugestii AI. |
-| `ETSY_AI_MODEL` | Domyślnie `gemini-3-flash-preview`; można ustawić zgodny model obsługujący obrazy i JSON Schema. |
+| `ETSY_AI_MODEL` | Domyślnie `gemini-3.1-flash-lite`; można ustawić zgodny model obsługujący obrazy i JSON Schema. |
 | `FRONTEND_URL` | Docelowy adres aplikacji po zakończeniu połączenia sklepu. |
 
 Format nagłówka aplikacji jest zgodny z [aktualnymi wymaganiami żądań Etsy](https://developers.etsy.com/documentation/essentials/requests/). Tokeny OAuth i klucz aplikacji nigdy nie trafiają do frontendu ani odpowiedzi API Vizu.
@@ -130,3 +130,11 @@ Testy używają atrap granic Etsy i Gemini. Obejmują PKCE, jednorazowy stan i p
 Po dodaniu prawdziwych poświadczeń konieczny jest test integracyjny na sklepie uprawnionym przez Etsy: połączenie, przesłanie małego produktu testowego jako szkic, sprawdzenie pobieranych plików, zdjęć i kategorii, a następnie weryfikacja ponowienia po kontrolowanej awarii. Integracja nie ma trybu udającego udane połączenie.
 
 Kontrakt API oparto na [oficjalnej specyfikacji OpenAPI](https://www.etsy.com/openapi/generated/oas/3.0.0.json) i [przewodniku tworzenia ofert](https://developers.etsy.com/documentation/tutorials/listings/), sprawdzonych 9 września 2026. Kategorie i atrybuty pobierane są dynamicznie (cache 24 godziny). Lista `when_made`, dozwolone formaty i ograniczenia API powinny być aktualizowane wraz ze zmianami Etsy.
+
+## Szybkość i uproszczony kreator
+
+PNG/JPG przesłane jako pliki do sprzedaży są automatycznie dostępne do renderowania; ZIP/PDF wymagają osobnego obrazu referencyjnego. Przyciski zastosowań, formatów i stylów zapisują się w `product_keywords`. Zastosowania (np. T-shirt) służą do rekomendowania szablonów po tagach i nie oznaczają fizycznego produktu w ofercie. Kolejne mockupy są zapisywane i pokazywane w galerii z paskiem postępu. Opcje dodatkowe są domyślnie zwinięte; wymagane atrybuty Etsy pozostają widoczne.
+
+Domyślny model to `gemini-3.1-flash-lite` z minimalnym poziomem thinking, jednym wywołaniem i ograniczeniem odpowiedzi do 2400 tokenów. Według [cennika Google](https://ai.google.dev/gemini-api/docs/pricing) ceny standardowe to 0,25 USD / milion tokenów wejściowych i 1,50 USD / milion tokenów wyjściowych (stan sprawdzony 10 września 2026). Krótszy opis i równoległe przygotowanie obrazów ograniczają koszt oraz czas. Jeśli Railway ma jawne `ETSY_AI_MODEL`, zastępuje ono domyślny model z kodu.
+
+5 sekund to cel czasowy, nie gwarantowany limit dostawcy. Wynik zapisuje `duration_ms` i nazwę modelu, aby umożliwić pomiary. Kolejka jest sprawdzana co 250 ms, a interfejs odświeża status AI co 700 ms. Przy przekroczeniu czasu usługi wynik nadal jest odbierany; nie przerywamy poprawnej generacji po 5 sekundach.

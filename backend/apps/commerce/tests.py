@@ -16,7 +16,7 @@ from PIL import Image
 from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.test import APIClient
 
-from .ai import generate_suggestions
+from .ai import generate_suggestions, resolve_attributes
 from .assets import add_asset
 from .etsy import EtsyClient, EtsyError, decrypt, encrypt, request_json
 from .jobs import process_next_job
@@ -57,6 +57,9 @@ class CommerceTests(TestCase):
         self.url = f'/api/commerce/listings/{self.draft.pk}/'
         self.nodes = patch('apps.commerce.validation.taxonomy_nodes', return_value=[{'id': 7, 'name': 'Art > Prints'}])
         self.properties = patch('apps.commerce.validation.taxonomy_properties', return_value=[])
+        self.ai_nodes = patch('apps.commerce.ai.taxonomy_nodes', return_value=[{'id': 7, 'name': 'Art > Prints'}])
+        self.ai_nodes.start()
+        self.addCleanup(self.ai_nodes.stop)
         self.nodes.start()
         self.properties.start()
         self.addCleanup(self.nodes.stop)
@@ -345,7 +348,7 @@ class CommerceTests(TestCase):
     def test_ai_uses_owned_image_bytes_and_valid_category_without_inventing_authorship(self):
         self.product_assets()
         vision = {'title': 'Botanical download', 'description': 'A digital image. No physical product.', 'price': 5.5,
-                  'tags': ['botanical'], 'materials': ['PNG'], 'category_query': 'digital printable art', 'warnings': ['Confirm price.'],
+                  'tags': ['botanical'], 'materials': ['PNG'], 'taxonomy_id': 7, 'warnings': ['Confirm price.'],
                   'image_alt_texts': [{'id': str(self.photo.pk), 'text': 'A green square.'}]}
         client = Mock()
         import json
@@ -361,6 +364,8 @@ class CommerceTests(TestCase):
         self.assertIn('NOT physical objects', contents[0])
         self.assertNotIn('https://', contents[0])
         client.close.assert_called_once()
+        self.assertEqual(client.models.generate_content.call_count, 1)
+        self.assertGreaterEqual(suggestion['duration_ms'], 0)
 
     @override_settings(ETSY_API_KEY='')
     def test_unconfigured_worker_does_not_claim_or_modify_jobs(self):
@@ -406,6 +411,38 @@ class CommerceTests(TestCase):
                 generate_suggestions(self.draft)
         self.assertIn('did not respond in time', str(failure.exception))
         client.close.assert_called_once()
+
+    def test_product_keywords_persist_and_require_fresh_review(self):
+        response = self.client.patch(self.url, {'revision': 1, 'product_keywords': ['T-shirt', 'PNG']}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['product_keywords'], ['T-shirt', 'PNG'])
+        self.assertFalse(response.data['rights_confirmed'])
+
+    def test_download_image_can_be_used_for_ai_without_duplicate_reference(self):
+        add_asset(self.draft, image_upload(), 'digital')
+        self.assertEqual(self.client.post(f'{self.url}suggest/').status_code, 202)
+        client = Mock()
+        client.models.generate_content.return_value = Mock(text='{"title":"Digital design","description":"PNG download, no physical item.","tags":["digital art"],"taxonomy_id":7,"warnings":[]}')
+        with patch('apps.commerce.ai.genai.Client', return_value=client), patch('apps.commerce.ai.taxonomy_properties', return_value=[]):
+            result = generate_suggestions(self.draft)
+        self.assertEqual(result['details']['title'], 'Digital design')
+        self.assertEqual(client.models.generate_content.call_count, 1)
+        contents = client.models.generate_content.call_args.kwargs['contents']
+        self.assertEqual(sum(hasattr(part, 'inline_data') for part in contents), 1)
+
+    def test_attribute_matching_uses_only_etsy_values_and_respects_cardinality(self):
+        definitions = [{'property_id': 1, 'display_name': 'Primary color', 'is_multivalued': False,
+                        'possible_values': [{'value_id': 2, 'name': 'Yellow'}, {'value_id': 3, 'name': 'Blue'}]},
+                       {'property_id': 4, 'display_name': 'Size', 'scales': [{'scale_id': 5}],
+                        'possible_values': [{'value_id': 6, 'name': 'Large'}]}]
+        result = resolve_attributes(definitions, {'Primary color': ['invented color', 'yellow', 'Blue'], 'Size': ['Large'], 'Invented attribute': ['test']})
+        self.assertEqual(result, [{'property_id': 1, 'value_ids': [2], 'values': []}])
+
+    def test_partial_ai_attributes_do_not_relax_submission_requirements(self):
+        with patch('apps.commerce.validation.taxonomy_properties', return_value=[{'property_id': 1, 'display_name': 'Color', 'is_required': True, 'supports_attributes': True}]):
+            self.assertEqual(validate_properties(7, [], require_all=False), [])
+            with self.assertRaises(ValidationError):
+                validate_properties(7, [])
 
     def test_completed_listing_can_be_removed_locally_without_deleting_from_etsy(self):
         self.product_assets()

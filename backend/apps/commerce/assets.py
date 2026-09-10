@@ -78,8 +78,11 @@ def add_asset(draft, upload, kind):
 
 def vision_image(asset):
     with asset.file.open('rb') as source, Image.open(source) as picture:
-        picture = ImageOps.exif_transpose(picture).convert('RGB')
-        picture.thumbnail((1536, 1536))
+        picture = ImageOps.exif_transpose(picture).convert('RGBA')
+        picture.thumbnail((1024, 1024))
+        canvas = Image.new('RGB', picture.size, 'white')
+        canvas.paste(picture, mask=picture.getchannel('A'))
+        picture = canvas
         output = io.BytesIO()
         picture.save(output, 'JPEG', quality=85)
         return output.getvalue()

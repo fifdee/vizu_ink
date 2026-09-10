@@ -46,7 +46,7 @@ class DetailsSerializer(serializers.Serializer):
         return value
 
 
-def validate_properties(taxonomy_id, selected):
+def validate_properties(taxonomy_id, selected, *, require_all=True):
     definitions = {p['property_id']: p for p in taxonomy_properties(taxonomy_id) if p.get('supports_attributes')}
     seen = set()
     result = []
@@ -78,7 +78,7 @@ def validate_properties(taxonomy_id, selected):
                 raise serializers.ValidationError({'properties': 'The attribute value does not match its unit.'})
         result.append(normalized)
     missing = [p['display_name'] for pid, p in definitions.items() if p.get('is_required') and pid not in seen and not p.get('selected_values')]
-    if missing:
+    if require_all and missing:
         raise serializers.ValidationError({'properties': 'Required: ' + ', '.join(missing)})
     return result
 

@@ -33,6 +33,7 @@ class ListingDraft(models.Model):
     title = models.CharField(max_length=140, blank=True)
     details = models.JSONField(default=dict)
     product_notes = models.TextField(blank=True)
+    product_keywords = models.JSONField(default=list, blank=True)
     language = models.CharField(max_length=10, default='en')
     step = models.PositiveSmallIntegerField(default=1)
     revision = models.PositiveIntegerField(default=1)

@@ -28,7 +28,7 @@ class Command(BaseCommand):
             if options['once']:
                 break
             if not worked:
-                time.sleep(2)
+                time.sleep(0.25)
 
     def stop(self, *args):
         self.stopping = True

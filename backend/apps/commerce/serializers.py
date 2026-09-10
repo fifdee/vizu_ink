@@ -25,12 +25,13 @@ class DraftSerializer(serializers.ModelSerializer):
     asset_count = serializers.IntegerField(source='assets.count', read_only=True)
     language = serializers.ChoiceField(choices=['en', 'pl', 'de', 'fr', 'es', 'it', 'nl', 'pt'], required=False)
     product_notes = serializers.CharField(max_length=5000, allow_blank=True, required=False)
+    product_keywords = serializers.ListField(child=serializers.CharField(max_length=40), max_length=20, required=False)
     step = serializers.IntegerField(min_value=1, max_value=4, required=False)
     currency = serializers.CharField(read_only=True)
 
     class Meta:
         model = ListingDraft
-        fields = ['id', 'title', 'details', 'product_notes', 'language', 'step', 'revision', 'rights_confirmed', 'ai_suggestions',
+        fields = ['id', 'title', 'details', 'product_notes', 'product_keywords', 'language', 'step', 'revision', 'rights_confirmed', 'ai_suggestions',
                   'status', 'etsy_shop_id', 'etsy_listing_id', 'currency', 'error', 'assets', 'asset_count', 'created_at', 'updated_at']
         read_only_fields = ['id', 'title', 'revision', 'ai_suggestions', 'status', 'etsy_shop_id', 'etsy_listing_id', 'error', 'created_at', 'updated_at']
 
