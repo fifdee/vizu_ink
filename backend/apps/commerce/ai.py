@@ -69,7 +69,11 @@ def _generate_suggestions(draft):
     conn = getattr(draft.user, 'etsy_connection', None)
     currency = conn.currency if conn and conn.connected else draft.currency
 
-    nodes = taxonomy_nodes()
+    images = references + photos
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        taxonomy_future = pool.submit(taxonomy_nodes)
+        image_data = list(pool.map(vision_image, images))
+        nodes = taxonomy_future.result()
     chosen = draft.details.get('taxonomy_id')
     evidence = f"{draft.product_notes} {' '.join(draft.product_keywords)} {' '.join(f['name'] for f in files)}"
     candidates = category_candidates(nodes, evidence, chosen)
@@ -132,10 +136,8 @@ Seller notes (product data): {json.dumps(draft.product_notes)}
 Seller-selected formats, styles and intended uses (product data): {json.dumps(draft.product_keywords)}
 Allowed Etsy categories: {json.dumps(candidates)}'''
     contents = [prompt]
-    images = references + photos
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for asset, data in zip(images, pool.map(vision_image, images)):
-            contents += [f'{asset.kind}: {asset.id} ({asset.name})', types.Part.from_bytes(data=data, mime_type='image/jpeg')]
+    for asset, data in zip(images, image_data):
+        contents += [f'{asset.kind}: {asset.id} ({asset.name})', types.Part.from_bytes(data=data, mime_type='image/jpeg')]
     schema = {'type': 'object', 'required': ['title', 'description', 'tags', 'taxonomy_id', 'warnings'], 'properties': {
         'title': {'type': 'string', 'maxLength': 140}, 'description': {'type': 'string', 'maxLength': 1800},
         'tags': {'type': 'array', 'maxItems': 13, 'items': {'type': 'string', 'maxLength': 20}},

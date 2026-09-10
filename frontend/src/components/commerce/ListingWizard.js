@@ -109,6 +109,7 @@ export function ListingWizard(id) {
     const values = readForm()
     // Only send changed form sections, so saving navigation does not invalidate review.
     const changes = Object.fromEntries(Object.entries(values).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(snapshot[key])))
+    if (!Object.keys(changes).length && !Object.keys(extra).length) return
     draft = await commerceApi.save(id, { ...changes, ...extra, revision: draft.revision })
     snapshot = JSON.parse(JSON.stringify(draft))
     dirty = false
