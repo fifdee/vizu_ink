@@ -19,13 +19,15 @@ export function ListingWizard(id) {
   let draft, snapshot, connection, nodes = [], definitions = [], selectedReference = 'auto', templates = [], templatePage = 1, hasMore = false
   let busy = false, disposed = false, dirty = false, pollTimer, renderNumber = 0
   const selectedTemplates = new Set(), assetUrls = new Map()
-  let templateLoading = false, templateKey = null, generation = null
+  let templateLoading = false, templateKey = null, generation = null, operation = null, progressDialog = null, pollError = ''
   const alive = () => !disposed
   const locked = () => ['submitting', 'analyzing', 'uncertain', 'complete'].includes(draft.status) || (draft.status === 'attention' && Boolean(draft.etsy_listing_id))
-  const beforeUnload = event => { if (dirty) { event.preventDefault(); event.returnValue = '' } }
+  const beforeUnload = event => { if (dirty || busy || ['analyzing', 'submitting'].includes(draft?.status)) { event.preventDefault(); event.returnValue = '' } }
   window.addEventListener('beforeunload', beforeUnload)
   el.dispose = () => {
     disposed = true
+    progressDialog?.close?.()
+    progressDialog?.remove()
     clearTimeout(pollTimer)
     window.removeEventListener('beforeunload', beforeUnload)
     for (const promise of assetUrls.values()) promise.then(url => URL.revokeObjectURL(url)).catch(() => {})
@@ -41,20 +43,56 @@ export function ListingWizard(id) {
     const state = el.querySelector('[data-save-state]')
     if (state) state.textContent = 'Unsaved changes'
   }
-  const run = async work => {
+  const run = async (work, progress = { title: 'Saving changes…' }) => {
     if (busy) return
     busy = true
+    operation = progress
+    syncProgressDialog()
     el.setAttribute('aria-busy', 'true')
     disableControls()
     try { await work() }
     catch (error) { if (alive()) showMessage(commerceError(error), true) }
     finally {
       busy = false
+      operation = null
+      syncProgressDialog()
       if (alive()) {
         el.removeAttribute('aria-busy')
         el.querySelectorAll('[data-was-disabled]').forEach(node => { node.disabled = node.dataset.wasDisabled === 'true'; delete node.dataset.wasDisabled })
       }
     }
+  }
+
+  function syncProgressDialog() {
+    if (!alive()) return
+    const state = draft?.status
+    let progress = operation
+    if (state === 'analyzing') progress = { title: 'AI is preparing your listing', text: pollError || 'Please wait. The title, description and other suggestions will appear in the form automatically.' }
+    else if (state === 'submitting') progress = { title: 'Sending your listing to Etsy', text: pollError || 'Saving listing details, photos and download files. Please wait.' }
+    else if (operation?.kind === 'mockups' && generation) progress = { title: 'Creating your mockups', text: generation.label, done: generation.done, total: generation.total }
+    if (!progress) {
+      progressDialog?.close?.()
+      progressDialog?.remove()
+      progressDialog = null
+      return
+    }
+    if (!progressDialog) {
+      progressDialog = document.createElement('dialog')
+      progressDialog.className = 'commerce-progress-dialog'
+      progressDialog.setAttribute('aria-labelledby', 'commerce-progress-title')
+      progressDialog.setAttribute('aria-describedby', 'commerce-progress-description')
+      progressDialog.setAttribute('aria-modal', 'true')
+      progressDialog.innerHTML = '<h2 id="commerce-progress-title"></h2><p id="commerce-progress-description" role="status" aria-live="polite"></p><progress aria-label="Operation progress"></progress><p data-progress-count></p>'
+      progressDialog.addEventListener('cancel', event => event.preventDefault())
+      document.body.appendChild(progressDialog)
+      progressDialog.showModal()
+    }
+    progressDialog.querySelector('h2').textContent = progress.title
+    progressDialog.querySelector('[role="status"]').textContent = progress.text || 'Please wait until this operation finishes.'
+    const bar = progressDialog.querySelector('progress')
+    if (progress.total) { bar.max = progress.total; bar.value = progress.done || 0 }
+    else bar.removeAttribute('value')
+    progressDialog.querySelector('[data-progress-count]').textContent = progress.total ? `${progress.done || 0} / ${progress.total} completed` : ''
   }
 
   function disableControls() {
@@ -142,7 +180,7 @@ export function ListingWizard(id) {
     const suggested = !draft.error && draft.ai_suggestions?.details
     return `<section class="commerce-ai-panel"><div><p class="commerce-eyebrow">AI LISTING ASSISTANT</p><h2>Start with your design. Refine every detail.</h2><p>AI reads your design references, listing photos and product notes.</p></div><button type="button" class="btn-primary" data-suggest ${draft.etsy_listing_id || !connection.ai_configured || !connection.configured ? 'disabled' : ''}>${suggested ? 'Generate again' : 'Suggest listing details'}</button>
       ${!connection.ai_configured || !connection.configured ? '<p class="commerce-small">AI suggestions are awaiting setup. You can fill in all fields below.</p>' : ''}
-      ${suggested ? `<div class="commerce-ai-result"><strong>Suggestions are ready to review</strong><p>${e(suggested.title)}</p><p class="commerce-small">${e(draft.ai_suggestions.category)}</p><ul>${(draft.ai_suggestions.warnings || []).map(w => `<li>${e(w)}</li>`).join('')}</ul><button type="button" class="btn-secondary" data-apply ${draft.etsy_listing_id ? 'disabled' : ''}>Use AI suggestions in the form</button><p class="commerce-small">This replaces the suggested fields. Review and edit them before sending.</p></div>` : ''}</section>
+      ${suggested ? `<div class="commerce-ai-result"><strong>Suggestions are ready to review</strong><p>${e(suggested.title)}</p><p class="commerce-small">${e(draft.ai_suggestions.category)}</p><ul>${(draft.ai_suggestions.warnings || []).map(w => `<li>${e(w)}</li>`).join('')}</ul><p class="commerce-small">New AI suggestions fill the form automatically. Review and edit the fields before sending.</p></div>` : ''}</section>
       <section class="commerce-panel"><h2>Required listing details</h2>${field('title', 'Title', textInput('title', d.title, 'maxlength="140" placeholder="A clear title describing the digital product"'), 'Up to 140 characters.')}
         ${field('description', 'Description', `<textarea name="description" rows="11" maxlength="20000">${e(d.description)}</textarea>`, 'Explain what is included, how to use it and that no physical item will be shipped.')}
         <div class="commerce-two-columns">${field('price', `Price (${e(connection.shop?.currency || draft.currency || 'shop currency')})`, textInput('price', d.price, 'type="number" min="0.20" max="50000" step="0.01"'))}${field('quantity', 'Available quantity', textInput('quantity', d.quantity, 'type="number" min="1" max="999" step="1"'), 'Etsy requires a quantity for digital listings too.')}</div>
@@ -172,7 +210,7 @@ export function ListingWizard(id) {
   function statePanel() {
     const remote = draft.etsy_listing_id
     const isComplete = draft.status === 'complete'
-    return `<section class="commerce-panel commerce-job"><span class="commerce-badge">${e(statusLabel(draft.status))}</span><h2>${isComplete ? 'Your digital listing is ready in Etsy' : draft.status === 'analyzing' ? 'AI is preparing your listing suggestions' : draft.status === 'submitting' ? 'Sending your digital product to Etsy' : 'Review the saved progress'}</h2><p>${isComplete ? 'The title, description, photos and download files have been saved as a draft. Open Etsy to review and publish it.' : ['analyzing', 'submitting'].includes(draft.status) ? 'You can leave this page. Your task continues and its progress is saved.' : e(draft.error || 'Resume to finish the saved Etsy draft.')}</p>
+    return `<section class="commerce-panel commerce-job"><span class="commerce-badge">${e(statusLabel(draft.status))}</span><h2>${isComplete ? 'Your digital listing is ready in Etsy' : draft.status === 'analyzing' ? 'AI is preparing your listing suggestions' : draft.status === 'submitting' ? 'Sending your digital product to Etsy' : 'Review the saved progress'}</h2><p>${isComplete ? 'The title, description, photos and download files have been saved as a draft. Open Etsy to review and publish it.' : ['analyzing', 'submitting'].includes(draft.status) ? 'Please wait while this operation finishes.' : e(draft.error || 'Resume to finish the saved Etsy draft.')}</p>
       ${remote ? `<p>Etsy listing ID: ${remote}</p><a class="btn-secondary" href="https://www.etsy.com/your/shops/me/listing-editor/edit/${remote}" target="_blank" rel="noopener noreferrer">Open draft in Etsy ↗</a>` : ''}
       ${remote && draft.status === 'attention' ? '<button type="button" class="btn-secondary" data-edit-remote>Correct listing details</button>' : ''}
       ${remote && ['attention', 'uncertain'].includes(draft.status) ? '<button type="button" class="btn-primary" data-resume>Resume sending</button>' : ''}
@@ -201,6 +239,7 @@ export function ListingWizard(id) {
     if (draft.error && !locked()) showMessage(draft.error, true)
     if (['analyzing', 'submitting'].includes(draft.status)) schedulePoll()
     if (busy) disableControls()
+    syncProgressDialog()
   }
 
   function hydrateImages() {
@@ -277,16 +316,20 @@ export function ListingWizard(id) {
       try {
         const previous = draft.status
         await refresh()
+        pollError = ''
         if (previous !== draft.status) {
-          if (draft.status === 'editing' && previous === 'analyzing') draft.step = 3
+          if (draft.status === 'editing' && previous === 'analyzing') {
+            draft.step = 3
+            try { await fetchProperties() } catch { definitions = [] }
+          }
           render()
-        } else schedulePoll()
-      } catch (error) { showMessage(`${commerceError(error)} Checking again shortly.`, true); schedulePoll() }
+        } else { syncProgressDialog(); schedulePoll() }
+      } catch (error) { pollError = `${commerceError(error)} Retrying the connection…`; syncProgressDialog(); schedulePoll() }
     }, draft.status === 'analyzing' ? 700 : 4000)
   }
 
   function bindEvents() {
-    const on = (selector, handler) => { const target = el.querySelector(selector); if (target) target.onclick = () => run(handler) }
+    const on = (selector, handler, progress) => { const target = el.querySelector(selector); if (target) target.onclick = () => run(handler, progress) }
     el.querySelector('form')?.addEventListener('submit', event => event.preventDefault())
     el.querySelector('form')?.addEventListener('input', event => { if (!event.target.matches('[data-upload], [data-template], [name="reference"]')) changed() })
     on('[data-save-exit]', async () => { await save(); window.location.hash = '#listings' })
@@ -316,7 +359,9 @@ export function ListingWizard(id) {
           await save()
           let completed = 0, uploadError
           for (const file of files) {
-            showMessage(`Uploading ${file.name}…`)
+            operation.text = `Uploading ${file.name}…`
+            operation.done = completed
+            syncProgressDialog()
             try { await commerceApi.upload(id, file, kind); completed += 1 }
             catch (error) { uploadError = error; break }
           }
@@ -324,7 +369,7 @@ export function ListingWizard(id) {
           if (kind === 'digital' && completed) await save({ product_keywords: [...new Set([...(draft.product_keywords || []), ...fileKeywords(files.slice(0, completed))])] })
           render()
           showMessage(uploadError ? `${completed} file(s) saved. ${commerceError(uploadError)}` : `${completed} file(s) saved.`, Boolean(uploadError))
-        })
+        }, { title: 'Uploading your files', total: files.length, done: 0 })
       }
     })
     el.querySelectorAll('[data-remove]').forEach(button => { button.onclick = () => run(async () => { await save(); await commerceApi.removeAsset(id, button.dataset.remove); await refresh(); render() }) })
@@ -345,6 +390,7 @@ export function ListingWizard(id) {
       if (!designAssets(draft.assets).length || !selectedTemplates.size) { showMessage('Add a product image and choose at least one template.', true); return }
       if (selectedTemplates.size + draft.assets.filter(a => a.kind === 'image').length > connection.max_images) { showMessage(`Your gallery can contain up to ${connection.max_images} photos. Select fewer templates.`, true); return }
       await save()
+      operation = { kind: 'mockups', title: 'Preparing your mockups' }
       const available = designAssets(draft.assets)
       const products = draft.assets.filter(a => a.kind === 'digital' && ['image/png', 'image/jpeg'].includes(a.content_type))
       const designs = selectedReference === 'auto' ? (products.length ? products : available) : available.filter(a => a.id === selectedReference)
@@ -379,12 +425,7 @@ export function ListingWizard(id) {
       await refresh(); render()
       showMessage(failure ? `${count} mockup(s) saved. ${commerceError(failure)}` : `${count} mockup(s) added to your gallery.`, Boolean(failure))
     })
-    on('[data-suggest]', async () => { await save(); draft = await commerceApi.suggest(id); render() })
-    on('[data-apply]', async () => {
-      const current = readForm()
-      draft.details = { ...draft.details, ...(current.details || {}), ...draft.ai_suggestions.details }
-      await fetchProperties(); dirty = true; render()
-    })
+    on('[data-suggest]', async () => { await save(); draft = await commerceApi.suggest(id); render() }, { title: 'Preparing AI suggestions', text: 'Your form will be filled automatically. Please wait.' })
     const category = el.querySelector('[name="category"]')
     if (category) category.onchange = () => run(async () => {
       const values = readForm()

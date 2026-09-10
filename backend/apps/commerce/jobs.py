@@ -116,6 +116,10 @@ def process_next_job():
         if draft.status == 'analyzing':
             checkpoint(draft, 'ai')
             draft.ai_suggestions = generate_suggestions(draft)
+            draft.details = {**draft.details, **draft.ai_suggestions['details']}
+            draft.title = draft.details.get('title', '')
+            draft.step = 3
+            draft.rights_confirmed = False
             draft.status = 'editing'
             draft.error = ''
         else:
@@ -138,5 +142,5 @@ def process_next_job():
         with transaction.atomic():
             draft.locked_at = None
             draft.revision += 1
-            draft.save(update_fields=['status', 'error', 'checkpoint', 'locked_at', 'revision', 'ai_suggestions', 'updated_at'])
+            draft.save(update_fields=['status', 'error', 'checkpoint', 'locked_at', 'revision', 'ai_suggestions', 'details', 'title', 'step', 'rights_confirmed', 'updated_at'])
     return True

@@ -314,7 +314,7 @@ class CommerceTests(TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.data['etsy_listing_id'], 200)
 
-    def test_ai_queue_saves_suggestions_without_overwriting_seller_data(self):
+    def test_ai_queue_fills_form_and_preserves_unsuggested_product_facts(self):
         self.product_assets()
         response = self.client.post(f'{self.url}suggest/')
         self.assertEqual(response.status_code, 202)
@@ -322,8 +322,24 @@ class CommerceTests(TestCase):
             process_next_job()
         self.draft.refresh_from_db()
         self.assertEqual(self.draft.status, 'editing')
-        self.assertEqual(self.draft.title, DETAILS['title'])
+        self.assertEqual(self.draft.title, 'AI suggestion')
+        self.assertEqual(self.draft.details['title'], 'AI suggestion')
+        self.assertEqual(self.draft.details['who_made'], DETAILS['who_made'])
+        self.assertEqual(self.draft.details['when_made'], DETAILS['when_made'])
+        self.assertFalse(self.draft.rights_confirmed)
+        self.assertEqual(self.draft.step, 3)
         self.assertEqual(self.draft.ai_suggestions['details']['title'], 'AI suggestion')
+
+    def test_failed_ai_keeps_existing_form_values(self):
+        self.product_assets()
+        before = self.draft.details.copy()
+        self.client.post(f'{self.url}suggest/')
+        with patch('apps.commerce.jobs.generate_suggestions', side_effect=APIException('Provider unavailable')):
+            process_next_job()
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.status, 'attention')
+        self.assertEqual(self.draft.details, before)
+        self.assertEqual(self.draft.title, DETAILS['title'])
 
     def connect_other_to_same_shop(self):
         self.client.force_authenticate(self.other)

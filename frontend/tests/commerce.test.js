@@ -29,6 +29,8 @@ test('template recommendations prioritize product tags over incidental scene tag
 async function mount(t, data = draftFixture(), overrides = {}, services = {}) {
   const dom = new JSDOM('<!doctype html><body></body>', { url: `http://localhost/#listings/${data.id}` })
   dom.window.HTMLElement.prototype.scrollIntoView = () => {}
+  dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  dom.window.HTMLDialogElement.prototype.close = function () { this.open = false }
   let saved = copy(data)
   const saves = [], submissions = []
   const api = {
@@ -73,10 +75,11 @@ async function mount(t, data = draftFixture(), overrides = {}, services = {}) {
   return { el, dom, saves, submissions, set, click, saved: () => saved }
 }
 
-test('AI suggestions remain optional, can be edited and are persisted before leaving', async t => {
-  const ui = await mount(t)
-  assert.equal(ui.el.querySelector('[name="title"]').value, 'Seller title')
-  await ui.click('[data-apply]')
+test('automatically filled AI suggestions remain editable and edits persist', async t => {
+  const data = draftFixture()
+  data.details = { ...data.details, ...data.ai_suggestions.details }
+  const ui = await mount(t, data)
+  assert.equal(ui.el.querySelector('[data-apply]'), null)
   assert.equal(ui.el.querySelector('[name="title"]').value, 'Suggested botanical art')
   ui.set('title', 'My edited botanical title')
   await ui.click('[data-save-exit]')
@@ -196,12 +199,20 @@ test('mockup progress shows each saved image while the next render is pending', 
   await ui.click('[data-generate]')
   assert.equal(ui.el.querySelector('progress').value, 1)
   assert.equal(ui.el.querySelector('progress').max, 2)
+  const modal = ui.dom.window.document.querySelector('dialog')
+  assert.equal(modal.open, true)
+  assert.match(modal.textContent, /Creating your mockups/)
+  assert.equal(modal.querySelector('progress').value, 1)
+  const cancel = new ui.dom.window.Event('cancel', { cancelable: true })
+  modal.dispatchEvent(cancel)
+  assert.equal(cancel.defaultPrevented, true)
   assert.ok(ui.el.textContent.includes('mockup-11-'))
   assert.equal(ui.el.querySelector('[data-next]').disabled, true)
   release(); await settle()
   assert.equal(ui.el.querySelector('progress').value, 2)
   assert.equal(ui.el.querySelector('[data-next]').disabled, false)
   assert.equal(renders, 2)
+  assert.equal(ui.dom.window.document.querySelector('dialog'), null)
 })
 
 test('a failed Etsy authorization request can be retried from the connection page', async t => {
@@ -260,4 +271,47 @@ test('pending previews hide broken image icons until the image loads', async t =
   image.dispatchEvent(new ui.dom.window.Event('load'))
   assert.equal(image.hidden, false)
   assert.equal(image.previousElementSibling.hidden, true)
+})
+
+
+test('upload modal reports the active file and closes on upload failure', async t => {
+  const data = draftFixture(); data.step = 1
+  let reject
+  const pending = new Promise((_, r) => { reject = r })
+  const ui = await mount(t, data, { upload: () => pending })
+  const input = ui.el.querySelector('[data-upload="digital"]')
+  Object.defineProperty(input, 'files', { value: [new ui.dom.window.File(['image'], 'new.png', { type: 'image/png' })] })
+  input.dispatchEvent(new ui.dom.window.Event('change'))
+  await settle()
+  const modal = ui.dom.window.document.querySelector('dialog')
+  assert.equal(modal.open, true)
+  assert.match(modal.textContent, /Uploading new.png/)
+  assert.equal(ui.el.querySelector('[data-next]').disabled, true)
+  reject(new Error('Upload failed')); await settle()
+  assert.equal(ui.dom.window.document.querySelector('dialog'), null)
+  assert.match(ui.el.querySelector('[data-message]').textContent, /Upload failed/)
+  assert.equal(ui.el.querySelector('[data-next]').disabled, false)
+})
+
+test('AI modal stays open until saved suggestions arrive and fill the editable form', async t => {
+  const data = draftFixture()
+  let analyzing = false, finished = false
+  const ui = await mount(t, data, {
+    suggest: async () => { analyzing = true; return { ...data, status: 'analyzing' } },
+    get: async () => !analyzing ? data : !finished ? { ...data, status: 'analyzing' } : {
+      ...data, step: 3, revision: 2, status: 'editing', title: 'Automatic AI title',
+      details: { ...data.details, ...data.ai_suggestions.details, title: 'Automatic AI title' },
+    },
+  })
+  await ui.click('[data-suggest]')
+  const modal = ui.dom.window.document.querySelector('dialog')
+  assert.equal(modal.open, true)
+  assert.match(modal.textContent, /automatically/)
+  assert.doesNotMatch(ui.el.textContent, /You can leave this page/)
+  finished = true
+  await new Promise(resolve => setTimeout(resolve, 800)); await settle()
+  assert.equal(ui.dom.window.document.querySelector('dialog'), null)
+  assert.equal(ui.el.querySelector('[name="title"]').value, 'Automatic AI title')
+  assert.equal(ui.el.querySelector('[name="description"]').value, 'AI description of the digital design.')
+  assert.equal(ui.el.querySelector('[name="title"]').disabled, false)
 })
