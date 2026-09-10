@@ -325,6 +325,41 @@ class CommerceTests(TestCase):
         self.assertEqual(self.draft.title, DETAILS['title'])
         self.assertEqual(self.draft.ai_suggestions['details']['title'], 'AI suggestion')
 
+    def connect_other_to_same_shop(self):
+        self.client.force_authenticate(self.other)
+        start = self.client.post('/api/commerce/etsy/connect/').data['url']
+        state = parse_qs(urlparse(start).query)['state'][0]
+        self.client.get(start)
+        token = {'access_token': '10.new', 'refresh_token': '10.rotated', 'expires_in': 3600}
+        with patch('apps.commerce.views.exchange_token', return_value=token), patch('apps.commerce.views.EtsyClient.request', return_value={'shop_id': 100, 'user_id': 10, 'shop_name': 'TestShop', 'currency_code': 'USD'}):
+            return self.client.get('/api/commerce/etsy/callback/', {'state': state, 'code': 'code'})
+
+    def test_disconnected_shop_can_be_linked_by_another_user(self):
+        self.client.delete('/api/commerce/etsy/')
+        result = self.connect_other_to_same_shop()
+        self.assertIn('etsy=connected', result.url)
+        self.assertTrue(EtsyConnection.objects.get(user=self.other).connected)
+        self.connection.refresh_from_db()
+        self.assertFalse(self.connection.connected)
+        self.assertEqual(self.connection.access_token, '')
+        self.assertEqual(ListingDraft.objects.get(pk=self.draft.pk).user_id, self.user.id)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    def test_active_shop_cannot_be_linked_by_another_user(self):
+        result = self.connect_other_to_same_shop()
+        self.assertIn('already-linked', result.url)
+        self.assertFalse(EtsyConnection.objects.filter(user=self.other).exists())
+        self.connection.refresh_from_db()
+        self.assertTrue(self.connection.connected)
+
+    def test_gallery_accepts_twenty_images_but_not_twenty_one(self):
+        for number in range(20):
+            result = self.client.post(f'{self.url}assets/', {'kind': 'image', 'file': image_upload(f'photo-{number}.png', (number * 10, 50, 100))}, format='multipart')
+            self.assertEqual(result.status_code, 201)
+        result = self.client.post(f'{self.url}assets/', {'kind': 'image', 'file': image_upload('extra.png')}, format='multipart')
+        self.assertEqual(result.status_code, 400)
+        self.assertEqual(self.draft.assets.filter(kind='image').count(), 20)
+
     def test_disconnect_clears_credentials_but_keeps_shop_and_drafts(self):
         self.assertEqual(self.client.delete('/api/commerce/etsy/').status_code, 204)
         self.connection.refresh_from_db()

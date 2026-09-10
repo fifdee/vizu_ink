@@ -33,7 +33,7 @@ async function mount(t, data = draftFixture(), overrides = {}, services = {}) {
   const saves = [], submissions = []
   const api = {
     get: async () => copy(saved),
-    status: async () => ({ configured: true, ai_configured: true, storage_ready: true, max_images: 10, shop: { name: 'MyShop', shop_id: 100, currency: 'USD' } }),
+    status: async () => ({ configured: true, ai_configured: true, storage_ready: true, max_images: 20, shop: { name: 'MyShop', shop_id: 100, currency: 'USD' } }),
     taxonomy: async () => [{ id: 7, name: 'Art > Prints' }, { id: 8, name: 'Craft Supplies > Digital' }],
     properties: async () => [],
     asset: async () => new Blob(['image']),
@@ -49,14 +49,14 @@ async function mount(t, data = draftFixture(), overrides = {}, services = {}) {
     ...overrides,
   }
   const { ListingWizard } = await loadModule(new URL('../src/components/commerce/ListingWizard.js', import.meta.url), {
-    window: dom.window, document: dom.window.document, File: dom.window.File, URL: { createObjectURL: () => 'blob:test-image', revokeObjectURL: () => {} },
+    window: dom.window, document: dom.window.document, File: dom.window.File, URL: { createObjectURL: blob => `blob:${blob.testId || 'test-image'}`, revokeObjectURL: () => {} },
     setTimeout, clearTimeout,
   }, {
     '../../services/commerceApi.js': { commerceApi: api, commerceError: error => error.response?.data?.detail || error.message },
     '../../services/mockupApi.js': { getPublicMockups: services.getPublicMockups || (async () => ({ results: [] })), getPublicMockupDetail: async id => ({ id }) },
     '../../services/mockupRenderer.js': { renderMockup: services.renderMockup || (async () => ({ blob: new Blob(['image']), url: 'blob:test' })) },
     '../../services/auth.js': { getUser: () => ({ profile: { role: 'pro' } }) },
-    '../../utils/images.js': { loadImage: async () => ({}) },
+    '../../utils/images.js': { loadImage: services.loadImage || (async () => ({})) },
     './commerce.css': {},
   })
   const el = ListingWizard(data.id)
@@ -167,7 +167,7 @@ test('PNG downloads become the default design and matching templates load automa
   data.assets[0].content_type = 'image/png'
   const queries = []
   const ui = await mount(t, data, {}, { getPublicMockups: async params => { queries.push(params); return { results: [{ id: 11, tags: ['white shirt'], thumbnail_url: 'shirt.jpg' }] } } })
-  assert.equal(ui.el.querySelector('[name="reference"]:checked').value, 'file')
+  assert.equal(ui.el.querySelector('[name="reference"]').value, 'auto')
   assert.equal(ui.el.querySelector('[data-generate]').disabled, false)
   assert.ok(queries.some(q => q.search === 'shirt'))
   assert.ok(ui.el.querySelector('[data-template="11"]'))
@@ -225,4 +225,39 @@ test('a failed Etsy authorization request can be retried from the connection pag
   el.querySelector('[data-connect]').click()
   await settle()
   assert.equal(calls, 2)
+})
+
+
+test('automatic mockups rotate product images and allow a manual override', async t => {
+  for (const manual of [false, true]) {
+    const data = draftFixture(); data.step = 2
+    data.assets[0].content_type = 'image/png'
+    data.assets.push({ id: 'second', kind: 'digital', name: 'second.png', content_type: 'image/png' })
+    const used = []
+    const ui = await mount(t, data, { asset: async (_, assetId) => ({ testId: assetId }) }, {
+      getPublicMockups: async () => ({ results: [11, 12, 13].map(id => ({ id, tags: ['frame'] })) }),
+      loadImage: async url => url,
+      renderMockup: async (_, image) => { used.push(image); return { blob: new Blob(['image']), url: 'blob:result' } },
+    })
+    if (manual) {
+      const select = ui.set('reference', 'second')
+      select.dispatchEvent(new ui.dom.window.Event('change'))
+    }
+    for (const id of [11, 12, 13]) await ui.click(`[data-template="${id}"]`)
+    await ui.click('[data-generate]')
+    assert.deepEqual(used, manual ? ['blob:second', 'blob:second', 'blob:second'] : ['blob:file', 'blob:second', 'blob:file'])
+  }
+})
+
+test('pending previews hide broken image icons until the image loads', async t => {
+  let resolve
+  const ui = await mount(t, draftFixture(), { asset: () => new Promise(r => { resolve = r }) })
+  await ui.click('[data-step="4"]')
+  const image = ui.el.querySelector('[data-asset-image]')
+  assert.equal(image.hidden, true)
+  assert.match(image.previousElementSibling.textContent, /Loading preview/)
+  resolve(new Blob(['image'])); await settle()
+  image.dispatchEvent(new ui.dom.window.Event('load'))
+  assert.equal(image.hidden, false)
+  assert.equal(image.previousElementSibling.hidden, true)
 })

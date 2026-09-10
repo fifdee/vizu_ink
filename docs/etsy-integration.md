@@ -138,3 +138,11 @@ PNG/JPG przesłane jako pliki do sprzedaży są automatycznie dostępne do rende
 Domyślny model to `gemini-3.1-flash-lite` z minimalnym poziomem thinking, jednym wywołaniem i ograniczeniem odpowiedzi do 1800 tokenów. Według [cennika Google](https://ai.google.dev/gemini-api/docs/pricing) ceny standardowe to 0,25 USD / milion tokenów wejściowych i 1,50 USD / milion tokenów wyjściowych (stan sprawdzony 10 września 2026). Krótszy opis i równoległe przygotowanie obrazów ograniczają koszt oraz czas. Jeśli Railway ma jawne `ETSY_AI_MODEL`, zastępuje ono domyślny model z kodu.
 
 5 sekund to cel czasowy, nie gwarantowany limit dostawcy. Wynik zapisuje `duration_ms` i nazwę modelu, aby umożliwić pomiary. Kolejka jest sprawdzana co 250 ms, a interfejs odświeża status AI co 700 ms. Przy przekroczeniu czasu usługi wynik nadal jest odbierany; nie przerywamy poprawnej generacji po 5 sekundach.
+
+### Shop reassignment and listing previews
+
+Only active Etsy connections reserve a shop ID. Disconnecting clears the tokens and releases that shop for a new Vizu account; previous drafts remain private to their original owner. Migration `0003_active_shop_connection` also releases reservations left by older disconnected records.
+
+Listings support 20 gallery images (Etsy Open API reference: https://developers.etsy.com/documentation/reference). Automatic mockups cycle through uploaded PNG/JPEG product images; when there are none, they use the supplied reference images. A single-design override remains available.
+
+Image blobs are cached in browser Cache Storage, scoped by Vizu user and immutable asset ID. The cache is limited to 100 images / 80 MiB and cleared on sign-out. Disabled or full browser storage falls back to authenticated downloads. The server remains the source of truth; the first visit on another device still needs to download the images. Pending previews show a loading placeholder rather than a broken-image icon.

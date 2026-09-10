@@ -8,7 +8,7 @@ from .storage import private_storage
 
 class EtsyConnection(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='etsy_connection')
-    shop_id = models.PositiveBigIntegerField(unique=True)
+    shop_id = models.PositiveBigIntegerField()
     etsy_user_id = models.PositiveBigIntegerField()
     shop_name = models.CharField(max_length=255)
     currency = models.CharField(max_length=3)
@@ -17,6 +17,9 @@ class EtsyConnection(models.Model):
     expires_at = models.DateTimeField()
     connected = models.BooleanField(default=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['shop_id'], condition=models.Q(connected=True), name='commerce_active_shop_unique')]
 
 
 class OAuthAttempt(models.Model):

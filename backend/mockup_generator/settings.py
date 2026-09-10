@@ -408,7 +408,7 @@ ETSY_REDIRECT_URI = config('ETSY_REDIRECT_URI', default='')
 ETSY_TOKEN_ENCRYPTION_KEY = config('ETSY_TOKEN_ENCRYPTION_KEY', default='')
 ETSY_PRIVATE_BUCKET_NAME = config('ETSY_PRIVATE_BUCKET_NAME', default='')
 ETSY_AI_MODEL = config('ETSY_AI_MODEL', default='gemini-3.1-flash-lite')
-ETSY_MAX_LISTING_IMAGES = 10
+ETSY_MAX_LISTING_IMAGES = 20
 if ETSY_PRIVATE_BUCKET_NAME:
     STORAGES['commerce'] = {
         'BACKEND': 'storages.backends.s3.S3Storage',

@@ -1,3 +1,5 @@
+import { clearListingAssetCache } from './listingAssetCache.js'
+
 /** Persist the credentials returned by login or immediate registration. */
 export function saveAuthData({ access, refresh, user }) {
   localStorage.setItem('access_token', access)
@@ -6,6 +8,7 @@ export function saveAuthData({ access, refresh, user }) {
 }
 
 export function clearAuthData() {
+  void clearListingAssetCache()
   for (const key of ['access_token', 'refresh_token', 'user', 'user_session_active']) {
     localStorage.removeItem(key)
   }

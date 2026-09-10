@@ -1,4 +1,6 @@
 import api from './api.js'
+import { getStoredUser } from './authStorage.js'
+import { cachedListingAsset, rememberListingAsset, forgetListingAsset } from './listingAssetCache.js'
 
 const root = '/commerce'
 export const commerceApi = {
@@ -11,13 +13,21 @@ export const commerceApi = {
   save: (id, data) => api.patch(`${root}/listings/${id}/`, data).then(r => r.data),
   remove: id => api.delete(`${root}/listings/${id}/`),
   upload: (id, file, kind) => {
+    const owner = getStoredUser()?.id
     const data = new FormData()
     data.append('file', file)
     data.append('kind', kind)
-    return api.post(`${root}/listings/${id}/assets/`, data).then(r => r.data)
+    return api.post(`${root}/listings/${id}/assets/`, data).then(async r => {
+      if (getStoredUser()?.id === owner) await rememberListingAsset(owner, id, r.data.id, file)
+      return r.data
+    })
   },
-  asset: (id, assetId) => api.get(`${root}/listings/${id}/assets/${assetId}/content/`, { responseType: 'blob' }).then(r => r.data),
-  removeAsset: (id, assetId) => api.delete(`${root}/listings/${id}/assets/${assetId}/`),
+  asset: (id, assetId) => cachedListingAsset(getStoredUser()?.id, id, assetId, () => api.get(`${root}/listings/${id}/assets/${assetId}/content/`, { responseType: 'blob' }).then(r => r.data)),
+  removeAsset: async (id, assetId) => {
+    const owner = getStoredUser()?.id
+    await api.delete(`${root}/listings/${id}/assets/${assetId}/`)
+    await forgetListingAsset(owner, id, assetId)
+  },
   suggest: id => api.post(`${root}/listings/${id}/suggest/`).then(r => r.data),
   submit: (id, revision) => api.post(`${root}/listings/${id}/submit/`, { revision }).then(r => r.data),
   edit: (id, revision) => api.post(`${root}/listings/${id}/edit/`, { revision }).then(r => r.data),

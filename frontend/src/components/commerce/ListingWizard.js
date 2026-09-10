@@ -16,7 +16,7 @@ const uploadControl = (kind, label, accept, help) => `<label class="commerce-upl
 export function ListingWizard(id) {
   const el = page()
   el.innerHTML = '<p role="status">Loading your listing…</p>'
-  let draft, snapshot, connection, nodes = [], definitions = [], selectedReference, templates = [], templatePage = 1, hasMore = false
+  let draft, snapshot, connection, nodes = [], definitions = [], selectedReference = 'auto', templates = [], templatePage = 1, hasMore = false
   let busy = false, disposed = false, dirty = false, pollTimer, renderNumber = 0
   const selectedTemplates = new Set(), assetUrls = new Map()
   let templateLoading = false, templateKey = null, generation = null
@@ -119,7 +119,7 @@ export function ListingWizard(id) {
     const assets = kind === 'design' ? designAssets(draft.assets) : draft.assets.filter(a => a.kind === kind)
     if (!assets.length) return `<p class="commerce-muted">${kind === 'digital' ? 'No download files yet.' : 'No images added yet.'}</p>`
     if (kind === 'digital') return `<ul class="commerce-file-list">${assets.map(a => `<li><div><strong>${e(a.name)}</strong><span>${fileSize(a.size)} · Buyer download</span></div>${editable ? `<div class="commerce-image-actions">${['image/png', 'image/jpeg'].includes(a.content_type) ? `<span class="commerce-badge">Available for mockups</span>` : ''}<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button></div>` : ''}</li>`).join('')}</ul>`
-    return `<div class="commerce-image-grid">${assets.map(a => `<article class="commerce-image-card"><div class="commerce-image-frame"><img data-asset-image="${a.id}" alt="${e(a.name)}" loading="lazy">${kind === 'image' && a.rank === 1 ? '<span class="commerce-cover">Cover</span>' : ''}</div><p>${e(a.name)}</p>${kind === 'image' && editable ? field(`alt_${a.id}`, 'Image description', textInput(`alt_${a.id}`, draft.details.image_alt_texts?.[a.id], 'maxlength="500"'), 'Alt text for buyers using screen readers.') : ''}${editable ? `<div class="commerce-image-actions">${kind === 'reference' || kind === 'design' ? `<label><input type="radio" name="reference" value="${a.id}" ${selectedReference === a.id ? 'checked' : ''}> Use design</label><button type="button" data-reuse="${a.id}" data-kind="image">Add as photo</button>` : `<button type="button" data-cover="${a.id}" ${a.rank === 1 ? 'disabled' : ''}>Make cover</button>`}${a.kind !== 'digital' ? `<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button>` : ''}</div>` : ''}</article>`).join('')}</div>`
+    return `<div class="commerce-image-grid">${assets.map(a => `<article class="commerce-image-card"><div class="commerce-image-frame"><span class="commerce-image-placeholder" role="status">Loading preview…</span><img hidden data-asset-image="${a.id}" alt="${e(a.name)}">${kind === 'image' && a.rank === 1 ? '<span class="commerce-cover">Cover</span>' : ''}</div><p>${e(a.name)}</p>${kind === 'image' && editable ? field(`alt_${a.id}`, 'Image description', textInput(`alt_${a.id}`, draft.details.image_alt_texts?.[a.id], 'maxlength="500"'), 'Alt text for buyers using screen readers.') : ''}${editable ? `<div class="commerce-image-actions">${kind === 'reference' || kind === 'design' ? `<span class="commerce-small">Available design</span><button type="button" data-reuse="${a.id}" data-kind="image">Add as photo</button>` : `<button type="button" data-cover="${a.id}" ${a.rank === 1 ? 'disabled' : ''}>Make cover</button>`}${a.kind !== 'digital' ? `<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button>` : ''}</div>` : ''}</article>`).join('')}</div>`
   }
 
   function productStep() {
@@ -134,7 +134,7 @@ export function ListingWizard(id) {
     return `${generationProgress()}<section class="commerce-panel"><div class="commerce-section-heading"><div><h2>Build your listing gallery</h2><p class="commerce-muted">Show how the design looks in context. Buyers receive only your digital files.</p></div><span class="commerce-badge">${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images} photos</span></div>${assetCards('image')}${uploadControl('image', 'Add your own listing photos', 'image/png,image/jpeg,image/webp', 'Upload finished photos, or generate mockups below.')}</section>
       <section class="commerce-panel"><h2>Create mockups from your design</h2>${designAssets(draft.assets).length ? assetCards('design') : '<p class="commerce-muted">Add a design reference in step 1 to generate mockups.</p>'}
         <div class="commerce-template-toolbar"><h3>Suggested mockup templates</h3><button type="button" class="btn-secondary" data-load-templates>Browse templates</button></div>
-        <div data-templates></div><button type="button" class="btn-primary" data-generate ${!selectedReference ? 'disabled' : ''}>Generate selected mockups</button><p class="commerce-muted commerce-small">Mockups use your existing Vizu templates and plan settings. You can also add photos directly.</p></section>`
+        <label class="commerce-field">Designs for mockups<select name="reference"><option value="auto" ${selectedReference === 'auto' ? 'selected' : ''}>Automatic — use each product image in turn</option>${designAssets(draft.assets).map(a => `<option value="${a.id}" ${selectedReference === a.id ? 'selected' : ''}>Only ${e(a.name)}</option>`).join('')}</select></label><p class="commerce-small">Each selected template uses the next product image, cycling through all images. ZIP and PDF products use the preview images you added.</p><div data-templates></div><button type="button" class="btn-primary" data-generate ${!designAssets(draft.assets).length ? 'disabled' : ''}>Generate selected mockups</button><p class="commerce-muted commerce-small">Mockups use your existing Vizu templates and plan settings. You can also add photos directly.</p></section>`
   }
 
   function detailsStep() {
@@ -183,7 +183,7 @@ export function ListingWizard(id) {
   function render() {
     if (!alive()) return
     renderNumber += 1
-    if (!selectedReference || !draft.assets.some(a => a.id === selectedReference)) selectedReference = designAssets(draft.assets)[0]?.id
+    if (selectedReference !== 'auto' && !draft.assets.some(a => a.id === selectedReference)) selectedReference = 'auto'
     el.innerHTML = `<header class="commerce-heading"><div><a href="#listings" class="commerce-small">← Your listings</a><h1>${e(draft.title || 'New digital product')}</h1><p data-save-state>${locked() ? e(statusLabel(draft.status)) : dirty ? 'Unsaved changes' : 'Progress saved in Vizu'}</p></div>${!locked() ? '<button type="button" class="btn-secondary" data-save-exit>Save & exit</button>' : ''}</header>
       <nav aria-label="Listing creation steps" class="commerce-steps">${steps.map((label, index) => `<button type="button" data-step="${index + 1}" ${locked() || (draft.etsy_listing_id && index < 2) ? 'disabled' : ''} ${draft.step === index + 1 ? 'aria-current="step"' : ''}><span>${index + 1}</span>${label}</button>`).join('')}</nav>
       <div data-message role="status" aria-live="polite" hidden></div>
@@ -207,7 +207,11 @@ export function ListingWizard(id) {
     const version = renderNumber
     el.querySelectorAll('[data-asset-image]').forEach(img => {
       const asset = draft.assets.find(a => a.id === img.dataset.assetImage)
-      getUrl(asset).then(url => { if (alive() && version === renderNumber) img.src = url }).catch(() => { if (alive() && version === renderNumber) img.alt = `Preview unavailable: ${asset.name}` })
+      const placeholder = img.previousElementSibling
+      const failed = () => { if (alive() && version === renderNumber) placeholder.textContent = 'Preview unavailable. Reopen the listing to retry.' }
+      img.onload = () => { img.hidden = false; placeholder.hidden = true }
+      img.onerror = failed
+      getUrl(asset).then(url => { if (alive() && version === renderNumber) img.src = url }).catch(failed)
     })
   }
 
@@ -338,21 +342,25 @@ export function ListingWizard(id) {
     }) })
     on('[data-load-templates]', () => loadTemplates())
     on('[data-generate]', async () => {
-      if (!selectedReference || !selectedTemplates.size) { showMessage('Choose a design reference and at least one template.', true); return }
+      if (!designAssets(draft.assets).length || !selectedTemplates.size) { showMessage('Add a product image and choose at least one template.', true); return }
       if (selectedTemplates.size + draft.assets.filter(a => a.kind === 'image').length > connection.max_images) { showMessage(`Your gallery can contain up to ${connection.max_images} photos. Select fewer templates.`, true); return }
       await save()
-      const reference = draft.assets.find(a => a.id === selectedReference)
+      const available = designAssets(draft.assets)
+      const products = draft.assets.filter(a => a.kind === 'digital' && ['image/png', 'image/jpeg'].includes(a.content_type))
+      const designs = selectedReference === 'auto' ? (products.length ? products : available) : available.filter(a => a.id === selectedReference)
+      const offset = draft.assets.filter(a => a.kind === 'image' && a.name.startsWith('mockup-')).length
       const pending = [...selectedTemplates]
       generation = { done: 0, total: pending.length, label: 'Preparing your design…' }
       render()
       el.querySelector('.commerce-generation')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       let count = 0, failure
       try {
-        const productImage = await loadImage(await getUrl(reference))
         for (const templateId of pending) {
           if (!alive()) break
           generation.label = `Rendering mockup ${count + 1} of ${pending.length}…`
           render()
+          const reference = designs[(offset + count) % designs.length]
+          const productImage = await loadImage(await getUrl(reference))
           const template = await getPublicMockupDetail(templateId)
           const role = getUser()?.profile?.role
           const result = await renderMockup(template, productImage, { overrides: { format: 'jpeg', resolution: '2k', quality: 0.92 }, applyWatermark: !['community', 'pro', 'admin'].includes(role) })
