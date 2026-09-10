@@ -26,6 +26,10 @@ export function templateQueries(draft) {
 export function rankTemplates(templates, draft) {
   const queries = templateQueries(draft)
   const terms = [...queries, ...(draft.product_keywords || []).map(k => k.toLowerCase())]
-  const score = t => terms.reduce((sum, term) => sum + ((t.tags || []).some(tag => tag.toLowerCase().includes(term)) ? 1 : 0), 0)
+  const normalized = value => value.toLowerCase().replace(/[-_]/g, ' ')
+  const matches = (tag, term) => ` ${normalized(tag)} `.includes(` ${normalized(term)} `)
+  // Product tags come first; incidental props or style tags must not outrank them.
+  const score = t => terms.reduce((sum, term) => sum + ((t.tags || []).slice(0, 3).some(tag => matches(tag, term)) ? 100 : 0)
+    + ((t.tags || []).some(tag => matches(tag, term)) ? 1 : 0), 0)
   return [...new Map(templates.map(t => [t.id, t])).values()].sort((a, b) => score(b) - score(a))
 }

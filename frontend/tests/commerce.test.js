@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
 import { loadModule } from './modules.js'
+import { rankTemplates } from '../src/components/commerce/designSuggestions.js'
 
 const copy = value => JSON.parse(JSON.stringify(value))
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)) }
@@ -13,6 +14,16 @@ const draftFixture = () => ({
     is_supply: false, should_auto_renew: false, properties: [], image_alt_texts: {} },
   assets: [{ id: 'file', kind: 'digital', name: 'download.png', size: 1000, rank: 1 }, { id: 'photo', kind: 'image', name: 'photo.jpg', size: 1000, rank: 1 }],
   ai_suggestions: { details: { title: 'Suggested botanical art', description: 'AI description of the digital design.', tags: ['botanical art'], taxonomy_id: 7, properties: [] }, warnings: [], category: 'Art > Prints' },
+})
+
+test('template recommendations prioritize product tags over incidental scene tags', () => {
+  const draft = { product_keywords: ['T-shirt', 'Watercolor'], product_notes: '', assets: [] }
+  const templates = [
+    { id: 1, tags: ['tote bag', 'canvas bag', 'white bag', 't-shirt', 'watercolor'] },
+    { id: 2, tags: ['sweatshirt', 'crewneck', 'white sweatshirt'] },
+    { id: 3, tags: ['t-shirt', 'tee', 'white t-shirt'] },
+  ]
+  assert.equal(rankTemplates(templates, draft)[0].id, 3)
 })
 
 async function mount(t, data = draftFixture(), overrides = {}, services = {}) {

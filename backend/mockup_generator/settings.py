@@ -401,7 +401,7 @@ ETSY_SHARED_SECRET = config('ETSY_SHARED_SECRET', default='')
 ETSY_REDIRECT_URI = config('ETSY_REDIRECT_URI', default='')
 ETSY_TOKEN_ENCRYPTION_KEY = config('ETSY_TOKEN_ENCRYPTION_KEY', default='')
 ETSY_PRIVATE_BUCKET_NAME = config('ETSY_PRIVATE_BUCKET_NAME', default='')
-ETSY_AI_MODEL = config('ETSY_AI_MODEL', default='gemini-3.1-flash-lite')
+ETSY_AI_MODEL = config('ETSY_AI_MODEL', default='gemini-2.5-flash-lite')
 ETSY_MAX_LISTING_IMAGES = 10
 if ETSY_PRIVATE_BUCKET_NAME:
     STORAGES['commerce'] = {

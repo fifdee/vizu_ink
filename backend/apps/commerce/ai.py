@@ -76,11 +76,16 @@ def _generate_suggestions(draft):
     if not candidates:
         raise APIException('Etsy categories are unavailable. Try again shortly.')
 
+    model_ms = 0
+
     def generate(contents, schema, stage):
+        nonlocal model_ms
+        call_started = time.monotonic()
         try:
             response = client.models.generate_content(model=settings.ETSY_AI_MODEL, contents=contents,
                 config=types.GenerateContentConfig(response_mime_type='application/json', response_json_schema=schema, temperature=0.3,
-                    max_output_tokens=2400, **({'thinking_config': types.ThinkingConfig(thinking_level='minimal')} if 'flash' in settings.ETSY_AI_MODEL and settings.ETSY_AI_MODEL.startswith('gemini-3') else {})))
+                    max_output_tokens=1800, **({'thinking_config': types.ThinkingConfig(thinking_budget=0)} if settings.ETSY_AI_MODEL.startswith('gemini-2.5-flash') else {'thinking_config': types.ThinkingConfig(thinking_level='minimal')} if 'flash' in settings.ETSY_AI_MODEL and settings.ETSY_AI_MODEL.startswith('gemini-3') else {})))
+            model_ms = round((time.monotonic() - call_started) * 1000)
             return json.loads(response.text)
         except Exception as error:
             # Expose actionable categories, never raw provider messages or payloads.
@@ -115,7 +120,8 @@ and explain use only when supported by evidence. Avoid guarantees and claims abo
 Suggest at most 13 unique relevant tags, max 20 characters each, using letters, numbers, spaces, hyphens or apostrophes.
 Title max 140 characters. Materials must describe the digital product, not the photographed props.
 Price is an editable estimate in {currency or 'an unspecified shop currency'}; return null when currency is unknown.
-Choose taxonomy_id ONLY from the supplied Etsy categories. Return concise listing copy (100-150 words).
+Choose taxonomy_id ONLY from the supplied Etsy categories. Return concise listing copy (60-90 words), including confirmed pixel dimensions from seller notes.
+Keep the estimated price and QA/testing notes OUT of the title and description.
 Describe materials only as actual file formats, never "instant download" or physical mockup materials.
 Return attributes using English labels and values; omit anything not supported by visual evidence.
 Suggested uses such as T-shirt or Mug refer to what buyers might make, NEVER included physical products.
@@ -161,7 +167,7 @@ Allowed Etsy categories: {json.dumps(candidates)}'''
         }})
         validator = DetailsSerializer(data=data)
         validator.is_valid(raise_exception=True)
-        return {'details': data, 'warnings': suggestion['warnings'], 'category': next(n['name'] for n in nodes if n['id'] == chosen), 'currency': currency, 'model': settings.ETSY_AI_MODEL, 'duration_ms': round((time.monotonic() - started) * 1000)}
+        return {'details': data, 'warnings': suggestion['warnings'], 'category': next(n['name'] for n in nodes if n['id'] == chosen), 'currency': currency, 'model': settings.ETSY_AI_MODEL, 'duration_ms': round((time.monotonic() - started) * 1000), 'model_ms': model_ms}
     except APIException:
         raise
     except Exception as error:

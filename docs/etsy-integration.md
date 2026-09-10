@@ -30,7 +30,7 @@ Połączenie używa OAuth Authorization Code z PKCE S256 i zakresów `shops_r li
 | `ETSY_PRIVATE_BUCKET_NAME` | Osobny, prywatny bucket R2 dla plików produktów, referencji i zdjęć roboczych. |
 | `VIZU_R2_ACCESS_KEY_ID`, `VIZU_R2_SECRET_ACCESS_KEY`, `VIZU_R2_ACCOUNT_ID` | Istniejące poświadczenia R2 z dostępem do nowego prywatnego bucketu. |
 | `VIZU_GOOGLE_API_KEY` | Istniejący klucz Gemini używany do sugestii AI. |
-| `ETSY_AI_MODEL` | Domyślnie `gemini-3.1-flash-lite`; można ustawić zgodny model obsługujący obrazy i JSON Schema. |
+| `ETSY_AI_MODEL` | Domyślnie `gemini-2.5-flash-lite`; można ustawić zgodny model obsługujący obrazy i JSON Schema. |
 | `FRONTEND_URL` | Docelowy adres aplikacji po zakończeniu połączenia sklepu. |
 
 Format nagłówka aplikacji jest zgodny z [aktualnymi wymaganiami żądań Etsy](https://developers.etsy.com/documentation/essentials/requests/). Tokeny OAuth i klucz aplikacji nigdy nie trafiają do frontendu ani odpowiedzi API Vizu.
@@ -135,6 +135,6 @@ Kontrakt API oparto na [oficjalnej specyfikacji OpenAPI](https://www.etsy.com/op
 
 PNG/JPG przesłane jako pliki do sprzedaży są automatycznie dostępne do renderowania; ZIP/PDF wymagają osobnego obrazu referencyjnego. Przyciski zastosowań, formatów i stylów zapisują się w `product_keywords`. Zastosowania (np. T-shirt) służą do rekomendowania szablonów po tagach i nie oznaczają fizycznego produktu w ofercie. Kolejne mockupy są zapisywane i pokazywane w galerii z paskiem postępu. Opcje dodatkowe są domyślnie zwinięte; wymagane atrybuty Etsy pozostają widoczne.
 
-Domyślny model to `gemini-3.1-flash-lite` z minimalnym poziomem thinking, jednym wywołaniem i ograniczeniem odpowiedzi do 2400 tokenów. Według [cennika Google](https://ai.google.dev/gemini-api/docs/pricing) ceny standardowe to 0,25 USD / milion tokenów wejściowych i 1,50 USD / milion tokenów wyjściowych (stan sprawdzony 10 września 2026). Krótszy opis i równoległe przygotowanie obrazów ograniczają koszt oraz czas. Jeśli Railway ma jawne `ETSY_AI_MODEL`, zastępuje ono domyślny model z kodu.
+Domyślny model to `gemini-2.5-flash-lite` z wyłączonym thinking, jednym wywołaniem i ograniczeniem odpowiedzi do 1800 tokenów. Według [cennika Google](https://ai.google.dev/gemini-api/docs/pricing) ceny standardowe to 0,10 USD / milion tokenów wejściowych i 0,40 USD / milion tokenów wyjściowych (stan sprawdzony 10 września 2026). Krótszy opis i równoległe przygotowanie obrazów ograniczają koszt oraz czas. Jeśli Railway ma jawne `ETSY_AI_MODEL`, zastępuje ono domyślny model z kodu.
 
 5 sekund to cel czasowy, nie gwarantowany limit dostawcy. Wynik zapisuje `duration_ms` i nazwę modelu, aby umożliwić pomiary. Kolejka jest sprawdzana co 250 ms, a interfejs odświeża status AI co 700 ms. Przy przekroczeniu czasu usługi wynik nadal jest odbierany; nie przerywamy poprawnej generacji po 5 sekundach.
