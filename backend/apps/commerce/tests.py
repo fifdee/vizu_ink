@@ -381,6 +381,32 @@ class CommerceTests(TestCase):
         self.assertIn('FileNotFoundError', str(logs.output))
         self.assertNotIn('private-filename-and-secret', str(logs.output) + str(failure.exception))
 
+    def test_ai_reports_provider_failure_reason_without_exposing_payloads(self):
+        self.product_assets()
+        for code, expected in [(400, 'request format'), (403, 'denied access'), (404, 'model is unavailable'), (429, 'usage limit'), (503, 'temporarily unavailable')]:
+            with self.subTest(code=code):
+                error = RuntimeError('private-provider-payload')
+                error.code = code
+                client = Mock()
+                client.models.generate_content.side_effect = error
+                with patch('apps.commerce.ai.genai.Client', return_value=client), self.assertLogs('apps.commerce.ai') as logs:
+                    with self.assertRaises(APIException) as failure:
+                        generate_suggestions(self.draft)
+                self.assertIn(expected, str(failure.exception))
+                self.assertIn('listing text', str(failure.exception))
+                self.assertNotIn('private-provider-payload', str(logs.output) + str(failure.exception))
+                client.close.assert_called_once()
+
+    def test_ai_timeout_is_actionable_and_closes_provider_client(self):
+        self.product_assets()
+        client = Mock()
+        client.models.generate_content.side_effect = TimeoutError('private-provider-payload')
+        with patch('apps.commerce.ai.genai.Client', return_value=client), self.assertLogs('apps.commerce.ai'):
+            with self.assertRaises(APIException) as failure:
+                generate_suggestions(self.draft)
+        self.assertIn('did not respond in time', str(failure.exception))
+        client.close.assert_called_once()
+
     def test_completed_listing_can_be_removed_locally_without_deleting_from_etsy(self):
         self.product_assets()
         self.draft.status, self.draft.etsy_listing_id = 'complete', 200

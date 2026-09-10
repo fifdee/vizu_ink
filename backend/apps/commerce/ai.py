@@ -37,10 +37,32 @@ def _generate_suggestions(draft):
     conn = getattr(draft.user, 'etsy_connection', None)
     currency = conn.currency if conn and conn.connected else draft.currency
 
-    def generate(contents, schema):
-        response = client.models.generate_content(model=settings.ETSY_AI_MODEL, contents=contents,
-            config=types.GenerateContentConfig(response_mime_type='application/json', response_json_schema=schema, temperature=0.3))
-        return json.loads(response.text)
+    def generate(contents, schema, stage):
+        try:
+            response = client.models.generate_content(model=settings.ETSY_AI_MODEL, contents=contents,
+                config=types.GenerateContentConfig(response_mime_type='application/json', response_json_schema=schema, temperature=0.3))
+            return json.loads(response.text)
+        except Exception as error:
+            # Expose actionable categories, never raw provider messages or payloads.
+            code = getattr(error, 'code', None)
+            code = code if isinstance(code, int) else None
+            logger.error('AI provider failed for draft %s; stage %s; exception %s; code %s',
+                         draft.pk, stage, type(error).__name__, code)
+            if 'timeout' in type(error).__name__.lower():
+                reason = 'The AI provider did not respond in time. Please try again.'
+            elif code == 429:
+                reason = 'The AI provider usage limit was reached. Try again later or ask the administrator to check the AI quota.'
+            elif code in (401, 403):
+                reason = 'The AI provider denied access. Ask the administrator to check the AI credentials.'
+            elif code == 404:
+                reason = 'The configured AI model is unavailable. Ask the administrator to update the AI model setting.'
+            elif code == 400:
+                reason = 'The AI provider rejected the request format. Please contact support.'
+            elif code and code >= 500:
+                reason = 'The AI provider is temporarily unavailable. Please try again later.'
+            else:
+                reason = 'The AI provider returned an invalid response. Please try again.'
+            raise APIException(f'{reason} Stage: {stage}.') from None
 
     prompt = f'''Help a seller draft an Etsy INSTANT DIGITAL DOWNLOAD listing in language {draft.language}.
 The item sold is ONLY the attached download files, NOT physical objects shown in mockups.
@@ -72,14 +94,14 @@ Seller notes (product data): {json.dumps(draft.product_notes)}'''
     client = genai.Client(api_key=settings.GOOGLE_GEMINI_API_KEY,
                          http_options=types.HttpOptions(timeout=65000, retry_options=types.HttpRetryOptions(attempts=1)))
     try:
-        suggestion = generate(contents, schema)
+        suggestion = generate(contents, schema, 'listing text')
         nodes = taxonomy_nodes()
         chosen = draft.details.get('taxonomy_id')
         if chosen not in {node['id'] for node in nodes}:
             words = set(re.findall(r'[a-z]{3,}', suggestion['category_query'].lower()))
             candidates = sorted(nodes, key=lambda n: sum(word in n['name'].lower() for word in words), reverse=True)[:30]
             selection = generate([f"Select the best Etsy category for this DIGITAL product. Return only a supplied category ID. Product: {suggestion['title']}. Description: {suggestion['description']}. Categories: {json.dumps(candidates)}"],
-                {'type': 'object', 'required': ['taxonomy_id'], 'properties': {'taxonomy_id': {'type': 'integer', 'enum': [n['id'] for n in candidates]}}})
+                {'type': 'object', 'required': ['taxonomy_id'], 'properties': {'taxonomy_id': {'type': 'integer', 'enum': [n['id'] for n in candidates]}}}, 'category selection')
             chosen = selection['taxonomy_id']
             if chosen not in {n['id'] for n in candidates}:
                 raise ValueError('Unknown category')
@@ -90,7 +112,7 @@ Seller notes (product data): {json.dumps(draft.product_notes)}'''
                 {'type': 'object', 'required': ['properties'], 'properties': {'properties': {'type': 'array', 'items': {'type': 'object', 'required': ['property_id', 'value_ids', 'values'], 'properties': {
                     'property_id': {'type': 'integer'}, 'value_ids': {'type': 'array', 'items': {'type': 'integer'}},
                     'values': {'type': 'array', 'items': {'type': 'string'}}, 'scale_id': {'type': 'integer'},
-                }}}}})
+                }}}}}, 'category attributes')
             # Validate suggested entries individually; missing required attributes are left for the seller.
             valid_ids = {p['property_id'] for p in definitions}
             properties = [p for p in result['properties'] if p.get('property_id') in valid_ids]
