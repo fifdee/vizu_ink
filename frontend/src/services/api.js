@@ -13,6 +13,8 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api'
 const api = axios.create({
   baseURL: API_URL,
   headers: {},
+  xsrfCookieName: 'csrftoken',
+  xsrfHeaderName: 'X-CSRFToken',
 })
 
 // Track if we're currently refreshing to prevent multiple refresh calls
@@ -133,4 +135,3 @@ api.interceptors.response.use(
 )
 
 export default api
-

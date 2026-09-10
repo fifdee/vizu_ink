@@ -7,10 +7,19 @@ from django.views.generic import RedirectView
 from django.conf import settings
 from django.conf.urls.static import static
 from django.http import JsonResponse
+from django.middleware.csrf import get_token
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET
 
 from django.contrib.sitemaps.views import sitemap
 from apps.mockups.sitemaps import MockupSitemap
 from apps.mockups.views_seo import robots_txt, template_detail_view, template_directory_view
+
+
+@never_cache
+@require_GET
+def csrf_token(request):
+    return JsonResponse({'csrfToken': get_token(request)})
 
 
 def health_check(request):
@@ -37,6 +46,7 @@ urlpatterns = [
 
     # trigger reload
     path('admin/', admin.site.urls),
+    path('api/auth/csrf/', csrf_token, name='csrf_token'),
     path('api/auth/', include('dj_rest_auth.urls')),
     path('api/auth/registration/', include('dj_rest_auth.registration.urls')),
     path('accounts/', include('allauth.urls')),
@@ -54,4 +64,3 @@ urlpatterns = [
 
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
-

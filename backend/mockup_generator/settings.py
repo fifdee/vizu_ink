@@ -315,6 +315,12 @@ ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
 
 # 3. Przekierowania (Frontend URL)
 FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:5173')
+# The API proxy preserves the backend Host but the browser sends the frontend Origin.
+CSRF_TRUSTED_ORIGINS = config(
+    'CSRF_TRUSTED_ORIGINS',
+    default=FRONTEND_URL.rstrip('/'),
+    cast=lambda value: [origin.strip() for origin in value.split(',') if origin.strip()],
+)
 LOGIN_URL = f'{FRONTEND_URL}/#login'
 ACCOUNT_EMAIL_CONFIRMATION_AUTHENTICATED_REDIRECT_URL = f'{FRONTEND_URL}/'
 ACCOUNT_EMAIL_CONFIRMATION_ANONYMOUS_REDIRECT_URL = f'{FRONTEND_URL}/#login?confirmed=true'

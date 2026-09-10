@@ -5,8 +5,12 @@ import api from './api'
 import { saveAuthData, clearAuthData, getStoredUser } from './authStorage.js'
 
 export const login = async (email, password) => {
-  // Try login (dj-rest-auth uses /login/)
-  const response = await api.post('/auth/login/', { email, password })
+  // An old Django session can survive local sign-out; always bootstrap CSRF.
+  const csrf = await api.get('/auth/csrf/', { withCredentials: true })
+  const response = await api.post('/auth/login/', { email, password }, {
+    withCredentials: true,
+    headers: { 'X-CSRFToken': csrf.data.csrfToken },
+  })
 
   // dj-rest-auth with JWT returns keys directly
   const { access, refresh, user } = response.data
