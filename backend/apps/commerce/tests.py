@@ -348,6 +348,8 @@ class CommerceTests(TestCase):
             self.assertEqual(response.data['etsy_listing_id'], 200)
 
     def test_ai_queue_fills_form_and_preserves_unsuggested_product_facts(self):
+        self.user.profile.role = "community"
+        self.user.profile.save()
         self.product_assets()
         response = self.client.post(f'{self.url}suggest/')
         self.assertEqual(response.status_code, 202)
@@ -364,6 +366,8 @@ class CommerceTests(TestCase):
         self.assertEqual(self.draft.ai_suggestions['details']['title'], 'AI suggestion')
 
     def test_failed_ai_keeps_existing_form_values(self):
+        self.user.profile.role = "community"
+        self.user.profile.save()
         self.product_assets()
         before = self.draft.details.copy()
         self.client.post(f'{self.url}suggest/')
@@ -503,6 +507,8 @@ class CommerceTests(TestCase):
         self.assertFalse(response.data['rights_confirmed'])
 
     def test_download_image_can_be_used_for_ai_without_duplicate_reference(self):
+        self.user.profile.role = "community"
+        self.user.profile.save()
         add_asset(self.draft, image_upload(), 'digital')
         self.assertEqual(self.client.post(f'{self.url}suggest/').status_code, 202)
         client = Mock()
@@ -540,6 +546,40 @@ class CommerceTests(TestCase):
 
     def test_malformed_ids_return_not_found_instead_of_a_server_error(self):
         self.assertEqual(self.client.post('/api/commerce/listings/not-a-uuid/submit/', {}, format='json').status_code, 404)
+
+
+    def test_free_cannot_queue_ai_and_draft_stays_editable(self):
+        self.product_assets()
+        response = self.client.post(f'{self.url}suggest/')
+        self.assertEqual(response.status_code, 403)
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.status, 'editing')
+        self.assertFalse(self.draft.ai_suggestions)
+        self.assertFalse(self.client.get('/api/commerce/etsy/').data['can_use_listing_ai'])
+
+    def test_paid_plans_can_queue_ai_and_expired_plan_cannot(self):
+        self.product_assets()
+        for role in ['community', 'pro', 'admin']:
+            self.user.profile.role = role
+            self.user.profile.save()
+            self.assertEqual(self.client.post(f'{self.url}suggest/').status_code, 202)
+            self.draft.refresh_from_db()
+            self.draft.status = 'editing'
+            self.draft.save()
+        self.user.profile.role = 'pro'
+        self.user.profile.subscription_end_date = timezone.now() - timedelta(days=1)
+        self.user.profile.save()
+        self.assertEqual(self.client.post(f'{self.url}suggest/').status_code, 403)
+
+    def test_downgrade_before_worker_does_not_call_ai(self):
+        self.draft.status = 'analyzing'
+        self.draft.save()
+        with patch('apps.commerce.jobs.generate_suggestions') as generate:
+            process_next_job()
+            generate.assert_not_called()
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.status, 'attention')
+        self.assertIn('Community or PRO', self.draft.error)
 
 
 class EtsyTransportTests(TestCase):

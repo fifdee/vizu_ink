@@ -35,7 +35,7 @@ async function mount(t, data = draftFixture(), overrides = {}, services = {}) {
   const saves = [], submissions = []
   const api = {
     get: async () => copy(saved),
-    status: async () => ({ configured: true, ai_configured: true, storage_ready: true, max_images: 20, shop: { name: 'MyShop', shop_id: 100, currency: 'USD' } }),
+    status: async () => ({ configured: true, ai_configured: true, can_use_listing_ai: true, storage_ready: true, max_images: 20, shop: { name: 'MyShop', shop_id: 100, currency: 'USD' } }),
     taxonomy: async () => [{ id: 7, name: 'Art > Prints' }, { id: 8, name: 'Craft Supplies > Digital' }],
     properties: async () => [],
     asset: async () => new Blob(['image']),
@@ -360,4 +360,18 @@ test('saved 4K preference cannot bypass the current plan', async t => {
   const control = ui.el.querySelector('[data-generator="resolution"]')
   assert.equal(control.value, '2k')
   assert.equal(control.querySelector('[value="4k"]').disabled, true)
+})
+
+
+test('free listing editor disables AI, offers paid plans and keeps manual fields editable', async t => {
+  let calls = 0
+  const { el, click, set } = await mount(t, draftFixture(), {
+    status: async () => ({ configured: true, ai_configured: true, can_use_listing_ai: false }),
+    suggest: async () => { calls++ },
+  })
+  assert.equal(el.querySelector('[data-suggest]').disabled, true)
+  assert.ok(el.querySelector('.commerce-ai-panel a[href="#pricing"]'))
+  await click('[data-suggest]')
+  assert.equal(calls, 0)
+  assert.equal(set('title', 'Manually edited title').disabled, false)
 })

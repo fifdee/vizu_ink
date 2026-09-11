@@ -29,7 +29,7 @@ To przegląd publicznych deklaracji funkcji, nie płatny test wszystkich narzęd
 - Canonical i sitemap wskazują vizu.ink; sitemap zawiera stronę główną i bibliotekę szablonów. Strony szablonów zachowują publiczne adresy `/templates/.../`.
 - Nieistniejące ścieżki zwracają HTTP 404 zamiast kopii strony głównej z HTTP 200. Robots wskazuje publiczną mapę i wyłącza API oraz administrację.
 - Trasy robocze, logowanie i cennik pod fragmentem URL nie są traktowane jak osobne strony docelowe SEO. Ich widok ustawia noindex; główna treść marketingowa jest pod `/`.
-- Gość ma publiczny nagłówek, dostęp do cennika, szablonów i próbnego generatora. Dopiero zapis ofert, AI ofert i połączenie Etsy wymagają konta. Nie pokazujemy gościowi pustego panelu sprzedawcy.
+- Gość ma publiczny nagłówek, dostęp do cennika, szablonów i próbnego generatora. Zapis ofert i połączenie Etsy wymagają konta. AI ofert jest dostępne w planach Community i PRO; Free pozwala uzupełnić treść ręcznie. Nie pokazujemy gościowi pustego panelu sprzedawcy.
 - Po zalogowaniu: Etsy workspace → design tools → account. Menu mobilne jest dialogiem z obsługą klawiatury. Lista szkiców pokazuje rzeczywisty stan połączenia sklepu.
 
 Google zaleca czytelne linki, właściwe statusy HTTP i rozważenie renderowania wstępnego dla aplikacji JS: [JavaScript SEO](https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics). Fragmenty `#...` nie powinny stanowić kanonicznych adresów stron: [canonical](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls).

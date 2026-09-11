@@ -32,7 +32,7 @@ export const Layout = content => {
     header.innerHTML = '<a href="/" aria-label="Vizu home"><img src="/images/logo.webp" alt="Vizu.ink" width="120"></a><nav aria-label="Guest navigation"><a href="/">How Vizu works</a><a href="/templates/">Templates</a><a href="#pricing">Pricing</a><a href="#login">Sign in</a><a class="btn-primary" href="#register">Create account</a></nav>'
     const note = document.createElement('div')
     note.className = 'guest-notice'
-    note.innerHTML = '<strong>Explore Vizu without connecting a shop.</strong> Create an account to save listing drafts, generate listing copy with AI and connect Etsy. <a href="#register">Get started →</a>'
+    note.innerHTML = '<strong>Explore Vizu without connecting a shop.</strong> Create an account to save listing drafts and connect Etsy. Listing AI is included in Community and PRO. <a href="#register">Get started →</a>'
     container.append(header, note, main)
     const footer = document.createElement('footer')
     footer.className = 'guest-footer'

@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException
 
 from .ai import generate_suggestions
+from .entitlements import require_listing_ai
 from .etsy import EtsyClient, EtsyError
 from .models import EtsyConnection, ListingDraft
 from .validation import validate_submission
@@ -117,6 +118,7 @@ def process_next_job():
     draft = ListingDraft.objects.get(pk=candidate.pk)
     try:
         if draft.status == 'analyzing':
+            require_listing_ai(draft.user)
             checkpoint(draft, 'ai')
             draft.ai_suggestions = generate_suggestions(draft)
             draft.details = {**draft.details, **draft.ai_suggestions['details']}
