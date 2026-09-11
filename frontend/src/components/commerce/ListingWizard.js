@@ -218,8 +218,10 @@ export function ListingWizard(id) {
   function detailsStep() {
     const d = draft.details
     const suggested = !draft.error && draft.ai_suggestions?.details
+    const quota = connection.ai_quota
     return `<section class="commerce-ai-panel"><div><p class="commerce-eyebrow">AI LISTING ASSISTANT</p><h2>Start with your design. Refine every detail.</h2><p>AI reads your design references, listing photos and product notes.</p></div><button type="button" class="btn-primary" data-suggest ${!connection.can_use_listing_ai || draft.etsy_listing_id || !connection.ai_configured || !connection.configured ? 'disabled' : ''}>${suggested ? 'Generate again' : 'Suggest listing details'}</button>
-      ${!connection.can_use_listing_ai ? '<p class="commerce-small">Listing AI is included in Community and PRO. <a href="#pricing">Compare paid plans →</a> You can fill in all listing details manually below.</p>' : ''}
+      ${quota?.limit != null ? `<p class="commerce-small" data-ai-quota>Free AI: ${e(quota.remaining)} of ${e(quota.limit)} generations available this month${quota.reserved ? ` · ${e(quota.reserved)} in progress` : ''}. Resets on the first day of each month (UTC). Only successful generations use credits.</p>` : ''}
+      ${!connection.can_use_listing_ai ? '<p class="commerce-small">Your monthly AI credits are unavailable or used up. <a href="#pricing">Compare paid plans →</a> You can still fill in the details manually.</p>' : ''}
       ${!connection.ai_configured || !connection.configured ? '<p class="commerce-small">AI suggestions are awaiting setup. You can fill in all fields below.</p>' : ''}
       ${suggested ? `<div class="commerce-ai-result"><strong>Suggestions are ready to review</strong><p>${e(suggested.title)}</p><p class="commerce-small">${e(draft.ai_suggestions.category)}</p><ul>${(draft.ai_suggestions.warnings || []).map(w => `<li>${e(w)}</li>`).join('')}</ul><p class="commerce-small">New AI suggestions fill the form automatically. Review and edit the fields before sending.</p></div>` : ''}</section>
       <section class="commerce-panel"><h2>Required listing details</h2>${field('title', 'Title', textInput('title', d.title, 'maxlength="140" placeholder="A clear title describing the digital product"'), 'Up to 140 characters.')}
@@ -359,6 +361,9 @@ export function ListingWizard(id) {
         await refresh()
         pollError = ''
         if (previous !== draft.status) {
+          if (previous === 'analyzing') {
+            try { connection = await commerceApi.status() } catch { connection.can_use_listing_ai = false; connection.ai_quota = null }
+          }
           if (draft.status === 'editing' && previous === 'analyzing') {
             draft.step = 3
             try { await fetchProperties() } catch { definitions = [] }

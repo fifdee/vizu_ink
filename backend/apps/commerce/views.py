@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.viewsets import ModelViewSet
 
-from .entitlements import can_use_listing_ai, require_listing_ai
+from .entitlements import can_use_listing_ai, listing_ai_quota, reserve_listing_ai
 from .assets import add_asset
 from .etsy import (EtsyClient, EtsyError, authorization_url, configured, decrypt, digest,
                    encrypt, exchange_token, taxonomy_nodes, taxonomy_properties, token_values)
@@ -66,6 +66,7 @@ def connection(request):
         'configured': configured(), 'ai_configured': bool(settings.GOOGLE_GEMINI_API_KEY), 'storage_ready': storage_ready(),
         'max_images': settings.ETSY_MAX_LISTING_IMAGES,
         'can_use_listing_ai': can_use_listing_ai(request.user),
+        'ai_quota': listing_ai_quota(request.user),
         'shop': {'shop_id': conn.shop_id, 'name': conn.shop_name, 'currency': conn.currency,
                  'url': f'https://www.etsy.com/shop/{conn.shop_name}'} if conn and conn.connected else None,
     })
@@ -264,7 +265,6 @@ class ListingViewSet(ModelViewSet):
 
     @action(detail=True, methods=['post'], throttle_classes=[AIThrottle])
     def suggest(self, request, pk=None):
-        require_listing_ai(request.user)
         with transaction.atomic():
             draft = self.locked_draft()
             self.require_editable(draft)
@@ -274,6 +274,7 @@ class ListingViewSet(ModelViewSet):
                 raise ValidationError('Add a download file and at least one design reference or listing photo.')
             if not configured():
                 raise ValidationError('Etsy must be configured before AI can suggest a valid category and attributes.')
+            reserve_listing_ai(draft)
             draft.status, draft.checkpoint, draft.error = 'analyzing', 'ai', ''
             draft.revision += 1
             draft.save(update_fields=['status', 'checkpoint', 'error', 'revision', 'updated_at'])

@@ -20,7 +20,8 @@ test('workspace menu groups Etsy first, marks nested listings active and escapes
   assert.equal(el.querySelector('aside [aria-current="page"]').textContent, '▤Your listings')
   assert.equal(el.querySelector('footer img'), null)
   assert.ok(!el.textContent.includes('Administration'))
-  dom.window.location.hash = '#shops'; await settle()
+  const changed = new Promise(resolve => dom.window.addEventListener('hashchange', resolve, { once: true }))
+  dom.window.location.hash = '#shops'; await changed
   assert.equal(el.querySelector('aside [aria-current="page"]').getAttribute('href'), '#shops')
 })
 

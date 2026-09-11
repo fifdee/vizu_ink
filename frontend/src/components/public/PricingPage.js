@@ -16,7 +16,7 @@ export const PricingPage = () => {
           Simple, Transparent Pricing
         </h1>
         <p class="text-xl text-slate-600 max-w-2xl mx-auto">
-          Create Etsy digital listings with files and mockups on every plan. Upgrade to Community or PRO for AI-written titles, descriptions, tags and listing details.
+          Create Etsy digital listings with files and mockups on every plan. Start with 10 free AI generations per month for titles, descriptions, tags and listing details. Choose Community or PRO to continue beyond the Free allowance.
         </p>
       </div>
 
@@ -33,7 +33,7 @@ export const PricingPage = () => {
           </div>
           
           <ul class="space-y-3 mb-8 text-slate-600">
-            <li class="font-medium">Etsy digital download listings</li><li>Upload files, create mockups and send Etsy drafts</li><li class="font-medium">Manual listing details · AI not included</li>
+            <li class="font-medium">Etsy digital download listings</li><li>Upload files, create mockups and send Etsy drafts</li><li class="font-medium">10 AI listing generations/month</li>
             <li class="flex items-center">
               <svg class="w-5 h-5 text-green-500 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
               <span class="font-medium">Unlimited mockup generations</span>
@@ -154,12 +154,12 @@ export const PricingPage = () => {
         </div>
       </div>
 
-      <p class="text-center text-slate-600 mb-10">Every plan includes manual listing editing and an Etsy shop connection. You review each draft before publishing in Etsy. Etsy fees are separate. AI suggestions are available on Community and PRO, subject to usage limits.</p>
+      <p class="text-center text-slate-600 mb-10">Every plan includes manual listing editing and an Etsy shop connection. You review each draft before publishing in Etsy. Etsy fees are separate. Free includes 10 successful AI generations per calendar month (UTC). Community and PRO are not subject to this Free allowance; usage rate limits still apply.</p>
 
       <!-- FAQ Section -->
       <div class="max-w-3xl mx-auto pb-16">
         <h2 class="text-2xl font-bold text-slate-900 text-center mb-8">Frequently Asked Questions</h2>
-        <div class="space-y-4"><div class="bg-white rounded-xl p-6 border border-slate-200"><h3 class="font-semibold text-slate-900 mb-2">Can I create Etsy listings on Free?</h3><p class="text-slate-600">Yes. Add your digital files, generate mockups within your plan settings, fill in listing details manually and send a draft to Etsy. AI listing suggestions require Community or PRO. Existing saved details remain editable if you return to Free.</p></div>
+        <div class="space-y-4"><div class="bg-white rounded-xl p-6 border border-slate-200"><h3 class="font-semibold text-slate-900 mb-2">Can I create Etsy listings on Free?</h3><p class="text-slate-600">Yes. Add your digital files, generate mockups within your plan settings, fill in listing details manually and send a draft to Etsy. Free includes 10 successful AI generations each month. Failed requests do not use credits; regenerating a successful result uses another credit. Existing saved details remain editable if you return to Free.</p></div>
           <div class="bg-white rounded-xl p-6 border border-slate-200">
             <h3 class="font-semibold text-slate-900 mb-2">Can I cancel anytime?</h3>
             <p class="text-slate-600">Yes! You can cancel your subscription at any time. Your plan will remain active until the end of the billing period.</p>

@@ -20,7 +20,7 @@ from .ai import generate_suggestions, resolve_attributes
 from .assets import add_asset
 from .etsy import EtsyClient, EtsyError, decrypt, encrypt, request_json
 from .jobs import process_next_job
-from .models import EtsyConnection, ListingDraft, OAuthAttempt
+from .models import EtsyConnection, ListingDraft, OAuthAttempt, ListingAIUsage
 from .validation import validate_properties
 
 KEY = Fernet.generate_key().decode()
@@ -436,17 +436,21 @@ class CommerceTests(TestCase):
     def test_ai_uses_owned_image_bytes_and_valid_category_without_inventing_authorship(self):
         self.product_assets()
         vision = {'title': 'Botanical download', 'description': 'A digital image. No physical product.', 'price': 5.5,
-                  'tags': ['botanical'], 'materials': ['PNG'], 'taxonomy_id': 7, 'warnings': ['Confirm price.'],
+                  'tags': ['botanical'], 'materials': ['SVG'], 'is_supply': True, 'taxonomy_id': 7, 'warnings': ['Confirm price.'],
                   'image_alt_texts': [{'id': str(self.photo.pk), 'text': 'A green square.'}]}
         client = Mock()
         import json
-        client.models.generate_content.return_value = Mock(text=json.dumps(vision))
+        client.models.generate_content.return_value = Mock(text=json.dumps(vision), usage_metadata=Mock(prompt_token_count=4000, candidates_token_count=900, thoughts_token_count=100, total_token_count=5000))
         with patch('apps.commerce.ai.genai.Client', return_value=client), patch('apps.commerce.ai.taxonomy_nodes', return_value=[{'id': 7, 'name': 'Art > Prints'}]), patch('apps.commerce.ai.taxonomy_properties', return_value=[]):
             suggestion = generate_suggestions(self.draft)
         self.assertEqual(suggestion['details']['price'], '5.50')
         self.assertEqual(suggestion['details']['taxonomy_id'], 7)
         self.assertNotIn('who_made', suggestion['details'])
         self.assertNotIn('when_made', suggestion['details'])
+        self.assertNotIn('is_supply', suggestion['details'])
+        self.assertEqual(suggestion['details']['materials'], ['PNG'])
+        self.assertIn(self.digital.name, suggestion['details']['description'])
+        self.assertEqual(set(suggestion['details']['image_alt_texts']), {str(self.photo.pk)})
         contents = client.models.generate_content.call_args.kwargs['contents']
         self.assertEqual(sum(hasattr(part, 'inline_data') for part in contents), 2)
         self.assertIn('NOT physical objects', contents[0])
@@ -454,6 +458,8 @@ class CommerceTests(TestCase):
         client.close.assert_called_once()
         self.assertEqual(client.models.generate_content.call_count, 1)
         self.assertGreaterEqual(suggestion['duration_ms'], 0)
+        self.assertEqual(suggestion['usage']['prompt_token_count'], 4000)
+        self.assertEqual(suggestion['usage']['thoughts_token_count'], 100)
 
     @override_settings(ETSY_API_KEY='')
     def test_unconfigured_worker_does_not_claim_or_modify_jobs(self):
@@ -548,38 +554,85 @@ class CommerceTests(TestCase):
         self.assertEqual(self.client.post('/api/commerce/listings/not-a-uuid/submit/', {}, format='json').status_code, 404)
 
 
-    def test_free_cannot_queue_ai_and_draft_stays_editable(self):
+    def test_free_can_use_ten_successful_generations_then_is_blocked(self):
         self.product_assets()
-        response = self.client.post(f'{self.url}suggest/')
-        self.assertEqual(response.status_code, 403)
+        with patch('apps.commerce.jobs.generate_suggestions', return_value={'details': {'title': 'Valid AI title'}}):
+            for _ in range(10):
+                cache.clear()
+                self.assertEqual(self.client.post(f'{self.url}suggest/').status_code, 202)
+                process_next_job()
+        quota = self.client.get('/api/commerce/etsy/').data['ai_quota']
+        self.assertEqual(quota['used'], 10)
+        self.assertEqual(quota['remaining'], 0)
+        cache.clear()
+        self.assertEqual(self.client.post(f'{self.url}suggest/').status_code, 403)
         self.draft.refresh_from_db()
         self.assertEqual(self.draft.status, 'editing')
-        self.assertFalse(self.draft.ai_suggestions)
-        self.assertFalse(self.client.get('/api/commerce/etsy/').data['can_use_listing_ai'])
+        response = self.client.patch(self.url, {'revision': self.draft.revision, 'details': {'title': 'Manual title'}}, format='json')
+        self.assertEqual(response.status_code, 200)
 
-    def test_paid_plans_can_queue_ai_and_expired_plan_cannot(self):
+    def test_reservations_across_drafts_prevent_exceeding_ten(self):
+        from .entitlements import reserve_listing_ai, listing_ai_quota
+        for _ in range(9):
+            ListingAIUsage.objects.create(user=self.user, month=timezone.now().date().replace(day=1), status='succeeded')
+        reserve_listing_ai(self.draft)
+        reserve_listing_ai(self.draft)  # Idempotent for the same queued job.
+        self.assertEqual(listing_ai_quota(self.user)['reserved'], 1)
+        another = ListingDraft.objects.create(user=self.user)
+        with self.assertRaises(APIException):
+            reserve_listing_ai(another)
+
+    def test_failed_ai_refunds_reservation(self):
         self.product_assets()
+        self.assertEqual(self.client.post(f'{self.url}suggest/').status_code, 202)
+        with patch('apps.commerce.jobs.generate_suggestions', side_effect=APIException('Provider unavailable')):
+            process_next_job()
+        quota = self.client.get('/api/commerce/etsy/').data['ai_quota']
+        self.assertEqual(quota['remaining'], 10)
+        self.assertEqual(quota['used'], 0)
+        self.assertEqual(quota['reserved'], 0)
+
+    def test_month_reset_and_deleting_drafts_does_not_refund_usage(self):
+        from .entitlements import listing_ai_quota
+        month = timezone.now().date().replace(day=1)
+        ListingAIUsage.objects.create(user=self.user, draft=self.draft, month=month, status='succeeded')
+        ListingAIUsage.objects.create(user=self.user, month=month - timedelta(days=1), status='succeeded')
+        self.draft.delete()
+        self.assertEqual(listing_ai_quota(self.user)['used'], 1)
+        self.assertEqual(listing_ai_quota(self.user)['remaining'], 9)
+        with patch('apps.commerce.entitlements.timezone.now', return_value=timezone.now() + timedelta(days=32)):
+            self.assertEqual(listing_ai_quota(self.user)['remaining'], 10)
+
+    def test_paid_plans_are_not_limited_by_free_quota_and_expiry_restores_free_limit(self):
+        from .entitlements import can_use_listing_ai
+        for _ in range(10):
+            ListingAIUsage.objects.create(user=self.user, month=timezone.now().date().replace(day=1), status='succeeded')
         for role in ['community', 'pro', 'admin']:
             self.user.profile.role = role
             self.user.profile.save()
-            self.assertEqual(self.client.post(f'{self.url}suggest/').status_code, 202)
-            self.draft.refresh_from_db()
-            self.draft.status = 'editing'
-            self.draft.save()
+            self.assertTrue(can_use_listing_ai(self.user))
         self.user.profile.role = 'pro'
         self.user.profile.subscription_end_date = timezone.now() - timedelta(days=1)
         self.user.profile.save()
-        self.assertEqual(self.client.post(f'{self.url}suggest/').status_code, 403)
+        self.assertFalse(can_use_listing_ai(self.user))
 
-    def test_downgrade_before_worker_does_not_call_ai(self):
+    def test_stale_worker_releases_credit(self):
+        from .entitlements import reserve_listing_ai, listing_ai_quota
+        reserve_listing_ai(self.draft)
+        self.draft.status = 'analyzing'
+        self.draft.locked_at = timezone.now() - timedelta(minutes=11)
+        self.draft.save()
+        process_next_job()
+        self.assertEqual(listing_ai_quota(self.user)['remaining'], 10)
+
+    def test_worker_cannot_bypass_exhausted_quota(self):
+        for _ in range(10):
+            ListingAIUsage.objects.create(user=self.user, month=timezone.now().date().replace(day=1), status='succeeded')
         self.draft.status = 'analyzing'
         self.draft.save()
         with patch('apps.commerce.jobs.generate_suggestions') as generate:
             process_next_job()
             generate.assert_not_called()
-        self.draft.refresh_from_db()
-        self.assertEqual(self.draft.status, 'attention')
-        self.assertIn('Community or PRO', self.draft.error)
 
 
 class EtsyTransportTests(TestCase):

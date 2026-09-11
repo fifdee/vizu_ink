@@ -74,3 +74,16 @@ class ListingAsset(models.Model):
 
     class Meta:
         ordering = ['rank', 'created_at']
+
+
+class ListingAIUsage(models.Model):
+    """A durable reservation; deleting a draft never restores spent credits."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    draft = models.ForeignKey(ListingDraft, null=True, on_delete=models.SET_NULL)
+    month = models.DateField(db_index=True)
+    status = models.CharField(max_length=12, default='reserved')
+    metrics = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['user', 'month', 'status'], name='commerce_ai_month_status')]

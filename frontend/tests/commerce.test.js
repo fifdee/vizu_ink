@@ -363,15 +363,25 @@ test('saved 4K preference cannot bypass the current plan', async t => {
 })
 
 
-test('free listing editor disables AI, offers paid plans and keeps manual fields editable', async t => {
+test('exhausted free allowance disables AI, offers paid plans and keeps manual fields editable', async t => {
   let calls = 0
   const { el, click, set } = await mount(t, draftFixture(), {
-    status: async () => ({ configured: true, ai_configured: true, can_use_listing_ai: false }),
+    status: async () => ({ configured: true, ai_configured: true, can_use_listing_ai: false, ai_quota: { limit: 10, remaining: 0, used: 10, reserved: 0 } }),
     suggest: async () => { calls++ },
   })
   assert.equal(el.querySelector('[data-suggest]').disabled, true)
+  assert.match(el.querySelector('[data-ai-quota]').textContent, /0 of 10/)
   assert.ok(el.querySelector('.commerce-ai-panel a[href="#pricing"]'))
   await click('[data-suggest]')
   assert.equal(calls, 0)
   assert.equal(set('title', 'Manually edited title').disabled, false)
+})
+
+
+test('free allowance shows available AI credits and enables generation', async t => {
+  const { el } = await mount(t, draftFixture(), {
+    status: async () => ({ configured: true, ai_configured: true, can_use_listing_ai: true, ai_quota: { limit: 10, remaining: 7, used: 3, reserved: 0 } }),
+  })
+  assert.equal(el.querySelector('[data-suggest]').disabled, false)
+  assert.match(el.querySelector('[data-ai-quota]').textContent, /7 of 10/)
 })

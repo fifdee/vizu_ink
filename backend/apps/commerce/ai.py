@@ -16,6 +16,18 @@ from .validation import DetailsSerializer, validate_properties
 
 logger = logging.getLogger(__name__)
 
+# Factual text follows the listing language; filenames remain unchanged.
+DELIVERY_TEXT = {
+    'en': ('Download files', 'Digital download only; no physical product is included.', 'Confirm the contents and specifications of the ZIP/PDF with the seller before purchase.'),
+    'pl': ('Pliki do pobrania', 'Produkt wyłącznie cyfrowy; produkt fizyczny nie jest dołączony.', 'Przed zakupem potwierdź u sprzedawcy zawartość i specyfikację pliku ZIP/PDF.'),
+    'de': ('Download-Dateien', 'Nur digitaler Download; kein physisches Produkt enthalten.', 'Bestätigen Sie vor dem Kauf den Inhalt und die Spezifikationen der ZIP/PDF-Datei beim Verkäufer.'),
+    'fr': ('Fichiers à télécharger', 'Téléchargement numérique uniquement ; aucun produit physique inclus.', 'Confirmez le contenu et les caractéristiques du ZIP/PDF auprès du vendeur avant achat.'),
+    'es': ('Archivos de descarga', 'Solo descarga digital; no se incluye ningún producto físico.', 'Confirma el contenido y las especificaciones del ZIP/PDF con el vendedor antes de comprar.'),
+    'it': ('File da scaricare', 'Solo download digitale; nessun prodotto fisico incluso.', 'Conferma il contenuto e le specifiche dello ZIP/PDF con il venditore prima di acquistare.'),
+    'nl': ('Downloadbestanden', 'Alleen digitale download; geen fysiek product inbegrepen.', 'Bevestig vóór aankoop de inhoud en specificaties van het ZIP/PDF-bestand bij de verkoper.'),
+    'pt': ('Arquivos para download', 'Apenas download digital; nenhum produto físico incluído.', 'Confirme o conteúdo e as especificações do ZIP/PDF com o vendedor antes da compra.'),
+}
+
 
 def category_candidates(nodes, evidence, selected=None):
     selected_node = next((n for n in nodes if n['id'] == selected), None)
@@ -65,7 +77,9 @@ def _generate_suggestions(draft):
     photos = list(draft.assets.filter(kind='image')[:2])
     if not references and not photos:
         raise APIException('Add a design reference or a listing photo before requesting AI suggestions.')
-    files = [{'name': a.name, 'bytes': a.size} for a in draft.assets.filter(kind='digital')]
+    downloads = list(draft.assets.filter(kind='digital'))
+    files = [{'name': a.name, 'bytes': a.size} for a in downloads]
+    opaque_download = any(a.content_type in ('application/zip', 'application/x-zip-compressed', 'application/pdf') for a in downloads)
     conn = getattr(draft.user, 'etsy_connection', None)
     currency = conn.currency if conn and conn.connected else draft.currency
 
@@ -81,15 +95,19 @@ def _generate_suggestions(draft):
         raise APIException('Etsy categories are unavailable. Try again shortly.')
 
     model_ms = 0
+    usage = {}
 
     def generate(contents, schema, stage):
-        nonlocal model_ms
+        nonlocal model_ms, usage
         call_started = time.monotonic()
         try:
             response = client.models.generate_content(model=settings.ETSY_AI_MODEL, contents=contents,
                 config=types.GenerateContentConfig(response_mime_type='application/json', response_json_schema=schema, temperature=0.3,
                     max_output_tokens=1800, **({'thinking_config': types.ThinkingConfig(thinking_budget=0)} if settings.ETSY_AI_MODEL.startswith('gemini-2.5-flash') else {'thinking_config': types.ThinkingConfig(thinking_level='minimal')} if 'flash' in settings.ETSY_AI_MODEL and settings.ETSY_AI_MODEL.startswith('gemini-3') else {})))
             model_ms = round((time.monotonic() - call_started) * 1000)
+            meta = response.usage_metadata
+            if meta:
+                usage = {name: value for name in ('prompt_token_count', 'candidates_token_count', 'thoughts_token_count', 'total_token_count') if isinstance(value := getattr(meta, name, None), int)}
             return json.loads(response.text)
         except Exception as error:
             # Expose actionable categories, never raw provider messages or payloads.
@@ -129,7 +147,9 @@ Keep the estimated price and QA/testing notes OUT of the title and description.
 Describe materials only as actual file formats, never "instant download" or physical mockup materials.
 Return attributes using English labels and values; omit anything not supported by visual evidence.
 Suggested uses such as T-shirt or Mug refer to what buyers might make, NEVER included physical products.
-Do not set is_supply unless the design is explicitly offered as a reusable crafting asset.
+Whether the product is a craft supply is a seller-confirmed fact. Do not infer or return is_supply.
+Alt text is required for EVERY supplied listing photo; copy its ID exactly.
+For ZIP/PDF with unconfirmed contents, the description must ONLY describe the visible preview, starting with "The preview shows". Never assert the archive contains the preview artwork. Download facts will be added separately.
 Include short warnings for uncertain claims and the price estimate. Return alt text keyed by supplied photo UUID.
 Files: {json.dumps(files)}
 Seller notes (product data): {json.dumps(draft.product_notes)}
@@ -138,14 +158,14 @@ Allowed Etsy categories: {json.dumps(candidates)}'''
     contents = [prompt]
     for asset, data in zip(images, image_data):
         contents += [f'{asset.kind}: {asset.id} ({asset.name})', types.Part.from_bytes(data=data, mime_type='image/jpeg')]
-    schema = {'type': 'object', 'required': ['title', 'description', 'tags', 'taxonomy_id', 'warnings'], 'properties': {
+    schema = {'type': 'object', 'required': ['title', 'description', 'tags', 'taxonomy_id', 'warnings', 'image_alt_texts', 'price'], 'properties': {
         'title': {'type': 'string', 'maxLength': 140}, 'description': {'type': 'string', 'maxLength': 1800},
         'tags': {'type': 'array', 'maxItems': 13, 'items': {'type': 'string', 'maxLength': 20}},
         'materials': {'type': 'array', 'maxItems': 13, 'items': {'type': 'string', 'maxLength': 45}},
         'price': {'type': ['number', 'null'], 'minimum': 0.2, 'maximum': 50000},
-        'is_supply': {'type': 'boolean'}, 'taxonomy_id': {'type': 'integer', 'enum': [n['id'] for n in candidates]},
+        'taxonomy_id': {'type': 'integer', 'enum': [n['id'] for n in candidates]},
         'attributes': {'type': 'object', 'properties': {name: {'type': 'array', 'maxItems': 3, 'items': {'type': 'string'}} for name in ('Primary color', 'Secondary color', 'Orientation', 'Subject', 'Room', 'Aspect ratio')}},
-        'image_alt_texts': {'type': 'array', 'items': {'type': 'object', 'required': ['id', 'text'], 'properties': {'id': {'type': 'string'}, 'text': {'type': 'string', 'maxLength': 500}}}},
+        'image_alt_texts': {'type': 'array', 'minItems': len(photos), 'maxItems': len(photos), 'items': {'type': 'object', 'required': ['id', 'text'], 'properties': {'id': {'type': 'string', **({'enum': [str(a.id) for a in photos]} if photos else {})}, 'text': {'type': 'string', 'maxLength': 500}}}},
         'warnings': {'type': 'array', 'maxItems': 8, 'items': {'type': 'string'}},
     }}
     client = genai.Client(api_key=settings.GOOGLE_GEMINI_API_KEY,
@@ -161,7 +181,17 @@ Allowed Etsy categories: {json.dumps(candidates)}'''
         properties = validate_properties(chosen, properties, require_all=False)
         if any(p.get('is_required') and p['property_id'] not in {v['property_id'] for v in properties} for p in definitions):
             suggestion['warnings'].append('Confirm the required category attributes before sending.')
-        data = {k: suggestion[k] for k in ('title', 'description', 'tags', 'materials', 'price', 'is_supply') if k in suggestion}
+        data = {k: suggestion[k] for k in ('title', 'description', 'tags', 'materials', 'price') if k in suggestion}
+        # Include verified delivery facts even when the model omits them.
+        filenames = ', '.join(a.name for a in downloads)
+        label, digital_notice, archive_notice = DELIVERY_TEXT.get(draft.language, DELIVERY_TEXT['en'])
+        manifest = f'{label}: {filenames}. {digital_notice}'
+        if opaque_download:
+            data['description'] = manifest + '\n\n' + data['description'] + '\n\n' + archive_notice
+        elif any(a.name not in data['description'] for a in downloads):
+            data['description'] += '\n\n' + manifest
+        formats = list(dict.fromkeys(a.name.rsplit('.', 1)[-1].upper() for a in downloads if '.' in a.name))
+        data['materials'] = formats
         if data.get('price') is not None:
             data['price'] = f"{float(data['price']):.2f}"
         data.update({'taxonomy_id': chosen, 'properties': properties, 'image_alt_texts': {
@@ -169,7 +199,7 @@ Allowed Etsy categories: {json.dumps(candidates)}'''
         }})
         validator = DetailsSerializer(data=data)
         validator.is_valid(raise_exception=True)
-        return {'details': data, 'warnings': suggestion['warnings'], 'category': next(n['name'] for n in nodes if n['id'] == chosen), 'currency': currency, 'model': settings.ETSY_AI_MODEL, 'duration_ms': round((time.monotonic() - started) * 1000), 'model_ms': model_ms}
+        return {'details': data, 'warnings': suggestion['warnings'], 'category': next(n['name'] for n in nodes if n['id'] == chosen), 'currency': currency, 'model': settings.ETSY_AI_MODEL, 'duration_ms': round((time.monotonic() - started) * 1000), 'model_ms': model_ms, 'usage': usage}
     except APIException:
         raise
     except Exception as error:

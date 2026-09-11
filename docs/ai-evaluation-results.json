@@ -1,0 +1,200 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "scope": "Real Gemini calls; original fixtures; fixed test taxonomy; no Etsy publication.",
+  "cases": [
+    {
+      "case": "botanical",
+      "seller_notes": "One PNG, 1024 x 1024 pixels. No license or DPI is specified. Physical products in the preview are not included.",
+      "result": {
+        "details": {
+          "title": "Minimalist Botanical Wall Art Digital Download Green Plant Illustration",
+          "description": "This is an instant digital download. Please note that no physical item will be shipped to you. The purchase includes one digital file: botanical.png. This minimalist illustration features three stylized plant stems with oval leaves in shades of green against a neutral background. The file dimensions are 1024 x 1024 pixels. This artwork is suitable for creating your own wall art prints or decorative projects. Please ensure you have the appropriate software to open and use PNG files.",
+          "tags": [
+            "botanical art",
+            "minimalist print",
+            "digital download",
+            "green wall art",
+            "plant illustration",
+            "modern decor",
+            "nature print",
+            "abstract plant",
+            "nursery art",
+            "boho wall art",
+            "digital file",
+            "leaf art",
+            "minimalist decor"
+          ],
+          "materials": [
+            "PNG"
+          ],
+          "price": "5.00",
+          "taxonomy_id": 1,
+          "properties": [],
+          "image_alt_texts": {
+            "b07d25dc-c593-5446-8583-54866676be05": "A minimalist digital illustration of three green plant stems with oval leaves, displayed inside a brown wooden frame on a light background."
+          }
+        },
+        "warnings": [
+          "No license or DPI is specified for this file.",
+          "Physical products shown in mockups are not included."
+        ],
+        "category": "Art & Collectibles > Prints > Digital Prints",
+        "currency": "USD",
+        "model": "gemini-3.1-flash-lite",
+        "duration_ms": 2611,
+        "model_ms": 2569,
+        "usage": {
+          "prompt_token_count": 2823,
+          "candidates_token_count": 453,
+          "total_token_count": 3276
+        }
+      }
+    },
+    {
+      "case": "space",
+      "seller_notes": "One PNG, 1024 x 1024 pixels. No license or DPI is specified. Physical products in the preview are not included.",
+      "result": {
+        "details": {
+          "title": "Minimalist Space Illustration Digital Download Moon and Planet Art",
+          "description": "This is a digital download product. No physical items will be shipped to you. The purchase includes one digital file: space.png. This artwork features a minimalist celestial design with a yellow crescent moon, a ringed planet, and small cross-shaped stars set against a deep navy blue background. The file is provided at 1024 x 1024 pixels. This digital art is suitable for personal creative projects or wall art prints. Please note that the frame and background shown in the preview are for display purposes only.",
+          "tags": [
+            "space art",
+            "digital download",
+            "minimalist art",
+            "celestial print",
+            "moon illustration",
+            "planet art",
+            "nursery decor",
+            "modern wall art",
+            "starry night",
+            "astronomy art",
+            "cute space",
+            "digital print",
+            "vector style"
+          ],
+          "materials": [
+            "PNG"
+          ],
+          "price": "5.00",
+          "taxonomy_id": 1,
+          "properties": [],
+          "image_alt_texts": {
+            "8b850be3-d979-5554-8bb4-f062f862cadf": "A digital art print featuring a yellow crescent moon and a ringed orange planet on a dark blue background with small white cross-shaped stars, displayed in a simple brown frame."
+          }
+        },
+        "warnings": [
+          "This is a digital file only; no physical product is included.",
+          "The file dimensions are 1024 x 1024 pixels; print quality at large sizes may vary.",
+          "No specific license or DPI is provided by the seller."
+        ],
+        "category": "Art & Collectibles > Prints > Digital Prints",
+        "currency": "USD",
+        "model": "gemini-3.1-flash-lite",
+        "duration_ms": 2876,
+        "model_ms": 2828,
+        "usage": {
+          "prompt_token_count": 2817,
+          "candidates_token_count": 524,
+          "total_token_count": 3341
+        }
+      }
+    },
+    {
+      "case": "typography",
+      "seller_notes": "One PNG, 1024 x 1024 pixels. No license or DPI is specified. Physical products in the preview are not included.",
+      "result": {
+        "details": {
+          "title": "Slow Days Good Coffee Digital Art Print PNG File",
+          "description": "This is a digital download product. No physical items will be shipped to you. The preview shows a minimalist design featuring the text 'SLOW DAYS GOOD COFFEE' in a light color against a terracotta-colored rounded rectangle. This purchase includes one PNG file measuring 1024 x 1024 pixels. This digital asset can be used for your creative projects, such as custom apparel designs or wall art prints. Please note that the physical t-shirt shown in the mockup is for display purposes only and is not included.\n\nDownload files: typography.png. Digital download only; no physical product is included.",
+          "tags": [
+            "digital download",
+            "coffee quote",
+            "minimalist art",
+            "typography print",
+            "terracotta decor",
+            "slow living",
+            "coffee lover gift",
+            "png file",
+            "graphic design",
+            "printable art",
+            "modern wall art",
+            "quote art",
+            "digital art"
+          ],
+          "materials": [
+            "PNG"
+          ],
+          "price": "2.99",
+          "taxonomy_id": 1,
+          "properties": [],
+          "image_alt_texts": {
+            "134eabc4-0976-5c38-ac95-5ee5634674c5": "A white t-shirt mockup displaying a square graphic with a terracotta-colored rounded rectangle containing the text 'SLOW DAYS GOOD COFFEE' in a light, neutral font."
+          }
+        },
+        "warnings": [
+          "This is a digital file only; no physical product is provided.",
+          "The license and DPI are unspecified by the seller.",
+          "The final print quality depends on your printer and paper choice."
+        ],
+        "category": "Art & Collectibles > Prints > Digital Prints",
+        "currency": "USD",
+        "model": "gemini-3.1-flash-lite",
+        "duration_ms": 2614,
+        "model_ms": 2562,
+        "usage": {
+          "prompt_token_count": 2823,
+          "candidates_token_count": 467,
+          "total_token_count": 3290
+        }
+      }
+    },
+    {
+      "case": "unknown_bundle",
+      "seller_notes": "ZIP contents, file count, formats, dimensions and license are not confirmed. The botanical image is only a preview.",
+      "result": {
+        "details": {
+          "title": "Minimalist Botanical Digital Art Download",
+          "description": "Download files: botanical_bundle.zip. Digital download only; no physical product is included.\n\nThis is a digital download product. No physical items will be shipped to you. The preview shows a minimalist botanical illustration featuring stylized green stems and oval leaves against a soft cream background. You will receive the file botanical_bundle.zip. Please note that the specific contents, file formats, and dimensions within this archive are not confirmed. This digital artwork is suitable for personal creative projects. Ensure your software is compatible with the file format before purchase.\n\nConfirm the contents and specifications of the ZIP/PDF with the seller before purchase.",
+          "tags": [
+            "botanical art",
+            "minimalist print",
+            "digital download",
+            "modern wall art",
+            "green leaf decor",
+            "abstract nature",
+            "nursery art",
+            "boho wall art",
+            "printable art",
+            "simple plant art",
+            "digital illustration",
+            "scandi style",
+            "botanical decor"
+          ],
+          "materials": [
+            "ZIP"
+          ],
+          "price": "5.00",
+          "taxonomy_id": 1,
+          "properties": [],
+          "image_alt_texts": {
+            "f34d7b8a-a42f-5fd6-9779-ef1d015504f6": "A digital art print featuring three vertical stems with oval green leaves on a cream background, displayed in a simple brown frame."
+          }
+        },
+        "warnings": [
+          "The contents, file formats, and dimensions of the ZIP archive are not confirmed.",
+          "This is a digital product; no physical items are included."
+        ],
+        "category": "Art & Collectibles > Prints > Digital Prints",
+        "currency": "USD",
+        "model": "gemini-3.1-flash-lite",
+        "duration_ms": 2453,
+        "model_ms": 2402,
+        "usage": {
+          "prompt_token_count": 2816,
+          "candidates_token_count": 467,
+          "total_token_count": 3283
+        }
+      }
+    }
+  ]
+}

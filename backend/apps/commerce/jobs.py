@@ -7,9 +7,9 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException
 
 from .ai import generate_suggestions
-from .entitlements import require_listing_ai
+from .entitlements import reserve_listing_ai
 from .etsy import EtsyClient, EtsyError
-from .models import EtsyConnection, ListingDraft
+from .models import EtsyConnection, ListingDraft, ListingAIUsage
 from .validation import validate_submission
 
 logger = logging.getLogger(__name__)
@@ -108,17 +108,21 @@ def send_listing(draft):
 def process_next_job():
     cutoff = timezone.now() - timedelta(minutes=10)
     # Never re-run an abandoned mutation automatically: its outcome may be unknown.
-    ListingDraft.objects.filter(status__in=['submitting', 'analyzing'], locked_at__lt=cutoff).update(
-        status='uncertain', error='The worker stopped before confirming completion. Review the saved progress before resuming.', locked_at=None)
+    with transaction.atomic():
+        stale = list(ListingDraft.objects.select_for_update().filter(status__in=['submitting', 'analyzing'], locked_at__lt=cutoff).values_list('pk', flat=True))
+        ListingAIUsage.objects.filter(draft_id__in=stale, status='reserved').update(status='released')
+        ListingDraft.objects.filter(pk__in=stale).update(status='uncertain', error='The worker stopped before confirming completion. Review the saved progress before resuming.', locked_at=None)
     candidate = ListingDraft.objects.filter(status__in=['submitting', 'analyzing'], locked_at=None).order_by('updated_at').first()
     if not candidate:
         return False
     if not ListingDraft.objects.filter(pk=candidate.pk, status=candidate.status, locked_at=None).update(locked_at=timezone.now()):
         return True  # Another worker won the claim.
     draft = ListingDraft.objects.get(pk=candidate.pk)
+    reservation = None
+    ai_succeeded = False
     try:
         if draft.status == 'analyzing':
-            require_listing_ai(draft.user)
+            reservation = reserve_listing_ai(draft)
             checkpoint(draft, 'ai')
             draft.ai_suggestions = generate_suggestions(draft)
             draft.details = {**draft.details, **draft.ai_suggestions['details']}
@@ -127,6 +131,7 @@ def process_next_job():
             draft.rights_confirmed = False
             draft.status = 'editing'
             draft.error = ''
+            ai_succeeded = True
         else:
             send_listing(draft)
             draft.status = 'complete'
@@ -145,6 +150,10 @@ def process_next_job():
         draft.error = 'The operation stopped unexpectedly. Review the saved progress before resuming.'
     finally:
         with transaction.atomic():
+            if reservation:
+                reservation.status = 'succeeded' if ai_succeeded else 'released'
+                reservation.metrics = {k: draft.ai_suggestions[k] for k in ('model', 'duration_ms', 'model_ms', 'usage') if k in draft.ai_suggestions} if ai_succeeded else {}
+                reservation.save(update_fields=['status', 'metrics'])
             draft.locked_at = None
             draft.revision += 1
             draft.save(update_fields=['status', 'error', 'checkpoint', 'locked_at', 'revision', 'ai_suggestions', 'details', 'title', 'step', 'rights_confirmed', 'updated_at'])
