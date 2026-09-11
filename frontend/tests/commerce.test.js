@@ -435,3 +435,40 @@ test('video generation failure preserves files and returns to gallery with an op
  assert.equal(ui.saved().step,4)
  assert.equal(ui.el.querySelector('video'),null)
 })
+
+test('favorites filter persists across pagination and uses clean product thumbnails', async t => {
+  const data = draftFixture(); data.step = 2
+  const queries = []
+  const ui = await mount(t, data, {}, { getPublicMockups: async params => {
+    queries.push(params)
+    const id = params.favorites_only ? params.page + 100 : 1
+    return { results: [{ id, tags: ['shirt'], thumbnail_url: `clean-${id}.jpg`, preview_thumbnail_url: 'vizu-logo.jpg', base_image_url: 'base.jpg' }], next: params.favorites_only && params.page < 3 ? '/next' : null }
+  } })
+  assert.equal(ui.el.querySelector('[data-templates] img').getAttribute('src'), 'clean-1.jpg')
+  await ui.click('[data-template-filter="favorites"]')
+  assert.equal(ui.el.querySelector('[data-template-filter="favorites"]').getAttribute('aria-pressed'), 'true')
+  assert.ok(ui.el.querySelector('[data-template="101"]'))
+  assert.equal(ui.el.querySelector('[data-template="1"]'), null)
+  await ui.click('[data-more-templates]')
+  assert.ok(ui.el.querySelector('[data-more-templates]'))
+  await ui.click('[data-more-templates]')
+  assert.equal(ui.el.querySelectorAll('[data-template]').length, 3)
+  assert.deepEqual(queries.filter(q => q.favorites_only).map(q => q.page), [1, 2, 3])
+  assert.equal(ui.el.querySelector('[data-more-templates]'), null)
+  await ui.click('[data-template-filter="all"]')
+  assert.ok(ui.el.querySelector('[data-template="1"]'))
+  assert.equal(queries.at(-1).include_mine, 'true')
+  assert.equal(queries.at(-1).favorites_only, undefined)
+})
+
+test('late suggestions cannot replace favorites and missing thumbnails use the blank base photo', async t => {
+  const data = draftFixture(); data.step = 2
+  let release
+  const suggestions = new Promise(resolve => { release = resolve })
+  const ui = await mount(t, data, {}, { getPublicMockups: params => params.favorites_only ? Promise.resolve({ results: [{ id: 44, base_image_url: 'blank-shirt.jpg', preview_thumbnail_url: 'logo.jpg' }], next: null }) : suggestions })
+  await ui.click('[data-template-filter="favorites"]')
+  release({ results: [{ id: 99, thumbnail_url: 'old.jpg' }] }); await settle()
+  assert.ok(ui.el.querySelector('[data-template="44"]'))
+  assert.equal(ui.el.querySelector('[data-template="99"]'), null)
+  assert.equal(ui.el.querySelector('[data-templates] img').getAttribute('src'), 'blank-shirt.jpg')
+})

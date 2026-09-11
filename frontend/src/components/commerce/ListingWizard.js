@@ -24,6 +24,8 @@ export function ListingWizard(id) {
   let busy = false, disposed = false, dirty = false, pollTimer, renderNumber = 0
   const selectedTemplates = new Set(), assetUrls = new Map()
   let generatorOptions = loadGeneratorOptions(), subscription = { can_generate_4k: false, has_watermark: true }, previewDialog = null
+  let templateFilter = 'all', templateRequest = 0
+  const templatesKey = () => JSON.stringify([templateFilter, templateQueries(draft)])
   let templateLoading = false, templateKey = null, generation = null, operation = null, progressDialog = null, pollError = ''
   const alive = () => !disposed
   const locked = () => ['submitting', 'analyzing', 'uncertain', 'complete'].includes(draft.status) || (draft.status === 'attention' && Boolean(draft.etsy_listing_id))
@@ -265,7 +267,7 @@ export function ListingWizard(id) {
   function photosStep() {
     return `${generationProgress()}${videoPanel()}<section class="commerce-panel"><div class="commerce-section-heading"><div><h2>Build your listing gallery</h2><p class="commerce-muted">Show how the design looks in context. Buyers receive only your digital files.</p></div><span class="commerce-badge">${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images} photos</span></div>${assetCards('image')}${uploadControl('image', 'Add your own listing photos', 'image/png,image/jpeg,image/webp', 'Upload finished photos, or generate mockups below.')}</section>
       <section class="commerce-panel"><h2>Create mockups from your design</h2>${designAssets(draft.assets).length ? assetCards('design') : '<p class="commerce-muted">Upload PNG, JPG, SVG or a ZIP containing images in step 1 to generate mockups.</p>'}
-        <div class="commerce-template-toolbar"><h3>Suggested mockup templates</h3><button type="button" class="btn-secondary" data-load-templates>Browse templates</button></div>
+        <div class="commerce-template-toolbar"><h3>Mockup templates</h3><div class="commerce-template-filters" role="group" aria-label="Filter mockup templates"><button type="button" class="commerce-keyword" data-template-filter="all" aria-pressed="${templateFilter === 'all'}">All</button><button type="button" class="commerce-keyword" data-template-filter="favorites" aria-pressed="${templateFilter === 'favorites'}">Favorites</button></div><button type="button" class="btn-secondary" data-load-templates>Browse templates</button></div>
         <label class="commerce-field">Designs for mockups<select name="reference"><option value="auto" ${selectedReference === 'auto' ? 'selected' : ''}>Automatic — use each product image in turn</option>${designAssets(draft.assets).map(a => `<option value="${a.id}" ${selectedReference === a.id ? 'selected' : ''}>Only ${e(a.name)}</option>`).join('')}</select></label><p class="commerce-small">Each selected template uses the next product image, cycling through all images. ZIP and SVG products use the previews prepared from your files.</p><div class="commerce-generator-layout">${generatorSettings()}<div data-templates></div></div><button type="button" class="btn-primary" data-generate ${!designAssets(draft.assets).length ? 'disabled' : ''}>Generate selected mockups</button><p class="commerce-muted commerce-small">Mockups use your existing Vizu templates and plan settings. You can also add photos directly.</p></section>`
   }
 
@@ -331,8 +333,8 @@ export function ListingWizard(id) {
     if (videoElement) getUrl(currentVideo()).then(url => { if (videoElement.isConnected) videoElement.src = url }).catch(error => showMessage(commerceError(error), true))
     if (draft.step === 2 && !locked()) {
       renderTemplates()
-      const key = JSON.stringify(templateQueries(draft))
-      if (!templateLoading && templateKey !== key) void suggestTemplates(key)
+      const key = templatesKey()
+      if (!templateLoading && templateKey !== key) void (templateFilter === 'favorites' ? loadTemplates() : suggestTemplates(key))
     }
     if (draft.step === 3 && !locked()) renderProperties()
     if (draft.error && !locked()) showMessage(draft.error, true)
@@ -356,34 +358,47 @@ export function ListingWizard(id) {
   function renderTemplates() {
     const area = el.querySelector('[data-templates]')
     if (!area) return
-    area.innerHTML = templateLoading ? '<p class="commerce-muted" role="status">Finding templates for your design…</p>' : templates.length ? `<div class="commerce-template-grid">${templates.map(t => `<label><input type="checkbox" data-template="${t.id}" ${selectedTemplates.has(t.id) ? 'checked' : ''}><img crossorigin="anonymous" src="${e(t.preview_thumbnail_url || t.thumbnail_url || t.base_image_url)}" alt="${e((t.tags || []).slice(0, 3).join(', ') || 'Mockup template')}" loading="lazy"><span>${e((t.tags || []).slice(0, 3).join(', ') || 'Mockup template')}</span></label>`).join('')}</div>${hasMore ? '<button type="button" class="btn-secondary" data-more-templates>Load more templates</button>' : ''}` : '<p class="commerce-muted">No matching templates yet. Browse the library to choose another product.</p>'
+    el.querySelectorAll('[data-template-filter]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.templateFilter === templateFilter)))
+    area.innerHTML = templateLoading ? '<p class="commerce-muted" role="status">Finding templates for your design…</p>' : templates.length ? `<div class="commerce-template-grid">${templates.map(t => `<label><input type="checkbox" data-template="${t.id}" ${selectedTemplates.has(t.id) ? 'checked' : ''}><img crossorigin="anonymous" src="${e(t.thumbnail_url || t.base_image_url)}" alt="${e((t.tags || []).slice(0, 3).join(', ') || 'Mockup template')}" loading="lazy"><span>${e((t.tags || []).slice(0, 3).join(', ') || 'Mockup template')}</span></label>`).join('')}</div>${hasMore ? '<button type="button" class="btn-secondary" data-more-templates>Load more templates</button>' : ''}` : `<p class="commerce-muted">${templateFilter === 'favorites' ? 'No favorite templates yet. Add favorites in the mockup generator, or switch to All.' : 'No matching templates yet. Browse the library to choose another product.'}</p>`
     area.querySelectorAll('[data-template]').forEach(input => { input.onchange = () => input.checked ? selectedTemplates.add(Number(input.dataset.template)) : selectedTemplates.delete(Number(input.dataset.template)) })
     const more = area.querySelector('[data-more-templates]')
     if (more) more.onclick = () => run(() => loadTemplates(templatePage + 1))
   }
 
   async function suggestTemplates(key) {
+    const request = ++templateRequest
     templateLoading = true
     templateKey = key
     renderTemplates()
     try {
-      const results = await Promise.all(templateQueries(draft).map(search => getPublicMockups({ search, page: 1 })))
-      if (!alive() || templateKey !== key) return
+      const results = await Promise.all(templateQueries(draft).map(search => getPublicMockups({ search, page: 1, include_mine: 'true' })))
+      if (!alive() || request !== templateRequest) return
       templates = rankTemplates(results.flatMap(result => result.results || result), draft).slice(0, 12)
       templatePage = 0
       hasMore = true // Browse the unfiltered library after the suggestions.
-    } catch (error) { if (alive()) showMessage(`Could not suggest templates. ${commerceError(error)}`, true) }
-    finally { templateLoading = false; if (alive()) { renderTemplates(); if (busy) disableControls() } }
+    } catch (error) { if (alive() && request === templateRequest) showMessage(`Could not suggest templates. ${commerceError(error)}`, true) }
+    finally { if (request === templateRequest) { templateLoading = false; if (alive()) { renderTemplates(); if (busy) disableControls() } } }
   }
 
   async function loadTemplates(pageNumber = 1) {
-    showMessage('Loading templates…')
-    const result = await getPublicMockups({ page: pageNumber })
-    templates = rankTemplates(pageNumber === 1 ? (result.results || result) : [...templates, ...(result.results || result)], draft)
-    templatePage = pageNumber
-    hasMore = Boolean(result.next)
+    const request = ++templateRequest
+    templateKey = templatesKey()
+    templateLoading = true
     renderTemplates()
-    showMessage(templates.length ? 'Choose templates below, then generate your mockups.' : 'No templates are available yet. You can upload your own listing photos.')
+    try {
+      const result = await getPublicMockups({ page: pageNumber, ...(templateFilter === 'favorites' ? { favorites_only: 'true' } : { include_mine: 'true' }) })
+      if (!alive() || request !== templateRequest) return
+      templates = rankTemplates(pageNumber === 1 ? (result.results || result) : [...templates, ...(result.results || result)], draft)
+      templatePage = pageNumber
+      hasMore = Boolean(result.next)
+    } catch (error) {
+      if (alive() && request === templateRequest) showMessage(`Could not load templates. ${commerceError(error)}`, true)
+    } finally {
+      if (request === templateRequest) {
+        templateLoading = false
+        if (alive()) { renderTemplates(); if (busy) disableControls() }
+      }
+    }
   }
 
   function renderProperties() {
@@ -522,6 +537,12 @@ export function ListingWizard(id) {
       const blob = await commerceApi.asset(id, asset.id)
       await commerceApi.upload(id, new File([blob], asset.name, { type: blob.type }), button.dataset.kind)
       await refresh(); render(); showMessage(button.dataset.kind === 'image' ? 'Design added to your listing gallery.' : 'Image added as your design reference.')
+    }) })
+    el.querySelectorAll('[data-template-filter]').forEach(button => { button.onclick = () => run(async () => {
+      if (templateFilter === button.dataset.templateFilter) return
+      templateFilter = button.dataset.templateFilter
+      templates = []; templatePage = 1; hasMore = false
+      await loadTemplates()
     }) })
     on('[data-load-templates]', () => loadTemplates())
     on('[data-generate]', async () => {
