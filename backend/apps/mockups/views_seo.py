@@ -34,7 +34,10 @@ def robots_txt(request):
     lines = [
         "User-agent: *",
         "Allow: /",
-        "Sitemap: https://api.vizu.ink/sitemap.xml",
+        "Disallow: /api/",
+        "Disallow: /admin/",
+        "Disallow: /accounts/",
+        f"Sitemap: {settings.FRONTEND_URL.rstrip('/')}/sitemap.xml",
     ]
     return HttpResponse("\n".join(lines), content_type="text/plain")
 
@@ -87,8 +90,9 @@ def template_directory_view(request):
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mockup Templates Directory | Vizu</title>
-    <meta name="description" content="Browse our collection of high-quality mockups. Download free mockups for products, apparel, devices, and packaging. Page {page_obj.number}.">
+    <title>Mockup Templates for Etsy Sellers | Vizu.ink</title>
+    <link rel="canonical" href="{frontend_base}/templates/{'?page=' + str(page_obj.number) if page_obj.number > 1 else ''}">
+    <meta name="description" content="Explore product mockup templates for Etsy listing photos, digital artwork and print-on-demand designs. Page {page_obj.number}.">
     {get_common_styles()}
 </head>
 <body>
@@ -98,10 +102,10 @@ def template_directory_view(request):
     </header>
     
     <main>
-        <h1>All Mockup Templates</h1>
+        <h1>Mockup templates for your next Etsy listing</h1>
         <p style="margin-bottom: 30px; max-width: 600px; color: #666;">
             Browse our extensive collection of professional mockups. 
-            Click on any template to view details and start customizing it in our free generator.
+            Try a template in the mockup generator, or create an account to prepare a digital Etsy listing with your files and AI-assisted copy.
         </p>
         
         <div class="grid">

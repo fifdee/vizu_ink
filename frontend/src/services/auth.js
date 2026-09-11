@@ -41,7 +41,7 @@ export const logout = () => {
 
   // Also hit backend logout if using session/cookies?
   // dj-rest-auth /logout/ handles this usually.
-  api.post('/auth/logout/').catch(() => { })
+  return api.post('/auth/logout/').catch(() => { })
 }
 
 export const getCurrentUser = async () => {

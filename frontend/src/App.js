@@ -1,24 +1,11 @@
+import { Login, Register, ResetPassword, MyTemplates, MockupCreator, MockupEditor, AdminFeedback, MockupGenerator, RecentGenerations, PrivacyPolicy, TermsOfUse, PublicTemplatePage, PricingPage, ListingWizard, Shops, Listings } from './services/routeViews.js'
 /*
 Main App component.
 */
 import { isAuthenticated, isAdmin, checkAuth, getUser } from './services/auth.js'
-import { Login, Register } from './components/auth/Login.js'
-import { ResetPassword } from './components/auth/ResetPassword.js'
-import { MyTemplates } from './components/admin/MyTemplates.js'
-import { MockupCreator } from './components/admin/MockupCreator.js'
-import { MockupEditor } from './components/admin/MockupEditor.js'
-import { AdminFeedback } from './components/admin/AdminFeedback.js'
-import { MockupGenerator } from './components/generator/MockupGenerator.js'
-import { RecentGenerations } from './components/user/RecentGenerations.js'
-import { PrivacyPolicy } from './components/legal/PrivacyPolicy.js'
-import { TermsOfUse } from './components/legal/TermsOfUse.js'
 import { Layout } from './components/common/Layout.js'
 import { CookieBanner } from './components/common/CookieBanner.js'
-import { PublicTemplatePage } from './components/public/PublicTemplatePage.js'
-import { PricingPage } from './components/public/PricingPage.js'
-import { ListingWizard } from './components/commerce/ListingWizard.js'
-import { Shops } from './components/commerce/Shops.js'
-import { Listings } from './components/commerce/Listings.js'
+import { Home } from './components/public/Home.js'
 import { SEO } from './services/seo.js'
 
 export default function App() {
@@ -42,6 +29,7 @@ export default function App() {
   const handleAuthRedirects = (hash) => {
     // Allow access to public routes
     if (!isAuthenticated() &&
+      !['#home', '#workflow', '#faq', '#pricing'].includes(hash) &&
       hash !== '#generator' &&
       hash !== '#login' &&
       hash !== '#register' &&
@@ -58,8 +46,16 @@ export default function App() {
   }
 
   // Router Function
-  const router = () => {
-    let fullHash = window.location.hash || (isAuthenticated() ? '#listings' : '#generator')
+  let routeVersion = 0
+  const router = async () => {
+    const version = ++routeVersion
+    const attach = async promise => {
+      const node = await promise
+      if (version === routeVersion) appContainer.appendChild(node)
+      else node.dispose?.()
+    }
+    try {
+    let fullHash = window.location.hash || (isAuthenticated() ? '#listings' : '#home')
     // Split hash into route and search params (e.g. #login?confirmed=true)
     const [route, search] = fullHash.split('?')
     const hash = route // Use just the route part for matching logic
@@ -78,27 +74,34 @@ export default function App() {
 
     // 3. Route Handling
     mainContent.firstElementChild?.dispose?.()
-    appContainer.innerHTML = '' // Clear root
+    layout.querySelector('dialog[open]')?.close()
+    appContainer.innerHTML = '<p class="p-6 text-slate-500" data-route-loading role="status">Loading…</p>'
 
-    if (hash === '#login') {
+    SEO.reset()
+    SEO.setIndexable(['#home', '#workflow', '#faq'].includes(hash) || hash.startsWith('#templates/'))
+    if (['#home', '#workflow', '#faq'].includes(hash)) {
+      appContainer.appendChild(Home())
+      if (hash !== '#home') setTimeout(() => appContainer.querySelector(hash)?.scrollIntoView(), 0)
+    } else if (hash === '#login') {
+      SEO.update('Sign in', 'Sign in to your Vizu Etsy listing workspace.')
       if (isAuthenticated()) {
         window.location.hash = '#listings'
         return
       }
-      appContainer.appendChild(Login())
+      await attach(Login())
     } else if (hash === '#register') {
       if (isAuthenticated()) {
         window.location.hash = '#listings'
         return
       }
-      appContainer.appendChild(Register())
+      await attach(Register())
     } else if (hash.startsWith('#password-reset/')) {
       // Format: #password-reset/uid/token
       const parts = hash.split('/')
       if (parts.length >= 3) {
         const uid = parts[1]
         const token = parts[2]
-        appContainer.appendChild(ResetPassword(uid, token))
+        await attach(ResetPassword(uid, token))
       } else {
         window.location.hash = '#login'
         return
@@ -111,40 +114,40 @@ export default function App() {
       mainContent.innerHTML = ''
 
       if (hash === '#listings') {
-        pageContent = Listings()
+        pageContent = await Listings()
       } else if (/^#listings\/[0-9a-f-]{36}$/.test(hash)) {
-        pageContent = ListingWizard(hash.split('/')[1])
+        pageContent = await ListingWizard(hash.split('/')[1])
       } else if (hash === '#shops') {
-        pageContent = Shops()
+        pageContent = await Shops()
       } else if (hash === '#generator') {
-        pageContent = MockupGenerator()
+        pageContent = await MockupGenerator()
       } else if (hash === '#recent-generations') {
-        pageContent = RecentGenerations()
+        pageContent = await RecentGenerations()
       } else if (hash.startsWith('#mockup-templates/create')) {
-        pageContent = MockupCreator()
+        pageContent = await MockupCreator()
       } else if (hash.startsWith('#mockup-templates/edit/')) {
         const mockupId = hash.split('/')[2]
         if (mockupId) {
           const searchParams = new URLSearchParams(search)
-          pageContent = MockupEditor({ mockupId, searchParams })
+          pageContent = await MockupEditor({ mockupId, searchParams })
         } else {
           window.location.hash = '#mockup-templates'
           return
         }
       } else if (hash.startsWith('#mockup-templates')) {
-        pageContent = MyTemplates()
+        pageContent = await MyTemplates()
       } else if (hash === '#admin') {
         if (!isAdmin()) {
           window.location.hash = '#generator'
           return
         }
-        pageContent = AdminFeedback()
+        pageContent = await AdminFeedback()
       } else if (hash === '#privacy-policy') {
-        pageContent = PrivacyPolicy()
+        pageContent = await PrivacyPolicy()
       } else if (hash === '#terms-of-use') {
-        pageContent = TermsOfUse()
+        pageContent = await TermsOfUse()
       } else if (hash === '#pricing') {
-        pageContent = PricingPage()
+        pageContent = await PricingPage()
       } else if (hash.startsWith('#templates/')) {
         const slug = hash.split('/')[1]
         if (slug) {
@@ -156,8 +159,10 @@ export default function App() {
           // The component has a "Back to Templates" link.
           // Let's render it standalone for maximum SEO focus layout.
           appContainer.innerHTML = ''
-          appContainer.appendChild(PublicTemplatePage(slug))
+          await attach(PublicTemplatePage(slug))
 
+          if (version !== routeVersion) return
+          appContainer.querySelector('[data-route-loading]')?.remove()
           const banner = CookieBanner()
           if (banner) appContainer.appendChild(banner)
           return
@@ -171,10 +176,12 @@ export default function App() {
         return
       }
 
+      if (version !== routeVersion) { pageContent?.dispose?.(); return }
       // Reset SEO for SPA navigation
       if (hash.startsWith('#listings')) SEO.update('Your listings', 'Prepare digital products, mockups and Etsy listing drafts in Vizu.')
       else if (hash === '#shops') SEO.update('Connected shops', 'Manage your Etsy connection in Vizu.')
-      else SEO.reset()
+      else if (hash === '#generator') SEO.update('Mockup generator for Etsy sellers', 'Create product mockups from your artwork. Try the generator, then prepare your digital listing in Vizu.')
+      else if (hash === '#pricing') SEO.update('Plans and pricing', 'Explore Vizu plans for creating mockups and preparing Etsy listings.')
 
       // Append content to Layout
       if (pageContent instanceof Node) {
@@ -187,9 +194,14 @@ export default function App() {
       appContainer.appendChild(layout)
     }
 
+    if (version !== routeVersion) return
+    appContainer.querySelector('[data-route-loading]')?.remove()
     // Cookie Banner
     const banner = CookieBanner()
     if (banner) appContainer.appendChild(banner)
+    } catch {
+      if (version === routeVersion) appContainer.innerHTML = '<section class="p-8"><h1>This page could not be loaded</h1><p>Please refresh and try again.</p><a href="/">Return to Vizu</a></section>'
+    }
   }
 
   // Listen for hash changes

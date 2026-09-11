@@ -12,7 +12,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
 from django.contrib.sitemaps.views import sitemap
-from apps.mockups.sitemaps import MockupSitemap
+from apps.mockups.sitemaps import MockupSitemap, PublicPagesSitemap
 from apps.mockups.views_seo import robots_txt, template_detail_view, template_directory_view
 
 
@@ -31,6 +31,7 @@ def health_check(request):
 
 
 sitemaps = {
+    'pages': PublicPagesSitemap,
     'mockups': MockupSitemap,
 }
 

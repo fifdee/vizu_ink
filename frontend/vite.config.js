@@ -1,6 +1,8 @@
+import { homeHtml } from './src/components/public/homeContent.js'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
+  plugins: [{ name: 'public-home-html', transformIndexHtml: html => html.replace('<!--PUBLIC_HOME-->', homeHtml) }],
   server: {
     port: 5173,
     headers: {

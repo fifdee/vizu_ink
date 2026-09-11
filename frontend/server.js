@@ -63,7 +63,7 @@ app.use(express.static(path.join(__dirname, 'dist')));
 
 // SPA Fallback: Serve index.html for any other route
 app.get(/.*/, (req, res) => {
-    res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+    res.status(404).set('X-Robots-Tag', 'noindex').send('<!doctype html><html lang="en"><title>Page not found | Vizu.ink</title><h1>Page not found</h1><p><a href="/">Return to Vizu</a></p></html>');
 });
 
 app.listen(PORT, () => {

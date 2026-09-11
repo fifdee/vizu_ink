@@ -16,7 +16,7 @@ export const PricingPage = () => {
           Simple, Transparent Pricing
         </h1>
         <p class="text-xl text-slate-600 max-w-2xl mx-auto">
-          Start free, upgrade when you need more. No hidden fees, cancel anytime.
+          Prepare Etsy digital listings with Vizu. Compare the mockup features and limits included in each plan.
         </p>
       </div>
 

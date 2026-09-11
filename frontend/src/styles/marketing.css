@@ -1,0 +1,64 @@
+.marketing-page { min-height: 100vh; background: #faf9f6; color: #202039; font-family: Inter, system-ui, sans-serif; }
+.marketing-nav, .marketing-footer { max-width: 1240px; margin: auto; padding: 22px 36px; display: flex; justify-content: space-between; align-items: center; gap: 24px; }
+.marketing-brand img { width: 140px; height: auto; }
+.marketing-nav nav, .marketing-footer nav, .marketing-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 24px; }
+.marketing-nav nav a, .marketing-footer nav a { font-size: 14px; }
+.marketing-button { display: inline-flex; justify-content: center; align-items: center; padding: 13px 20px; background: #6d3ce8; border: 1px solid #6d3ce8; color: white; border-radius: 10px; font-weight: 600; text-decoration: none; }
+.marketing-button:hover { background: #532bb6; }
+.marketing-button.secondary { color: #33314c; background: white; border-color: #dedce8; }
+.marketing-hero { max-width: 1240px; margin: auto; padding: 80px 36px 96px; display: grid; grid-template-columns: 1.15fr 1fr; gap: 70px; align-items: center; }
+.marketing-eyebrow { font-size: 11px; letter-spacing: .14em; font-weight: 700; color: #6744b8; margin-bottom: 16px; }
+.marketing-hero h1 { font-size: clamp(38px, 4.4vw, 64px); font-weight: 700; line-height: 1.07; letter-spacing: -.045em; margin-bottom: 25px; }
+.marketing-lead { font-size: 18px; line-height: 1.7; color: #555469; margin-bottom: 28px; }
+.marketing-actions { gap: 12px; }
+.marketing-note { color: #666277; font-size: 12px; margin-top: 16px; }
+.marketing-preview { background: #efebf8; padding: 28px; border-radius: 24px; border: 1px solid #e4dcef; transform: rotate(1deg); }
+.marketing-preview > div { display: flex; align-items: center; gap: 16px; background: white; margin-bottom: 12px; padding: 18px; border-radius: 12px; }
+.marketing-preview span { color: #8b70b8; font-size: 13px; }
+.marketing-preview section { flex: 1; }
+.marketing-preview h2 { font-size: 15px; font-weight: 600; }
+.marketing-preview p:not(.marketing-eyebrow) { color: #747082; font-size: 12px; margin-top: 4px; }
+.marketing-preview .marketing-preview-final { background: #302648; color: #fff; }
+.marketing-preview-final p { color: #d2c8e6 !important; }
+.marketing-preview small { font-size: 10px; color: #6b627a; }
+.marketing-section { max-width: 1240px; margin: auto; padding: 64px 36px; scroll-margin-top: 24px; }
+.marketing-section > h2, .marketing-callout h2 { font-size: clamp(28px, 3vw, 40px); font-weight: 600; line-height: 1.2; letter-spacing: -.025em; margin-bottom: 32px; }
+.marketing-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
+.marketing-grid article { border-top: 1px solid #d9d4e0; padding-top: 20px; }
+.marketing-grid span { font-size: 10px; font-weight: 600; color: #81738f; }
+.marketing-grid h3 { margin: 18px 0 12px; font-size: 20px; font-weight: 600; }
+.marketing-grid p, .marketing-callout p, .marketing-faq p { line-height: 1.8; color: #686273; font-size: 14px; }
+.marketing-callout { max-width: 1168px; margin: 32px auto; padding: 42px; background: #eeebf2; border-radius: 20px; display: flex; align-items: center; gap: 70px; }
+.marketing-callout > div { max-width: 700px; }
+.marketing-callout .marketing-button { flex-shrink: 0; }
+.marketing-faq { max-width: 900px; }
+.marketing-faq details { padding: 22px 0; border-bottom: 1px solid #dfdce5; }
+.marketing-faq summary { cursor: pointer; font-weight: 600; }
+.marketing-faq p { margin-top: 14px; }
+.marketing-footer { padding-top: 48px; padding-bottom: 48px; border-top: 1px solid #dfdce5; font-size: 13px; }
+.marketing-footer p { margin: 8px 0; }
+.marketing-footer small { color: #71687b; }
+@media(max-width: 850px) { .marketing-hero { grid-template-columns: 1fr; gap: 36px; padding-top: 40px; } .marketing-grid { grid-template-columns: 1fr 1fr; } .marketing-callout { margin: 20px; gap: 28px; flex-direction: column; align-items: start; } .marketing-nav { align-items: start; } .marketing-nav nav { justify-content: end; gap: 12px; } }
+@media(max-width: 520px) { .marketing-nav, .marketing-footer { padding: 20px; flex-direction: column; align-items: start; } .marketing-nav nav { justify-content: start; } .marketing-hero, .marketing-section { padding: 36px 20px; } .marketing-grid { grid-template-columns: 1fr; } .marketing-preview { padding: 16px; transform: none; } }
+.workspace-sidebar { display: flex; flex-direction: column; width: 100%; height: 100%; background: #fff; border-right: 1px solid #e2e8f0; }
+.workspace-brand { display: block; padding: 22px 24px; border-bottom: 1px solid #eeeaf4; }
+.workspace-brand span { display: block; font-size: 11px; color: #81758d; margin-top: 10px; }
+.workspace-sidebar nav { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
+.workspace-sidebar nav section { margin-bottom: 25px; }
+.workspace-sidebar nav h2 { font-size: 10px; letter-spacing: .12em; font-weight: 600; color: #95879d; margin: 18px 12px 10px; }
+.workspace-sidebar .sidebar-link { gap: 12px; border-radius: 9px; padding: 11px 12px; }
+.workspace-sidebar .sidebar-link span { width: 20px; text-align: center; font-size: 20px; }
+.workspace-sidebar footer { border-top: 1px solid #eeeaf4; padding: 20px 24px; }
+.workspace-email { font-size: 12px; overflow-wrap: anywhere; margin-bottom: 12px; }
+.workspace-sidebar footer > div { display: flex; flex-wrap: wrap; gap: 10px 14px; font-size: 10px; color: #7b6e89; }
+.workspace-mobile-menu { margin: 0; max-height: 100dvh; height: 100dvh; width: min(300px, 90vw); max-width: 90vw; padding: 0; border: 0; }
+.workspace-mobile-menu .workspace-sidebar { height: calc(100% - 48px); }
+.workspace-mobile-menu::backdrop { background: #0f172a99; }
+.workspace-menu-close { height: 48px; padding: 12px 24px; width: 100%; text-align: right; background: white; }
+.guest-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding: 12px 24px; background: white; border-bottom: 1px solid #e2e8f0; }
+.guest-header nav { display: flex; align-items: center; flex-wrap: wrap; gap: 18px; font-size: 13px; }
+.guest-notice { padding: 12px 24px; background: #eee8fb; color: #534269; font-size: 12px; }
+.guest-notice a { font-weight: 600; text-decoration: underline; }
+.guest-footer { display: flex; gap: 20px; padding: 8px 24px; font-size: 11px; color: #7b6e89; }
+
+.marketing-preview-final h2 { color: #fff; }

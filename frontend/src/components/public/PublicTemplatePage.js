@@ -13,7 +13,7 @@ export function PublicTemplatePage(identifier) {
   container.innerHTML = `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
       <!-- Back Link -->
-      <a href="#mockups" class="inline-flex items-center text-slate-500 hover:text-primary-600 mb-8 transition-colors">
+      <a href="/templates/" class="inline-flex items-center text-slate-500 hover:text-primary-600 mb-8 transition-colors">
         <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
         </svg>
@@ -139,7 +139,7 @@ export function PublicTemplatePage(identifier) {
       const template = response.data
 
       // Update SEO
-      SEO.update(template.title, template.description, template.image_url, window.location.href)
+      SEO.update(template.title, template.description, template.image_url, `${window.location.origin}/templates/${encodeURIComponent(template.slug || identifier)}/`)
 
       // Update UI
       container.querySelector('#template-title').textContent = template.title
@@ -242,7 +242,7 @@ export function PublicTemplatePage(identifier) {
         <div class="text-center py-12 text-red-500">
           <h2 class="text-2xl font-bold mb-2">Template Not Found</h2>
           <p>The template you are looking for does not exist or has been removed.</p>
-          <a href="#mockups" class="inline-block mt-4 px-6 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700">Browse Templates</a>
+          <a href="/templates/" class="inline-block mt-4 px-6 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700">Browse Templates</a>
         </div>
       `
     }

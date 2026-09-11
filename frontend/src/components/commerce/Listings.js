@@ -12,6 +12,11 @@ export function Listings() {
     try { const draft = await commerceApi.create(); window.location.hash = `#listings/${draft.id}` }
     catch (error) { message(el.querySelector('[data-message]'), commerceError(error), true); el.querySelector('[data-create]').disabled = false }
   }
+  commerceApi.status().then(state => {
+    el.querySelector('.commerce-shop-bar').innerHTML = state.shop
+      ? `<span>Connected to <strong>${e(state.shop.name)}</strong> · New listings are sent as drafts.</span><a href="#shops">Manage connection →</a>`
+      : '<span>Start with your files. Connect your Etsy shop when you are ready to send a draft.</span><a href="#shops">Connect Etsy shop →</a>'
+  }).catch(() => { el.querySelector('.commerce-shop-bar').innerHTML = '<span>Connection status is unavailable.</span><a href="#shops">Check Etsy connection →</a>' })
   const load = () => commerceApi.list().then(data => {
     const drafts = data.results || data
     el.querySelector('[data-list]').innerHTML = drafts.length ? `<div class="commerce-list">${drafts.map(d => `<div class="commerce-list-row"><a href="#listings/${e(d.id)}"><span class="commerce-badge">${e(statusLabel(d.status))}</span><h2>${e(d.title || 'Untitled digital product')}</h2><p>${d.asset_count} files and images · Updated ${e(new Date(d.updated_at).toLocaleDateString())}</p></a>${['editing', 'attention', 'complete'].includes(d.status) ? `<button class="commerce-text-button commerce-small" data-remove="${e(d.id)}" aria-label="Remove ${e(d.title || 'untitled product')} from Vizu">Remove</button>` : '<span aria-hidden="true">→</span>'}</div>`).join('')}</div>` : `<section class="commerce-empty"><div class="commerce-empty-icon" aria-hidden="true">↗</div><h2>Your next product starts here</h2><p>Upload the files you sell, create mockups and let AI help write the listing. Review everything before creating a draft in Etsy.</p><ol class="commerce-flow"><li>01 <strong>Product files</strong></li><li>02 <strong>Mockups</strong></li><li>03 <strong>Listing details</strong></li><li>04 <strong>Review</strong></li></ol></section>`
