@@ -102,10 +102,6 @@
 .commerce-optional > summary { cursor: pointer; font-weight: 600; }
 .commerce-optional > summary span { display: block; color: #64748b; font-size: .875rem; font-weight: 400; margin: .35rem 0; }
 .commerce-optional[open] > summary { margin-bottom: 1.25rem; }
-.commerce-generation { position: sticky; top: 0; z-index: 5; border: 1px solid #a5b4fc; background: #eef2ff; padding: 1rem 1.25rem; border-radius: .75rem; margin-bottom: 1rem; box-shadow: 0 4px 16px #17233b12; }
-.commerce-generation progress { display: block; width: 100%; height: .65rem; margin: .6rem 0; accent-color: #4f46e5; }
-.commerce-generation > span { font-size: .875rem; }
-.commerce-generation p { color: #475569; margin-top: .4rem; }
 .commerce-page .commerce-summary h2 { color: #f8fafc; }
 @media (max-width: 1100px) { .commerce-wizard-layout { grid-template-columns: minmax(0, 1fr); } .commerce-summary { position: static; } }
 @media (max-width: 700px) { .commerce-panel { padding: 1.15rem; } .commerce-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } .commerce-two-columns, .commerce-connection-info { grid-template-columns: 1fr; } .commerce-template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .commerce-wizard-footer { flex-wrap: wrap; } .commerce-section-heading { flex-direction: column; } }

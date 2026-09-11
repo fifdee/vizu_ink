@@ -116,11 +116,6 @@ export function ListingWizard(id) {
     return `<div class="commerce-keywords">${Object.entries(keywordGroups).map(([group, values]) => `<fieldset><legend>${e(group)}</legend><div>${values.map(value => `<button type="button" class="commerce-keyword" data-keyword="${e(value)}" aria-pressed="${selected.includes(value)}">${e(value)}</button>`).join('')}</div></fieldset>`).join('')}<p class="commerce-small commerce-muted">Choose what buyers can create with your digital product. Physical products shown in mockups are not included.</p></div>`
   }
 
-  function generationProgress() {
-    if (!generation) return ''
-    return `<section class="commerce-generation" role="status" aria-live="polite"><strong>${e(generation.label)}</strong><progress max="${generation.total}" value="${generation.done}" aria-label="Saved mockups"></progress><span>${generation.done} / ${generation.total} mockups saved</span><p class="commerce-small">Completed images appear in your gallery one at a time. Keep this tab open until the batch finishes.</p></section>`
-  }
-
   function readForm() {
     const form = el.querySelector('form')
     if (!form || locked()) return {}
@@ -265,7 +260,7 @@ export function ListingWizard(id) {
   }
 
   function photosStep() {
-    return `${generationProgress()}${videoPanel()}<section class="commerce-panel"><div class="commerce-section-heading"><div><h2>Build your listing gallery</h2><p class="commerce-muted">Show how the design looks in context. Buyers receive only your digital files.</p></div><span class="commerce-badge">${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images} photos</span></div>${assetCards('image')}${uploadControl('image', 'Add your own listing photos', 'image/png,image/jpeg,image/webp', 'Upload finished photos, or generate mockups below.')}</section>
+    return `${videoPanel()}<section class="commerce-panel"><div class="commerce-section-heading"><div><h2>Build your listing gallery</h2><p class="commerce-muted">Show how the design looks in context. Buyers receive only your digital files.</p></div><span class="commerce-badge">${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images} photos</span></div>${assetCards('image')}${uploadControl('image', 'Add your own listing photos', 'image/png,image/jpeg,image/webp', 'Upload finished photos, or generate mockups below.')}</section>
       <section class="commerce-panel"><h2>Create mockups from your design</h2>${designAssets(draft.assets).length ? assetCards('design') : '<p class="commerce-muted">Upload PNG, JPG, SVG or a ZIP containing images in step 1 to generate mockups.</p>'}
         <div class="commerce-template-toolbar"><h3>Mockup templates</h3><div class="commerce-template-filters" role="group" aria-label="Filter mockup templates"><button type="button" class="commerce-keyword" data-template-filter="all" aria-pressed="${templateFilter === 'all'}">All</button><button type="button" class="commerce-keyword" data-template-filter="favorites" aria-pressed="${templateFilter === 'favorites'}">Favorites</button></div><button type="button" class="btn-secondary" data-load-templates>Browse templates</button></div>
         <label class="commerce-field">Designs for mockups<select name="reference"><option value="auto" ${selectedReference === 'auto' ? 'selected' : ''}>Automatic — use each product image in turn</option>${designAssets(draft.assets).map(a => `<option value="${a.id}" ${selectedReference === a.id ? 'selected' : ''}>Only ${e(a.name)}</option>`).join('')}</select></label><p class="commerce-small">Each selected template uses the next product image, cycling through all images. ZIP and SVG products use the previews prepared from your files.</p><div class="commerce-generator-layout">${generatorSettings()}<div data-templates></div></div><button type="button" class="btn-primary" data-generate ${!designAssets(draft.assets).length ? 'disabled' : ''}>Generate selected mockups</button><p class="commerce-muted commerce-small">Mockups use your existing Vizu templates and plan settings. You can also add photos directly.</p></section>`
@@ -556,7 +551,6 @@ export function ListingWizard(id) {
       const pending = [...selectedTemplates]
       generation = { done: 0, total: pending.length, label: 'Preparing your design…' }
       render()
-      el.querySelector('.commerce-generation')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       let count = 0, failure
       try {
         for (const templateId of pending) {
