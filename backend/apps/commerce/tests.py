@@ -656,6 +656,39 @@ class CommerceTests(TestCase):
         with patch('apps.commerce.jobs.generate_suggestions') as generate:
             process_next_job()
             generate.assert_not_called()
+    def test_linked_preview_keeps_original_bytes_and_is_deleted_with_source(self):
+        self.product_assets()
+        original = self.digital.file.read()
+        response = self.client.post(f'{self.url}assets/', {'kind': 'reference', 'file': image_upload('converted.png'), 'source': str(self.digital.id), 'source_path': 'folder/design.svg'}, format='multipart')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data['source'], self.digital.id)
+        self.digital.file.open('rb')
+        self.assertEqual(self.digital.file.read(), original)
+        preview = self.draft.assets.get(pk=response.data['id'])
+        preview_path = preview.file.name
+        storage = preview.file.storage
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.client.delete(f'{self.url}assets/{self.digital.id}/').status_code, 204)
+        self.assertFalse(self.draft.assets.filter(pk=preview.id).exists())
+        self.assertFalse(storage.exists(preview_path))
+
+    def test_preview_source_must_be_a_download_in_the_same_listing(self):
+        self.product_assets()
+        foreign = ListingDraft.objects.create(user=self.other)
+        source = add_asset(foreign, image_upload(), 'digital')
+        for source_id in [source.id, self.photo.id]:
+            response = self.client.post(f'{self.url}assets/', {'kind': 'reference', 'file': image_upload('converted.png'), 'source': str(source_id)}, format='multipart')
+            self.assertEqual(response.status_code, 404)
+
+    def test_archive_inventory_persists_and_rejects_excessive_entries(self):
+        self.product_assets()
+        entries = [{'name': 'folder/art.svg', 'preview': True}, {'name': 'readme.txt', 'preview': False}]
+        response = self.client.patch(f'{self.url}assets/{self.digital.id}/previews/', {'preview_entries': entries}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['preview_entries'], entries)
+        response = self.client.patch(f'{self.url}assets/{self.digital.id}/previews/', {'preview_entries': entries * 51}, format='json')
+        self.assertEqual(response.status_code, 400)
+
 
 
 class EtsyTransportTests(TestCase):

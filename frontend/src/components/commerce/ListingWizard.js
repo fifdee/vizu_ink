@@ -1,3 +1,4 @@
+import { prepareProductFile, rasterPreview } from './productPreviews.js'
 import { commerceApi, commerceError } from '../../services/commerceApi.js'
 import { getPublicMockups, getPublicMockupDetail } from '../../services/mockupApi.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
@@ -161,16 +162,42 @@ export function ListingWizard(id) {
   function assetCards(kind, editable = true) {
     const assets = kind === 'design' ? designAssets(draft.assets) : draft.assets.filter(a => a.kind === kind)
     if (!assets.length) return `<p class="commerce-muted">${kind === 'digital' ? 'No download files yet.' : 'No images added yet.'}</p>`
-    if (kind === 'digital') return `<ul class="commerce-file-list">${assets.map(a => `<li><div><strong>${e(a.name)}</strong><span>${fileSize(a.size)} · Buyer download</span></div>${editable ? `<div class="commerce-image-actions">${['image/png', 'image/jpeg'].includes(a.content_type) ? `<span class="commerce-badge">Available for mockups</span>` : ''}<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button></div>` : ''}</li>`).join('')}</ul>`
-    return `<div class="commerce-image-grid ${kind === 'design' ? 'commerce-design-grid' : ''}">${assets.map(a => `<article class="commerce-image-card"><div class="commerce-image-frame">${kind === 'design' ? `<button type="button" class="commerce-design-preview" data-preview="${a.id}" aria-label="Preview ${e(a.name)}">` : ''}<span class="commerce-image-placeholder" role="status">Loading preview…</span><img hidden data-asset-image="${a.id}" alt="${e(a.name)}">${kind === 'design' ? '</button>' : ''}${kind === 'image' && a.rank === 1 ? '<span class="commerce-cover">Cover</span>' : ''}</div><p>${e(a.name)}</p>${kind === 'image' && editable ? field(`alt_${a.id}`, 'Image description', textInput(`alt_${a.id}`, draft.details.image_alt_texts?.[a.id], 'maxlength="500"'), 'Alt text for buyers using screen readers.') : ''}${editable ? `<div class="commerce-image-actions">${kind === 'reference' || kind === 'design' ? `<span class="commerce-small">Available design</span><button type="button" data-reuse="${a.id}" data-kind="image">Add as photo</button>` : `<button type="button" data-cover="${a.id}" ${a.rank === 1 ? 'disabled' : ''}>Make cover</button>`}${a.kind !== 'digital' ? `<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button>` : ''}</div>` : ''}</article>`).join('')}</div>`
+    if (kind === 'digital') return `<ul class="commerce-file-list">${assets.map(a => `<li><div><strong>${e(a.name)}</strong><span>${fileSize(a.size)} · Buyer download</span></div>${editable ? `<div class="commerce-image-actions">${/\.(zip|gif|bmp)$/i.test(a.name) ? `<button type="button" data-refresh-previews="${a.id}">Prepare previews</button>` : ''}${['image/png', 'image/jpeg'].includes(a.content_type) ? `<span class="commerce-badge">Available for mockups</span>` : ''}<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button></div>` : ''}</li>`).join('')}</ul>`
+    return `<div class="commerce-image-grid ${kind === 'design' ? 'commerce-design-grid' : ''}">${assets.map(a => `<article class="commerce-image-card"><div class="commerce-image-frame">${kind === 'design' ? `<button type="button" class="commerce-design-preview" data-preview="${a.id}" aria-label="Preview ${e(a.source_path || a.name)}">` : ''}<span class="commerce-image-placeholder" role="status">Loading preview…</span><img hidden data-asset-image="${a.id}" alt="${e(a.source_path || a.name)}">${kind === 'design' ? '</button>' : ''}${kind === 'image' && a.rank === 1 ? '<span class="commerce-cover">Cover</span>' : ''}</div><p title="${e(a.source_path || a.name)}">${e(a.source_path || a.name)}</p>${kind === 'image' && editable ? field(`alt_${a.id}`, 'Image description', textInput(`alt_${a.id}`, draft.details.image_alt_texts?.[a.id], 'maxlength="500"'), 'Alt text for buyers using screen readers.') : ''}${editable ? `<div class="commerce-image-actions">${kind === 'reference' || kind === 'design' ? `<span class="commerce-small">Available design</span><button type="button" data-reuse="${a.id}" data-kind="image">Add as photo</button>` : `<button type="button" data-cover="${a.id}" ${a.rank === 1 ? 'disabled' : ''}>Make cover</button>`}${a.kind !== 'digital' ? `<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button>` : ''}</div>` : ''}</article>`).join('')}</div>`
+  }
+
+  function productPreviews() {
+    const missing = draft.assets.filter(a => a.kind === 'digital').flatMap(source => (source.preview_entries || []).filter(entry => !draft.assets.some(a => a.source === source.id && a.source_path === entry.name)).map(entry => ({ ...entry, source: source.name })))
+    if (!designAssets(draft.assets).length && !missing.length) return ''
+    return `<div class="commerce-product-previews"><h3>Product previews</h3><p class="commerce-small commerce-muted">Click an image to enlarge it. These copies are used for mockups; buyer downloads remain unchanged.</p>${designAssets(draft.assets).length ? assetCards('design') : ''}${missing.length ? `<div class="commerce-image-grid commerce-design-grid">${missing.map(entry => `<article class="commerce-image-card"><div class="commerce-image-frame"><span class="commerce-image-placeholder">${entry.preview ? 'Preview unavailable' : e(entry.name.split('.').at(-1).toUpperCase())}</span></div><p title="${e(entry.source)}">${e(entry.name)}</p><span class="commerce-small">${entry.preview ? 'Use Prepare previews to retry' : 'Included in the original archive'}</span></article>`).join('')}</div>` : ''}</div>`
+  }
+
+  async function savePreviews(source, prepared) {
+    const existing = new Set(draft.assets.filter(a => a.source === source.id).map(a => a.source_path))
+    let count = 0
+    const warnings = []
+    try {
+      for await (const preview of prepared.previews()) {
+        if (existing.has(preview.name)) continue
+        operation.text = `Preparing preview ${count + 1}: ${preview.name}`
+        syncProgressDialog()
+        try {
+          const blob = await rasterPreview(preview.file)
+          const pathIndex = prepared.entries.findIndex(entry => entry.name === preview.name)
+          await commerceApi.upload(id, new File([blob], `preview-${source.id}-${pathIndex}.png`, { type: 'image/png' }), 'reference', { source: source.id, source_path: preview.name })
+          count++
+        } catch (error) { warnings.push(`${preview.name}: ${error.message || commerceError(error)}`) }
+      }
+    } catch (error) { warnings.push(error.message || commerceError(error)) }
+    return warnings
   }
 
   function productStep() {
-    return `<section class="commerce-panel"><h2>What will your customers download?</h2><p class="commerce-muted">Upload the final files exactly as buyers should receive them. ZIP files can contain a bundle of designs or unsupported formats such as SVG.</p>${uploadControl('digital', 'Choose product files', '.bmp,.doc,.gif,.jpeg,.jpg,.mobi,.mov,.mp3,.mpeg,.pdf,.png,.psp,.rtf,.stl,.txt,.zip,.epub,.ibook', 'Up to 5 files · 20 MB each · Stored privately')}${assetCards('digital')}
+    return `<section class="commerce-panel"><h2>What will your customers download?</h2><p class="commerce-muted">Upload the final files exactly as buyers should receive them. ZIP contents appear below as previews. Standalone SVG files are delivered inside a ZIP containing the unchanged SVG; PNG copies are used only for previews and mockups.</p>${uploadControl('digital', 'Choose product files', '.bmp,.doc,.gif,.jpeg,.jpg,.mobi,.mov,.mp3,.mpeg,.pdf,.png,.psp,.rtf,.stl,.svg,.txt,.zip,.epub,.ibook', 'Up to 5 files · 20 MB each · Stored privately')}${assetCards('digital')}
+      ${productPreviews()}
       ${keywordButtons()}
-      ${field('product_notes', 'Anything else buyers should know?', `<textarea name="product_notes" rows="4" maxlength="5000" placeholder="What is included? Add sizes, file formats inside ZIP files, intended use and any license terms you can confirm.">${e(draft.product_notes)}</textarea>`, 'AI uses these facts together with your design images. It cannot inspect the contents of ZIP files.')}
-      ${field('language', 'Listing language', `<select name="language">${options(languages, draft.language)}</select>`, 'Choose the language used for listings in your Etsy shop.')}</section>
-      <section class="commerce-panel"><h2>Your design for mockups</h2><p class="commerce-muted">PNG and JPG download files are used automatically. For ZIP, PDF or other files, add a preview image below. You can also add a different design reference.</p>${uploadControl('reference', 'Choose design images', 'image/png,image/jpeg,image/webp', 'PNG, JPEG or WebP · Transparent PNG works best for mockups')}${assetCards('design')}</section>`
+      ${field('product_notes', 'Anything else buyers should know?', `<textarea name="product_notes" rows="4" maxlength="5000" placeholder="What is included? Add sizes, file formats inside ZIP files, intended use and any license terms you can confirm.">${e(draft.product_notes)}</textarea>`, 'AI uses these facts together with your design images. It uses generated image previews, but cannot verify every file or license inside an archive.')}
+      ${field('language', 'Listing language', `<select name="language">${options(languages, draft.language)}</select>`, 'Choose the language used for listings in your Etsy shop.')}</section>`
   }
 
   function generatorSettings() {
@@ -192,8 +219,8 @@ export function ListingWizard(id) {
     const dialog = document.createElement('dialog')
     previewDialog = dialog
     dialog.className = 'commerce-design-dialog'
-    dialog.innerHTML = `<div class="commerce-section-heading"><h2>${e(asset.name)}</h2><button type="button" data-close-preview aria-label="Close preview">Close</button></div><p role="status">Loading preview…</p><img hidden alt="${e(asset.name)}">`
-    dialog.setAttribute('aria-label', `Preview ${asset.name}`)
+    dialog.innerHTML = `<div class="commerce-section-heading"><h2>${e(asset.source_path || asset.name)}</h2><button type="button" data-close-preview aria-label="Close preview">Close</button></div><p role="status">Loading preview…</p><img hidden alt="${e(asset.source_path || asset.name)}">`
+    dialog.setAttribute('aria-label', `Preview ${asset.source_path || asset.name}`)
     dialog.querySelector('[data-close-preview]').onclick = () => dialog.close()
     dialog.addEventListener('close', () => { dialog.remove(); if (previewDialog === dialog) previewDialog = null })
     document.body.appendChild(dialog)
@@ -210,9 +237,9 @@ export function ListingWizard(id) {
 
   function photosStep() {
     return `${generationProgress()}<section class="commerce-panel"><div class="commerce-section-heading"><div><h2>Build your listing gallery</h2><p class="commerce-muted">Show how the design looks in context. Buyers receive only your digital files.</p></div><span class="commerce-badge">${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images} photos</span></div>${assetCards('image')}${uploadControl('image', 'Add your own listing photos', 'image/png,image/jpeg,image/webp', 'Upload finished photos, or generate mockups below.')}</section>
-      <section class="commerce-panel"><h2>Create mockups from your design</h2>${designAssets(draft.assets).length ? assetCards('design') : '<p class="commerce-muted">Add a design reference in step 1 to generate mockups.</p>'}
+      <section class="commerce-panel"><h2>Create mockups from your design</h2>${designAssets(draft.assets).length ? assetCards('design') : '<p class="commerce-muted">Upload PNG, JPG, SVG or a ZIP containing images in step 1 to generate mockups.</p>'}
         <div class="commerce-template-toolbar"><h3>Suggested mockup templates</h3><button type="button" class="btn-secondary" data-load-templates>Browse templates</button></div>
-        <label class="commerce-field">Designs for mockups<select name="reference"><option value="auto" ${selectedReference === 'auto' ? 'selected' : ''}>Automatic — use each product image in turn</option>${designAssets(draft.assets).map(a => `<option value="${a.id}" ${selectedReference === a.id ? 'selected' : ''}>Only ${e(a.name)}</option>`).join('')}</select></label><p class="commerce-small">Each selected template uses the next product image, cycling through all images. ZIP and PDF products use the preview images you added.</p><div class="commerce-generator-layout">${generatorSettings()}<div data-templates></div></div><button type="button" class="btn-primary" data-generate ${!designAssets(draft.assets).length ? 'disabled' : ''}>Generate selected mockups</button><p class="commerce-muted commerce-small">Mockups use your existing Vizu templates and plan settings. You can also add photos directly.</p></section>`
+        <label class="commerce-field">Designs for mockups<select name="reference"><option value="auto" ${selectedReference === 'auto' ? 'selected' : ''}>Automatic — use each product image in turn</option>${designAssets(draft.assets).map(a => `<option value="${a.id}" ${selectedReference === a.id ? 'selected' : ''}>Only ${e(a.name)}</option>`).join('')}</select></label><p class="commerce-small">Each selected template uses the next product image, cycling through all images. ZIP and SVG products use the previews prepared from your files.</p><div class="commerce-generator-layout">${generatorSettings()}<div data-templates></div></div><button type="button" class="btn-primary" data-generate ${!designAssets(draft.assets).length ? 'disabled' : ''}>Generate selected mockups</button><p class="commerce-muted commerce-small">Mockups use your existing Vizu templates and plan settings. You can also add photos directly.</p></section>`
   }
 
   function detailsStep() {
@@ -404,20 +431,40 @@ export function ListingWizard(id) {
         run(async () => {
           await save()
           let completed = 0, uploadError
+          const previewWarnings = []
           for (const file of files) {
             operation.text = `Uploading ${file.name}…`
             operation.done = completed
             syncProgressDialog()
-            try { await commerceApi.upload(id, file, kind); completed += 1 }
+            try {
+              if (kind === 'digital') {
+                operation.text = `Reading ${file.name}…`; syncProgressDialog()
+                const prepared = await prepareProductFile(file)
+                operation.text = `Uploading ${prepared.download.name}…`; syncProgressDialog()
+                const source = await commerceApi.upload(id, prepared.download, kind, { preview_entries: prepared.entries })
+                completed += 1
+                previewWarnings.push(...await savePreviews(source, prepared))
+              } else { await commerceApi.upload(id, file, kind); completed += 1 }
+            }
             catch (error) { uploadError = error; break }
           }
           await refresh()
           if (kind === 'digital' && completed) await save({ product_keywords: [...new Set([...(draft.product_keywords || []), ...fileKeywords(files.slice(0, completed))])] })
           render()
-          showMessage(uploadError ? `${completed} file(s) saved. ${commerceError(uploadError)}` : `${completed} file(s) saved.`, Boolean(uploadError))
+          showMessage(uploadError ? `${completed} file(s) saved. ${commerceError(uploadError)}` : `${completed} file(s) saved.${previewWarnings.length ? ` Some previews could not be prepared: ${previewWarnings.join(' · ')}` : ''}`, Boolean(uploadError || previewWarnings.length))
         }, { title: 'Uploading your files', total: files.length, done: 0 })
       }
     })
+    el.querySelectorAll('[data-refresh-previews]').forEach(button => { button.onclick = () => run(async () => {
+      await save()
+      const source = draft.assets.find(a => a.id === button.dataset.refreshPreviews)
+      const blob = await commerceApi.asset(id, source.id)
+      const prepared = await prepareProductFile(new File([blob], source.name, { type: source.content_type }))
+      await commerceApi.previewInventory(id, source.id, prepared.entries)
+      const warnings = await savePreviews(source, prepared)
+      await refresh(); render()
+      showMessage(warnings.length ? warnings.join(' · ') : 'Product previews are ready.', Boolean(warnings.length))
+    }, { title: 'Preparing product previews', text: 'Reading the original file and creating mockup copies…' }) })
     el.querySelectorAll('[data-preview]').forEach(button => { button.onclick = () => openDesignPreview(draft.assets.find(a => a.id === button.dataset.preview)) })
     el.querySelectorAll('[data-generator]').forEach(control => { control.onchange = () => {
       generatorOptions[control.dataset.generator] = control.type === 'checkbox' ? control.checked : control.value

@@ -12,16 +12,18 @@ export const commerceApi = {
   get: id => api.get(`${root}/listings/${id}/`).then(r => r.data),
   save: (id, data) => api.patch(`${root}/listings/${id}/`, data).then(r => r.data),
   remove: id => api.delete(`${root}/listings/${id}/`),
-  upload: (id, file, kind) => {
+  upload: (id, file, kind, metadata = {}) => {
     const owner = getStoredUser()?.id
     const data = new FormData()
     data.append('file', file)
     data.append('kind', kind)
+    for (const [key, value] of Object.entries(metadata)) data.append(key, key === 'preview_entries' ? JSON.stringify(value) : value)
     return api.post(`${root}/listings/${id}/assets/`, data).then(async r => {
       if (getStoredUser()?.id === owner) await rememberListingAsset(owner, id, r.data.id, file)
       return r.data
     })
   },
+  previewInventory: (id, assetId, entries) => api.patch(`${root}/listings/${id}/assets/${assetId}/previews/`, { preview_entries: entries }).then(r => r.data),
   asset: (id, assetId) => cachedListingAsset(getStoredUser()?.id, id, assetId, () => api.get(`${root}/listings/${id}/assets/${assetId}/content/`, { responseType: 'blob' }).then(r => r.data)),
   removeAsset: async (id, assetId) => {
     const owner = getStoredUser()?.id

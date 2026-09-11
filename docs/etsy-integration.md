@@ -5,11 +5,11 @@ Vizu zapisuje projekty ofert w bazie Django. Kreator działa pod `#listings`, a 
 ## Proces sprzedawcy
 
 1. **Product files:** do 5 plików sprzedawanych klientowi, maksymalnie 20 MB każdy. Uwagi produktu pozwalają podać zawartość ZIP/PDF, rozmiary i potwierdzone warunki licencji. Obraz referencyjny służy do analizy i renderowania.
-2. **Mockups & photos:** wygenerowanie mockupów z istniejących szablonów albo przesłanie własnych zdjęć. Można użyć obrazu referencyjnego jako zdjęcia, wybrać okładkę i edytować teksty alternatywne. Obecny kreator obsługuje maksymalnie 10 zdjęć.
-3. **Listing details:** Gemini analizuje do 2 obrazów referencyjnych (lub plików PNG/JPG produktu, jeśli brak osobnych referencji) oraz 2 zdjęć oferty. Jedno wywołanie modelu proponuje treść, kategorię i podstawowe atrybuty; wartości atrybutów są dopasowywane do dozwolonych identyfikatorów Etsy na serwerze. Proponuje tytuł, opis, tagi, formaty/materiały, cenę w walucie sklepu, kategorię, atrybuty oraz teksty alternatywne. Propozycje są osobno zapisane i wprowadzane do formularza przyciskiem. Wszystkie pola można poprawić. Sprzedawca potwierdza autorstwo i czas powstania; AI nie ustala praw do sprzedaży. Język tekstu należy dopasować do języka ofert sklepu.
+2. **Mockups & photos:** wygenerowanie mockupów z istniejących szablonów albo przesłanie własnych zdjęć. Można użyć obrazu referencyjnego jako zdjęcia, wybrać okładkę i edytować teksty alternatywne. Obecny kreator obsługuje maksymalnie 20 zdjęć.
+3. **Listing details:** Gemini analizuje do 2 obrazów referencyjnych (lub plików PNG/JPG produktu, jeśli brak osobnych referencji) oraz 2 zdjęć oferty. Jedno wywołanie modelu proponuje treść, kategorię i podstawowe atrybuty; wartości atrybutów są dopasowywane do dozwolonych identyfikatorów Etsy na serwerze. Proponuje tytuł, opis, tagi, formaty/materiały, cenę w walucie sklepu, kategorię, atrybuty oraz teksty alternatywne. Propozycje są osobno zapisane i automatycznie wprowadzane do formularza. Wszystkie pola można poprawić. Sprzedawca potwierdza autorstwo i czas powstania; AI nie ustala praw do sprzedaży. Język tekstu należy dopasować do języka ofert sklepu.
 4. **Review & send:** podgląd danych i plików, potwierdzenie praw i poprawności oferty, następnie utworzenie **szkicu** w Etsy. Vizu wysyła dane, zdjęcia, atrybuty i pliki do pobrania. Publikacja odbywa się później w panelu Etsy. Aplikacja nie wysyła `state=active`.
 
-Obsługiwane są gotowe pliki do natychmiastowego pobrania. Nie ma fizycznej wysyłki, wariantów, personalizacji ani plików wykonywanych na zamówienie. Format SVG należy spakować do ZIP. AI nie czyta wnętrza ZIP ani dokumentów; sprzedawca dodaje obraz referencyjny i fakty w uwagach. Limity i formaty plików wynikają z [pomocy Etsy dotyczącej ofert cyfrowych](https://help.etsy.com/hc/en-us/articles/115015628347-How-to-Manage-Your-Digital-Listings).
+Obsługiwane są gotowe pliki do natychmiastowego pobrania. Nie ma fizycznej wysyłki, wariantów, personalizacji ani plików wykonywanych na zamówienie. Frontend pakuje pojedynczy SVG do ZIP bez zmiany bajtów oryginału. PNG do mockupów jest osobną kopią. Frontend rozpakowuje obrazy z ZIP do podglądów; oryginalny ZIP jest zachowany. AI widzi te obrazy, ale nie weryfikuje całej zawartości archiwum ani licencji; dodatkowe fakty podaje sprzedawca w uwagach. Limity i formaty plików wynikają z [pomocy Etsy dotyczącej ofert cyfrowych](https://help.etsy.com/hc/en-us/articles/115015628347-How-to-Manage-Your-Digital-Listings).
 
 ## Rejestracja aplikacji Etsy
 
@@ -133,7 +133,7 @@ Kontrakt API oparto na [oficjalnej specyfikacji OpenAPI](https://www.etsy.com/op
 
 ## Szybkość i uproszczony kreator
 
-PNG/JPG przesłane jako pliki do sprzedaży są automatycznie dostępne do renderowania; ZIP/PDF wymagają osobnego obrazu referencyjnego. Przyciski zastosowań, formatów i stylów zapisują się w `product_keywords`. Zastosowania (np. T-shirt) służą do rekomendowania szablonów po tagach i nie oznaczają fizycznego produktu w ofercie. Kolejne mockupy są zapisywane i pokazywane w galerii z paskiem postępu. Opcje dodatkowe są domyślnie zwinięte; wymagane atrybuty Etsy pozostają widoczne.
+PNG/JPG przesłane jako pliki do sprzedaży są automatycznie dostępne do renderowania. ZIP i SVG otrzymują podglądy przygotowane we frontendzie. PDF i inne niegraficzne załączniki są pokazywane jako kafelki plików. Przyciski zastosowań, formatów i stylów zapisują się w `product_keywords`. Zastosowania (np. T-shirt) służą do rekomendowania szablonów po tagach i nie oznaczają fizycznego produktu w ofercie. Kolejne mockupy są zapisywane i pokazywane w galerii z paskiem postępu. Opcje dodatkowe są domyślnie zwinięte; wymagane atrybuty Etsy pozostają widoczne.
 
 Domyślny model to `gemini-3.1-flash-lite` z minimalnym poziomem thinking, jednym wywołaniem i ograniczeniem odpowiedzi do 1800 tokenów. Według [cennika Google](https://ai.google.dev/gemini-api/docs/pricing) ceny standardowe to 0,25 USD / milion tokenów wejściowych i 1,50 USD / milion tokenów wyjściowych (stan sprawdzony 10 września 2026). Krótszy opis i równoległe przygotowanie obrazów ograniczają koszt oraz czas. Jeśli Railway ma jawne `ETSY_AI_MODEL`, zastępuje ono domyślny model z kodu.
 
@@ -146,3 +146,14 @@ Only active Etsy connections reserve a shop ID. Disconnecting clears the tokens 
 Listings support 20 gallery images (Etsy Open API reference: https://developers.etsy.com/documentation/reference). Automatic mockups cycle through uploaded PNG/JPEG product images; when there are none, they use the supplied reference images. A single-design override remains available.
 
 Image blobs are cached in browser Cache Storage, scoped by Vizu user and immutable asset ID. The cache is limited to 100 images / 80 MiB and cleared on sign-out. Disabled or full browser storage falls back to authenticated downloads. The server remains the source of truth; the first visit on another device still needs to download the images. Pending previews show a loading placeholder rather than a broken-image icon.
+
+
+## Automatyczne podglądy plików produktu
+
+Sekcja „Your design for mockups” została usunięta. Miniatury są częścią sekcji plików produktu oraz źródłami w kroku mockupów. ZIP pozostaje bajtowo identyczny; jego SVG/PNG/JPEG/WebP/GIF/BMP są odczytywane w przeglądarce i konwertowane do przezroczystych kopii PNG. Pojedynczy SVG jest pakowany do ZIP, ponieważ Etsy nie przyjmuje SVG jako bezpośredniego pliku kupującego. Wewnątrz ZIP pozostaje niezmieniony SVG.
+
+Kopie PNG są zapisane jako prywatne `reference` z relacją `source` i ścieżką `source_path`. Nie są plikami dostarczanymi kupującemu. Oryginał ma `preview_entries` do pokazania również plików bez wizualnego podglądu. Usunięcie oryginału usuwa powiązane referencje i ich pliki. Wznowienie „Prepare previews” pomija już zapisane podglądy; przy błędzie oryginalny plik zostaje zachowany.
+
+Limity podglądów: 100 plików na archiwum, 20 MB na rozpakowywany obraz i 100 MB rozpakowanych obrazów łącznie. ZIP-y z hasłem, wieloczęściowe i ZIP64 nie są obsługiwane w podglądzie. Zagnieżdżone archiwa pozostają kafelkami, bez rekurencyjnego rozpakowywania. Skrypty i zasoby zewnętrzne są usuwane wyłącznie z kopii SVG przeznaczonej do renderowania. SVG korzystające z zewnętrznych fontów/obrazów mogą wymagać osadzenia zasobów lub zamiany tekstu na krzywe.
+
+Testy obejmują zachowanie oryginalnych bajtów ZIP/SVG, rozpakowanie plików z folderów, sanitację SVG, zatrzymanie nadmiernej dekompresji, powiązanie referencji z właściwym szkicem, trwałość listy plików i usuwanie kopii wraz ze źródłem. Lokalna próba wizualnego uruchomienia HTML w przeglądarce narzędziowej została zablokowana przez jej politykę adresów `file://`; nie stanowi to wyniku testu konwersji w Safari.

@@ -45,7 +45,7 @@ async function mount(t, data = draftFixture(), overrides = {}, services = {}) {
       saved.title = saved.details.title
       return copy(saved)
     },
-    upload: async (id, file, kind) => { const asset = { id: `asset-${saved.assets.length}`, name: file.name, kind, content_type: file.type, rank: saved.assets.length + 1, size: 1000 }; saved.assets.push(asset); return copy(asset) },
+    upload: async (id, file, kind, metadata = {}) => { const asset = { ...metadata, id: `asset-${saved.assets.length}`, name: file.name, kind, content_type: file.type, rank: saved.assets.length + 1, size: 1000 }; saved.assets.push(asset); return copy(asset) },
     submit: async (id, revision) => { submissions.push({ id, revision }); saved.status = 'submitting'; return copy(saved) },
     suggest: async () => { saved.status = 'analyzing'; return copy(saved) },
     ...overrides,
@@ -60,6 +60,7 @@ async function mount(t, data = draftFixture(), overrides = {}, services = {}) {
     '../../services/subscription.js': { getSubscriptionStatus: async () => services.plan || ({ can_generate_4k: true, has_watermark: false }) },
     '../../services/ResolutionHelper.js': { ensureResolution: async () => 'base.jpg' },
     '../../utils/images.js': { loadImage: services.loadImage || (async () => ({})) },
+    './productPreviews.js': { prepareProductFile: services.prepareProductFile || (async file => ({ download: file, entries: [], async *previews() {} })), rasterPreview: services.rasterPreview || (async () => new Blob(['png'], { type: 'image/png' })) },
     './commerce.css': {},
   })
   const el = ListingWizard(data.id)
@@ -384,4 +385,25 @@ test('free allowance shows available AI credits and enables generation', async t
   })
   assert.equal(el.querySelector('[data-suggest]').disabled, false)
   assert.match(el.querySelector('[data-ai-quota]').textContent, /7 of 10/)
+})
+
+
+test('ZIP upload keeps the original download and links generated previews to it', async t => {
+  const data = draftFixture(); data.step = 1; data.assets = []
+  const ui = await mount(t, data, {}, {
+    prepareProductFile: async file => ({ download: file, entries: [{ name: 'art.svg', preview: true }, { name: 'readme.txt', preview: false }], async *previews() { yield { name: 'art.svg', file } } }),
+  })
+  const input = ui.el.querySelector('[data-upload="digital"]')
+  const file = new ui.dom.window.File(['original ZIP bytes'], 'bundle.zip', { type: 'application/zip' })
+  Object.defineProperty(input, 'files', { value: [file] })
+  input.dispatchEvent(new ui.dom.window.Event('change')); await settle()
+  const assets = ui.saved().assets
+  assert.equal(assets.filter(a => a.kind === 'digital').length, 1)
+  assert.equal(assets[0].name, 'bundle.zip')
+  assert.equal(assets[1].kind, 'reference')
+  assert.equal(assets[1].source, assets[0].id)
+  assert.equal(assets[1].source_path, 'art.svg')
+  assert.equal(ui.el.querySelector('[data-upload="reference"]'), null)
+  assert.ok(ui.el.textContent.includes('readme.txt'))
+  assert.ok(!ui.el.textContent.includes('Your design for mockups'))
 })

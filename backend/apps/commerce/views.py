@@ -1,4 +1,5 @@
 import hmac
+import json
 import secrets
 from datetime import timedelta
 from urllib.parse import urlencode
@@ -23,7 +24,7 @@ from .assets import add_asset
 from .etsy import (EtsyClient, EtsyError, authorization_url, configured, decrypt, digest,
                    encrypt, exchange_token, taxonomy_nodes, taxonomy_properties, token_values)
 from .models import EtsyConnection, ListingDraft, OAuthAttempt
-from .serializers import AssetSerializer, DraftSerializer, DraftSummarySerializer
+from .serializers import AssetUploadMetadataSerializer, AssetSerializer, DraftSerializer, DraftSummarySerializer
 from .storage import storage_ready
 from .validation import validate_submission
 
@@ -231,11 +232,36 @@ class ListingViewSet(ModelViewSet):
         with transaction.atomic():
             draft = self.locked_draft()
             self.require_editable(draft)
-            asset = add_asset(draft, request.FILES.get('file'), request.data.get('kind'))
+            metadata = {key: request.data[key] for key in ('source', 'source_path') if key in request.data}
+            if 'preview_entries' in request.data:
+                try:
+                    metadata['preview_entries'] = json.loads(request.data['preview_entries'])
+                except (TypeError, ValueError):
+                    raise ValidationError({'preview_entries': 'Provide a valid archive inventory.'})
+            validator = AssetUploadMetadataSerializer(data=metadata)
+            validator.is_valid(raise_exception=True)
+            metadata = validator.validated_data
+            if metadata.get('source'):
+                metadata['source'] = get_object_or_404(draft.assets, pk=metadata['source'], kind='digital')
+            asset = add_asset(draft, request.FILES.get('file'), request.data.get('kind'), **metadata)
             draft.revision += 1
             draft.rights_confirmed = False
             draft.save(update_fields=['revision', 'rights_confirmed', 'updated_at'])
         return Response(AssetSerializer(asset).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['patch'], url_path=r'assets/(?P<asset_id>[0-9a-f-]+)/previews')
+    def preview_inventory(self, request, pk=None, asset_id=None):
+        with transaction.atomic():
+            draft = self.locked_draft()
+            self.require_editable(draft)
+            asset = get_object_or_404(draft.assets, pk=asset_id, kind='digital')
+            validator = AssetUploadMetadataSerializer(data={'preview_entries': request.data.get('preview_entries', [])})
+            validator.is_valid(raise_exception=True)
+            asset.preview_entries = validator.validated_data['preview_entries']
+            asset.save(update_fields=['preview_entries'])
+            draft.revision += 1
+            draft.save(update_fields=['revision', 'updated_at'])
+        return Response(AssetSerializer(asset).data)
 
     @action(detail=True, methods=['delete'], url_path=r'assets/(?P<asset_id>[0-9a-f-]+)')
     def remove_asset(self, request, pk=None, asset_id=None):
@@ -243,9 +269,9 @@ class ListingViewSet(ModelViewSet):
             draft = self.locked_draft()
             self.require_editable(draft)
             asset = get_object_or_404(draft.assets, pk=asset_id)
-            file, kind = asset.file, asset.kind
+            files, kind = [asset.file, *[p.file for p in asset.previews.all()]], asset.kind
             asset.delete()
-            transaction.on_commit(lambda: file.delete(save=False))
+            transaction.on_commit(lambda: [file.delete(save=False) for file in files])
             for rank, remaining in enumerate(draft.assets.filter(kind=kind), 1):
                 remaining.rank = rank
                 remaining.save(update_fields=['rank'])

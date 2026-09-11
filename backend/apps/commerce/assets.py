@@ -15,12 +15,17 @@ from .storage import require_storage
 from .validation import DIGITAL_EXTENSIONS, MAX_FILE_SIZE
 
 
-def add_asset(draft, upload, kind):
+def add_asset(draft, upload, kind, *, source=None, source_path='', preview_entries=None):
     require_storage()
     if kind not in ('digital', 'reference', 'image'):
         raise ValidationError({'kind': 'Choose a download file, design reference or listing photo.'})
-    limit = {'digital': 5, 'reference': 5, 'image': settings.ETSY_MAX_LISTING_IMAGES}[kind]
-    if draft.assets.filter(kind=kind).count() >= limit:
+    if source and (kind != 'reference' or source.draft_id != draft.id or source.kind != 'digital'):
+        raise ValidationError({'source': 'Previews must belong to a download in this listing.'})
+    if preview_entries and kind != 'digital':
+        raise ValidationError({'preview_entries': 'Archive contents belong to buyer downloads only.'})
+    limit = 100 if source else {'digital': 5, 'reference': 5, 'image': settings.ETSY_MAX_LISTING_IMAGES}[kind]
+    existing = draft.assets.filter(kind=kind, source=source) if kind == 'reference' else draft.assets.filter(kind=kind)
+    if existing.count() >= limit:
         raise ValidationError({'file': f'You can add at most {limit} files of this type.'})
     if not upload or not 0 < upload.size <= MAX_FILE_SIZE:
         raise ValidationError({'file': 'Each file must be nonempty and no larger than 20 MB.'})
@@ -60,12 +65,13 @@ def add_asset(draft, upload, kind):
                 name = f'{stem[:65]}.{extension}'
         except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
             raise ValidationError({'file': 'Upload a valid PNG, JPEG or WebP image (50 px minimum, up to 40 megapixels).'}) from None
-    if draft.assets.filter(kind=kind, name=name).exists():
+    if existing.filter(name=name).exists():
         raise ValidationError({'file': f'A file named {name} is already included. Rename it before uploading.'})
     checksum = hashlib.sha256(raw).hexdigest()
-    if draft.assets.filter(kind=kind, checksum=checksum).exists():
+    if existing.filter(checksum=checksum).exists() and not source:
         raise ValidationError({'file': 'This file is already included.'})
     asset = ListingAsset(draft=draft, kind=kind, name=name, content_type=content_type, size=len(raw), checksum=checksum,
+                         source=source, source_path=source_path, preview_entries=preview_entries or [],
                          width=width, height=height, rank=(draft.assets.filter(kind=kind).count() + 1))
     asset.file.save(f'products/{draft.user_id}/{draft.id}/{uuid.uuid4().hex}.{extension}', ContentFile(raw), save=False)
     try:

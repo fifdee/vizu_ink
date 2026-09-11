@@ -7,7 +7,7 @@ from .validation import DetailsSerializer
 class AssetSerializer(serializers.ModelSerializer):
     class Meta:
         model = ListingAsset
-        fields = ['id', 'kind', 'name', 'content_type', 'size', 'width', 'height', 'rank', 'etsy_id']
+        fields = ['id', 'kind', 'name', 'content_type', 'size', 'width', 'height', 'rank', 'etsy_id', 'source', 'source_path', 'preview_entries']
         read_only_fields = fields
 
 
@@ -44,3 +44,14 @@ class DraftSerializer(serializers.ModelSerializer):
             validated_data['details'] = details
             validated_data['title'] = details.get('title', '')
         return super().update(instance, validated_data)
+
+
+class PreviewEntrySerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=500)
+    preview = serializers.BooleanField()
+
+
+class AssetUploadMetadataSerializer(serializers.Serializer):
+    source = serializers.UUIDField(required=False)
+    source_path = serializers.CharField(max_length=500, required=False, allow_blank=True)
+    preview_entries = PreviewEntrySerializer(many=True, max_length=100, required=False)

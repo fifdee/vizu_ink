@@ -60,6 +60,9 @@ class ListingDraft(models.Model):
 class ListingAsset(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     draft = models.ForeignKey(ListingDraft, related_name='assets', on_delete=models.CASCADE)
+    source = models.ForeignKey('self', null=True, blank=True, on_delete=models.CASCADE, related_name='previews')
+    source_path = models.CharField(max_length=500, blank=True)
+    preview_entries = models.JSONField(default=list, blank=True)
     kind = models.CharField(max_length=10, choices=[('digital', 'Download'), ('reference', 'Design reference'), ('image', 'Listing photo')])
     file = models.FileField(storage=private_storage, max_length=500)
     name = models.CharField(max_length=70)
