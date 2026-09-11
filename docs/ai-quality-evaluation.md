@@ -2,6 +2,8 @@
 
 Model: `gemini-3.1-flash-lite`, minimal thinking. Wykonano 12 rzeczywistych wywołań Gemini: cztery przypadki w trzech seriach (bazowa, poprawki, końcowa). Nie publikowano ani nie tworzono ofert Etsy. Wszystkie grafiki i uproszczone mockupy są oryginalnymi, deterministycznymi materiałami testowymi.
 
+**Aktualizacja:** obowiązkowe nazwy plików zostały następnie zastąpione podsumowaniem formatów, liczby i znanych wymiarów. Zobacz [test niezależności od nazw plików](ai-filename-evaluation.md).
+
 ## Zakres i ograniczenia
 
 Wywołano produkcyjną funkcję `generate_suggestions`: przygotowanie obrazów, prompt, JSON Schema, normalizację i walidację pól. Test używa dwóch kontrolowanych kategorii testowych oraz pustych definicji atrybutów, bez odczytu Etsy. Nie weryfikuje trafności wyboru spośród całej taksonomii, obowiązkowych atrybutów konkretnej kategorii, publikacji, kolejki produkcyjnej ani opóźnień sieci użytkownika. Kontrola limitu i kolejki jest objęta oddzielnymi testami backendu.

@@ -449,7 +449,8 @@ class CommerceTests(TestCase):
         self.assertNotIn('when_made', suggestion['details'])
         self.assertNotIn('is_supply', suggestion['details'])
         self.assertEqual(suggestion['details']['materials'], ['PNG'])
-        self.assertIn(self.digital.name, suggestion['details']['description'])
+        self.assertNotIn(self.digital.name, suggestion['details']['description'])
+        self.assertIn('1 × PNG', suggestion['details']['description'])
         self.assertEqual(set(suggestion['details']['image_alt_texts']), {str(self.photo.pk)})
         contents = client.models.generate_content.call_args.kwargs['contents']
         self.assertEqual(sum(hasattr(part, 'inline_data') for part in contents), 2)
@@ -460,6 +461,28 @@ class CommerceTests(TestCase):
         self.assertGreaterEqual(suggestion['duration_ms'], 0)
         self.assertEqual(suggestion['usage']['prompt_token_count'], 4000)
         self.assertEqual(suggestion['usage']['thoughts_token_count'], 100)
+
+    def test_original_filenames_never_reach_ai_or_category_selection(self):
+        import json
+        self.product_assets()
+        vision = {'title': 'Botanical art', 'description': 'Green leaves. Digital download only.', 'tags': ['botanical'], 'taxonomy_id': 7, 'warnings': [], 'image_alt_texts': []}
+        client = Mock()
+        client.models.generate_content.return_value = Mock(text=json.dumps(vision), usage_metadata=None)
+        prompts = []
+        for filename in ['botanical.png', '6e2af714_random_773.png', 'commercial_license_300dpi_wedding_svg.png']:
+            for asset in [self.digital, self.reference, self.photo]:
+                asset.name = filename
+                asset.save(update_fields=['name'])
+            with patch('apps.commerce.ai.genai.Client', return_value=client), patch('apps.commerce.ai.taxonomy_nodes', return_value=[{'id': 7, 'name': 'Art > Prints'}]), patch('apps.commerce.ai.taxonomy_properties', return_value=[]):
+                result = generate_suggestions(self.draft)
+            contents = client.models.generate_content.call_args.kwargs['contents']
+            text = '\n'.join(p for p in contents if isinstance(p, str))
+            self.assertNotIn(filename, text)
+            self.assertNotIn(filename, result['details']['description'])
+            prompts.append(text)
+        self.assertEqual(prompts[0], prompts[1])
+        self.assertEqual(prompts[1], prompts[2])
+        self.assertEqual(result['details']['materials'], ['PNG'])
 
     @override_settings(ETSY_API_KEY='')
     def test_unconfigured_worker_does_not_claim_or_modify_jobs(self):

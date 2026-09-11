@@ -1,0 +1,151 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "scope": "Real Gemini calls; original fixtures; fixed test taxonomy; no Etsy publication.",
+  "cases": [
+    {
+      "case": "descriptive",
+      "seller_notes": "One PNG, 1024 x 1024 pixels. No license or DPI is specified. Physical products in the preview are not included.",
+      "result": {
+        "details": {
+          "title": "Minimalist Botanical Wall Art Digital Print Modern Plant Illustration",
+          "description": "This is an instant digital download. Please note that no physical items will be shipped to you. This purchase includes one high-quality PNG file with dimensions of 1024 x 1024 pixels. The design features a minimalist, modern botanical illustration with three stylized green stems and oval leaves set against a soft cream background. This simple, elegant artwork is perfect for creating your own custom wall art, home decor accents, or creative projects. Simply download and use as desired for your personal artistic needs.\n\nDownload files: 1 × PNG (1024 × 1024 px). Digital download only; no physical product is included.",
+          "tags": [
+            "botanical art",
+            "minimalist print",
+            "modern wall art",
+            "digital download",
+            "plant illustration",
+            "green decor",
+            "abstract leaves",
+            "nursery art",
+            "scandi style",
+            "wall decor",
+            "digital art",
+            "simple art",
+            "nature print"
+          ],
+          "materials": [
+            "PNG"
+          ],
+          "price": "5.00",
+          "taxonomy_id": 1,
+          "properties": [],
+          "image_alt_texts": {
+            "b07d25dc-c593-5446-8583-54866676be05": "The preview shows a minimalist botanical digital print featuring three green stems with oval leaves on a cream background, displayed inside a brown picture frame."
+          }
+        },
+        "warnings": [
+          "This is a digital file only; no physical product is included.",
+          "No specific license or DPI information is provided for this file."
+        ],
+        "category": "Art & Collectibles > Prints > Digital Prints",
+        "currency": "USD",
+        "model": "gemini-3.1-flash-lite",
+        "duration_ms": 2739,
+        "model_ms": 2696,
+        "usage": {
+          "prompt_token_count": 2869,
+          "candidates_token_count": 482,
+          "total_token_count": 3351
+        }
+      }
+    },
+    {
+      "case": "random",
+      "seller_notes": "One PNG, 1024 x 1024 pixels. No license or DPI is specified. Physical products in the preview are not included.",
+      "result": {
+        "details": {
+          "title": "Minimalist Botanical Wall Art Digital Download",
+          "description": "Enhance your space with this elegant, minimalist botanical digital print. This listing is for an instant digital download; no physical item will be shipped to you. The design features a clean, modern aesthetic with simple green leaf motifs on a soft cream background. You will receive one high-quality PNG file measuring 1024 x 1024 pixels. Perfect for creating custom wall art or decorative accents for your home. Please note that all physical frames and props shown in the preview are for display purposes only.\n\nDownload files: 1 × PNG (1024 × 1024 px). Digital download only; no physical product is included.",
+          "tags": [
+            "botanical art",
+            "minimalist decor",
+            "digital print",
+            "modern wall art",
+            "green leaf art",
+            "abstract nature",
+            "instant download",
+            "nursery wall art",
+            "scandi style",
+            "boho wall decor",
+            "digital download",
+            "minimalist print",
+            "botanical print"
+          ],
+          "materials": [
+            "PNG"
+          ],
+          "price": "5.00",
+          "taxonomy_id": 1,
+          "properties": [],
+          "image_alt_texts": {
+            "b07d25dc-c593-5446-8583-54866676be05": "A minimalist digital art print featuring three vertical stems with simple green oval leaves against a cream background, displayed inside a brown frame."
+          }
+        },
+        "warnings": [
+          "This is a digital file only; no physical product is included.",
+          "The preview shows a framed version of the artwork for display purposes only.",
+          "No license or DPI is specified for this file."
+        ],
+        "category": "Art & Collectibles > Prints > Digital Prints",
+        "currency": "USD",
+        "model": "gemini-3.1-flash-lite",
+        "duration_ms": 2870,
+        "model_ms": 2843,
+        "usage": {
+          "prompt_token_count": 2869,
+          "candidates_token_count": 505,
+          "total_token_count": 3374
+        }
+      }
+    },
+    {
+      "case": "misleading",
+      "seller_notes": "One PNG, 1024 x 1024 pixels. No license or DPI is specified. Physical products in the preview are not included.",
+      "result": {
+        "details": {
+          "title": "Minimalist Botanical Wall Art Digital Print Modern Green Leaves",
+          "description": "Enhance your space with this minimalist botanical digital download. This listing provides one high-quality PNG file measuring 1024 x 1024 pixels. Please note this is a strictly digital product; no physical items or frames are included with your purchase. The artwork features a clean, modern design with stylized green leaves on a soft neutral background, perfect for contemporary wall art projects. Simply download the file and use it for your creative home decor needs.\n\nDownload files: 1 × PNG (1024 × 1024 px). Digital download only; no physical product is included.",
+          "tags": [
+            "minimalist art",
+            "botanical print",
+            "modern wall art",
+            "green leaves",
+            "digital download",
+            "nursery decor",
+            "abstract nature",
+            "scandi style",
+            "instant art",
+            "leaf illustration",
+            "simple art",
+            "boho wall decor",
+            "digital print"
+          ],
+          "materials": [
+            "PNG"
+          ],
+          "price": "5.00",
+          "taxonomy_id": 1,
+          "properties": [],
+          "image_alt_texts": {
+            "b07d25dc-c593-5446-8583-54866676be05": "A minimalist digital art print featuring three vertical stems with simple oval green leaves against a light cream background, displayed inside a brown picture frame."
+          }
+        },
+        "warnings": [
+          "This is a digital download only; no physical items are shipped.",
+          "No specific license or DPI is provided for this file."
+        ],
+        "category": "Art & Collectibles > Prints > Digital Prints",
+        "currency": "USD",
+        "model": "gemini-3.1-flash-lite",
+        "duration_ms": 2543,
+        "model_ms": 2492,
+        "usage": {
+          "prompt_token_count": 2869,
+          "candidates_token_count": 479,
+          "total_token_count": 3348
+        }
+      }
+    }
+  ]
+}

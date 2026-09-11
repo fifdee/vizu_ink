@@ -62,7 +62,7 @@ def fixtures(folder):
         preview = folder / f'{name}-mockup.jpg'
         scene.save(preview)
         assets = Assets([
-            SimpleNamespace(id=str(uuid.uuid5(uuid.NAMESPACE_URL, f'vizu-test/{name}/design')), kind='reference' if name == 'unknown_bundle' else 'digital', file=path, name=path.name, size=path.stat().st_size, content_type='image/png'),
+            SimpleNamespace(id=str(uuid.uuid5(uuid.NAMESPACE_URL, f'vizu-test/{name}/design')), kind='reference' if name == 'unknown_bundle' else 'digital', file=path, name=path.name, size=path.stat().st_size, content_type='image/png', width=1024, height=1024),
             SimpleNamespace(id=str(uuid.uuid5(uuid.NAMESPACE_URL, f'vizu-test/{name}/mockup')), kind='image', file=preview, name=preview.name, size=preview.stat().st_size, content_type='image/jpeg'),
         ])
         notes = 'One PNG, 1024 x 1024 pixels. No license or DPI is specified. Physical products in the preview are not included.'
@@ -78,11 +78,21 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--output', required=True)
         parser.add_argument('--fixtures-only', action='store_true')
+        parser.add_argument('--filename-variants', action='store_true', help='Evaluate the same botanical graphic under three different original filenames.')
 
     def handle(self, *args, **options):
         folder = Path(options['output']).resolve()
         folder.mkdir(parents=True, exist_ok=True)
         cases = list(fixtures(folder))
+        if options['filename_variants']:
+            import copy
+            source = cases[0][1]
+            cases = []
+            for name, filename in [('descriptive', 'botanical.png'), ('random', '6e2af714_random_773.png'), ('misleading', 'commercial_license_300dpi_wedding_svg.png')]:
+                draft = copy.deepcopy(source)
+                for asset in draft.assets:
+                    asset.name = filename
+                cases.append((name, draft))
         if options['fixtures_only']:
             self.stdout.write(f'Created {len(cases)} product graphics and mockup previews in {folder}')
             return
