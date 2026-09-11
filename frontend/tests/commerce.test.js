@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
-import { loadModule } from './modules.js'
+import { loadModule, memoryStorage } from './modules.js'
 import { rankTemplates } from '../src/components/commerce/designSuggestions.js'
 
 const copy = value => JSON.parse(JSON.stringify(value))
@@ -52,12 +52,13 @@ async function mount(t, data = draftFixture(), overrides = {}, services = {}) {
   }
   const { ListingWizard } = await loadModule(new URL('../src/components/commerce/ListingWizard.js', import.meta.url), {
     window: dom.window, document: dom.window.document, File: dom.window.File, URL: { createObjectURL: blob => `blob:${blob.testId || 'test-image'}`, revokeObjectURL: () => {} },
-    setTimeout, clearTimeout,
+    setTimeout, clearTimeout, localStorage: services.storage || memoryStorage(),
   }, {
     '../../services/commerceApi.js': { commerceApi: api, commerceError: error => error.response?.data?.detail || error.message },
     '../../services/mockupApi.js': { getPublicMockups: services.getPublicMockups || (async () => ({ results: [] })), getPublicMockupDetail: async id => ({ id }) },
     '../../services/mockupRenderer.js': { renderMockup: services.renderMockup || (async () => ({ blob: new Blob(['image']), url: 'blob:test' })) },
-    '../../services/auth.js': { getUser: () => ({ profile: { role: 'pro' } }) },
+    '../../services/subscription.js': { getSubscriptionStatus: async () => services.plan || ({ can_generate_4k: true, has_watermark: false }) },
+    '../../services/ResolutionHelper.js': { ensureResolution: async () => 'base.jpg' },
     '../../utils/images.js': { loadImage: services.loadImage || (async () => ({})) },
     './commerce.css': {},
   })
@@ -314,4 +315,49 @@ test('AI modal stays open until saved suggestions arrive and fill the editable f
   assert.equal(ui.el.querySelector('[name="title"]').value, 'Automatic AI title')
   assert.equal(ui.el.querySelector('[name="description"]').value, 'AI description of the digital design.')
   assert.equal(ui.el.querySelector('[name="title"]').disabled, false)
+})
+
+
+test('generator controls persist shared preferences and reach the renderer', async t => {
+  const data = draftFixture(); data.step = 2; data.assets[0].content_type = 'image/png'
+  const storage = memoryStorage(), calls = []
+  const ui = await mount(t, data, {}, {
+    storage, getPublicMockups: async () => ({ results: [{ id: 11, tags: ['shirt'] }] }),
+    renderMockup: async (_, image, options) => { calls.push(options); return { blob: new Blob(['image']), url: 'blob:result' } },
+  })
+  for (const [key, value] of Object.entries({ placement: 'fit', vertical: 'top', horizontal: 'left', color: '#ff0000', resolution: '4k' })) {
+    const control = ui.el.querySelector(`[data-generator="${key}"]`)
+    control.value = value
+    control.dispatchEvent(new ui.dom.window.Event('change'))
+  }
+  await ui.click('[data-template="11"]'); await ui.click('[data-generate]')
+  assert.equal(calls[0].overrides.productColor, '#ff0000')
+  assert.equal(calls[0].overrides.placement, 'fit')
+  assert.equal(calls[0].overrides.verticalAlign, 'top')
+  assert.equal(calls[0].overrides.horizontalAlign, 'left')
+  assert.equal(calls[0].overrides.resolution, '4k')
+  assert.equal(calls[0].overrides.format, 'jpeg')
+  assert.equal(calls[0].applyWatermark, false)
+  assert.equal(JSON.parse(storage.getItem('mockup_gen_options')).placement, 'fit')
+})
+
+test('source designs are thumbnails with an accessible larger preview', async t => {
+  const data = draftFixture(); data.step = 2; data.assets[0].content_type = 'image/png'
+  const ui = await mount(t, data)
+  assert.ok(ui.el.querySelector('.commerce-design-grid [data-preview="file"]'))
+  await ui.click('[data-preview="file"]')
+  const dialog = ui.dom.window.document.querySelector('.commerce-design-dialog')
+  assert.equal(dialog.open, true)
+  assert.equal(dialog.querySelector('img').getAttribute('src'), 'blob:test-image')
+  assert.equal(dialog.querySelector('img').alt, 'download.png')
+  dialog.querySelector('[data-close-preview]').click()
+  assert.equal(dialog.open, false)
+})
+
+test('saved 4K preference cannot bypass the current plan', async t => {
+  const data = draftFixture(); data.step = 2; data.assets[0].content_type = 'image/png'
+  const ui = await mount(t, data, {}, { plan: { can_generate_4k: false, has_watermark: true }, storage: memoryStorage({ mockup_gen_options: JSON.stringify({ resolution: '4k' }) }) })
+  const control = ui.el.querySelector('[data-generator="resolution"]')
+  assert.equal(control.value, '2k')
+  assert.equal(control.querySelector('[value="4k"]').disabled, true)
 })

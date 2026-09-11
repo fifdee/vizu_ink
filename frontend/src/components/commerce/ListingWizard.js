@@ -1,7 +1,9 @@
 import { commerceApi, commerceError } from '../../services/commerceApi.js'
 import { getPublicMockups, getPublicMockupDetail } from '../../services/mockupApi.js'
 import { renderMockup } from '../../services/mockupRenderer.js'
-import { getUser } from '../../services/auth.js'
+import { getSubscriptionStatus } from '../../services/subscription.js'
+import { ensureResolution } from '../../services/ResolutionHelper.js'
+import { loadGeneratorOptions, saveGeneratorOptions, generatorOverrides, defaultGeneratorOptions } from '../../services/generatorOptions.js'
 import { loadImage } from '../../utils/images.js'
 import { escapeHtml as e, page, message, statusLabel } from './shared.js'
 import { steps, languages, madeBy, madeWhen, splitTags, fileSize, submissionIssues } from './listingForm.js'
@@ -19,6 +21,7 @@ export function ListingWizard(id) {
   let draft, snapshot, connection, nodes = [], definitions = [], selectedReference = 'auto', templates = [], templatePage = 1, hasMore = false
   let busy = false, disposed = false, dirty = false, pollTimer, renderNumber = 0
   const selectedTemplates = new Set(), assetUrls = new Map()
+  let generatorOptions = loadGeneratorOptions(), subscription = { can_generate_4k: false, has_watermark: true }, previewDialog = null
   let templateLoading = false, templateKey = null, generation = null, operation = null, progressDialog = null, pollError = ''
   const alive = () => !disposed
   const locked = () => ['submitting', 'analyzing', 'uncertain', 'complete'].includes(draft.status) || (draft.status === 'attention' && Boolean(draft.etsy_listing_id))
@@ -26,6 +29,8 @@ export function ListingWizard(id) {
   window.addEventListener('beforeunload', beforeUnload)
   el.dispose = () => {
     disposed = true
+    previewDialog?.close()
+    previewDialog?.remove()
     progressDialog?.close?.()
     progressDialog?.remove()
     clearTimeout(pollTimer)
@@ -157,7 +162,7 @@ export function ListingWizard(id) {
     const assets = kind === 'design' ? designAssets(draft.assets) : draft.assets.filter(a => a.kind === kind)
     if (!assets.length) return `<p class="commerce-muted">${kind === 'digital' ? 'No download files yet.' : 'No images added yet.'}</p>`
     if (kind === 'digital') return `<ul class="commerce-file-list">${assets.map(a => `<li><div><strong>${e(a.name)}</strong><span>${fileSize(a.size)} · Buyer download</span></div>${editable ? `<div class="commerce-image-actions">${['image/png', 'image/jpeg'].includes(a.content_type) ? `<span class="commerce-badge">Available for mockups</span>` : ''}<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button></div>` : ''}</li>`).join('')}</ul>`
-    return `<div class="commerce-image-grid">${assets.map(a => `<article class="commerce-image-card"><div class="commerce-image-frame"><span class="commerce-image-placeholder" role="status">Loading preview…</span><img hidden data-asset-image="${a.id}" alt="${e(a.name)}">${kind === 'image' && a.rank === 1 ? '<span class="commerce-cover">Cover</span>' : ''}</div><p>${e(a.name)}</p>${kind === 'image' && editable ? field(`alt_${a.id}`, 'Image description', textInput(`alt_${a.id}`, draft.details.image_alt_texts?.[a.id], 'maxlength="500"'), 'Alt text for buyers using screen readers.') : ''}${editable ? `<div class="commerce-image-actions">${kind === 'reference' || kind === 'design' ? `<span class="commerce-small">Available design</span><button type="button" data-reuse="${a.id}" data-kind="image">Add as photo</button>` : `<button type="button" data-cover="${a.id}" ${a.rank === 1 ? 'disabled' : ''}>Make cover</button>`}${a.kind !== 'digital' ? `<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button>` : ''}</div>` : ''}</article>`).join('')}</div>`
+    return `<div class="commerce-image-grid ${kind === 'design' ? 'commerce-design-grid' : ''}">${assets.map(a => `<article class="commerce-image-card"><div class="commerce-image-frame">${kind === 'design' ? `<button type="button" class="commerce-design-preview" data-preview="${a.id}" aria-label="Preview ${e(a.name)}">` : ''}<span class="commerce-image-placeholder" role="status">Loading preview…</span><img hidden data-asset-image="${a.id}" alt="${e(a.name)}">${kind === 'design' ? '</button>' : ''}${kind === 'image' && a.rank === 1 ? '<span class="commerce-cover">Cover</span>' : ''}</div><p>${e(a.name)}</p>${kind === 'image' && editable ? field(`alt_${a.id}`, 'Image description', textInput(`alt_${a.id}`, draft.details.image_alt_texts?.[a.id], 'maxlength="500"'), 'Alt text for buyers using screen readers.') : ''}${editable ? `<div class="commerce-image-actions">${kind === 'reference' || kind === 'design' ? `<span class="commerce-small">Available design</span><button type="button" data-reuse="${a.id}" data-kind="image">Add as photo</button>` : `<button type="button" data-cover="${a.id}" ${a.rank === 1 ? 'disabled' : ''}>Make cover</button>`}${a.kind !== 'digital' ? `<button type="button" data-remove="${a.id}" aria-label="Remove ${e(a.name)}">Remove</button>` : ''}</div>` : ''}</article>`).join('')}</div>`
   }
 
   function productStep() {
@@ -168,11 +173,46 @@ export function ListingWizard(id) {
       <section class="commerce-panel"><h2>Your design for mockups</h2><p class="commerce-muted">PNG and JPG download files are used automatically. For ZIP, PDF or other files, add a preview image below. You can also add a different design reference.</p>${uploadControl('reference', 'Choose design images', 'image/png,image/jpeg,image/webp', 'PNG, JPEG or WebP · Transparent PNG works best for mockups')}${assetCards('design')}</section>`
   }
 
+  function generatorSettings() {
+    const settings = generatorOptions
+    const select = (key, label, values) => field(`generator_${key}`, label, `<select data-generator="${key}">${Object.entries(values).map(([value, text]) => `<option value="${value}" ${settings[key] === value ? 'selected' : ''}>${text}</option>`).join('')}</select>`)
+    return `<section class="commerce-generator-settings"><div class="commerce-section-heading"><h3>Generation options</h3><button type="button" data-generator-reset>Defaults</button></div>
+      <label class="commerce-checkbox"><input type="checkbox" data-generator="colorChecked" ${settings.colorChecked ? 'checked' : ''}> Change product color</label>
+      <label class="commerce-field"><span>Product color</span><input type="color" data-generator="color" value="${e(/^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : '#c36dbe')}"></label>
+      ${select('placement', 'Image placement', { default: 'Default (template)', fit: 'Fit', cover: 'Cover' })}
+      <div class="commerce-two-columns">${select('vertical', 'Vertical alignment', { default: 'Default', top: 'Top', center: 'Center', bottom: 'Bottom' })}${select('horizontal', 'Horizontal alignment', { default: 'Default', left: 'Left', center: 'Center', right: 'Right' })}</div>
+      <label class="commerce-field"><span>Resolution</span><select data-generator="resolution"><option value="1k" ${settings.resolution === '1k' ? 'selected' : ''}>1K</option><option value="2k" ${settings.resolution !== '1k' && settings.resolution !== '4k' ? 'selected' : ''}>2K (recommended)</option><option value="4k" ${settings.resolution === '4k' ? 'selected' : ''} ${subscription.can_generate_4k ? '' : 'disabled'}>4K${subscription.can_generate_4k ? '' : ' — PRO'}</option></select></label>
+      ${select('multiLayerMode', 'Multiple print areas', { same: 'Same design in every area', mix: 'Next design in each area' })}
+      <p class="commerce-small">Settings are shared with the standalone generator. New mockups use these settings; saved photos stay unchanged. Listing photos are saved as JPEG for Etsy.</p></section>`
+  }
+
+  async function openDesignPreview(asset) {
+    previewDialog?.close()
+    previewDialog?.remove()
+    const dialog = document.createElement('dialog')
+    previewDialog = dialog
+    dialog.className = 'commerce-design-dialog'
+    dialog.innerHTML = `<div class="commerce-section-heading"><h2>${e(asset.name)}</h2><button type="button" data-close-preview aria-label="Close preview">Close</button></div><p role="status">Loading preview…</p><img hidden alt="${e(asset.name)}">`
+    dialog.setAttribute('aria-label', `Preview ${asset.name}`)
+    dialog.querySelector('[data-close-preview]').onclick = () => dialog.close()
+    dialog.addEventListener('close', () => { dialog.remove(); if (previewDialog === dialog) previewDialog = null })
+    document.body.appendChild(dialog)
+    dialog.showModal()
+    try {
+      const url = await getUrl(asset)
+      if (!alive() || previewDialog !== dialog) return
+      const img = dialog.querySelector('img')
+      img.onload = () => { img.hidden = false; dialog.querySelector('[role="status"]').hidden = true }
+      img.onerror = () => { dialog.querySelector('[role="status"]').textContent = 'Preview could not be loaded.' }
+      img.src = url
+    } catch { if (dialog.isConnected) dialog.querySelector('[role="status"]').textContent = 'Preview could not be loaded.' }
+  }
+
   function photosStep() {
     return `${generationProgress()}<section class="commerce-panel"><div class="commerce-section-heading"><div><h2>Build your listing gallery</h2><p class="commerce-muted">Show how the design looks in context. Buyers receive only your digital files.</p></div><span class="commerce-badge">${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images} photos</span></div>${assetCards('image')}${uploadControl('image', 'Add your own listing photos', 'image/png,image/jpeg,image/webp', 'Upload finished photos, or generate mockups below.')}</section>
       <section class="commerce-panel"><h2>Create mockups from your design</h2>${designAssets(draft.assets).length ? assetCards('design') : '<p class="commerce-muted">Add a design reference in step 1 to generate mockups.</p>'}
         <div class="commerce-template-toolbar"><h3>Suggested mockup templates</h3><button type="button" class="btn-secondary" data-load-templates>Browse templates</button></div>
-        <label class="commerce-field">Designs for mockups<select name="reference"><option value="auto" ${selectedReference === 'auto' ? 'selected' : ''}>Automatic — use each product image in turn</option>${designAssets(draft.assets).map(a => `<option value="${a.id}" ${selectedReference === a.id ? 'selected' : ''}>Only ${e(a.name)}</option>`).join('')}</select></label><p class="commerce-small">Each selected template uses the next product image, cycling through all images. ZIP and PDF products use the preview images you added.</p><div data-templates></div><button type="button" class="btn-primary" data-generate ${!designAssets(draft.assets).length ? 'disabled' : ''}>Generate selected mockups</button><p class="commerce-muted commerce-small">Mockups use your existing Vizu templates and plan settings. You can also add photos directly.</p></section>`
+        <label class="commerce-field">Designs for mockups<select name="reference"><option value="auto" ${selectedReference === 'auto' ? 'selected' : ''}>Automatic — use each product image in turn</option>${designAssets(draft.assets).map(a => `<option value="${a.id}" ${selectedReference === a.id ? 'selected' : ''}>Only ${e(a.name)}</option>`).join('')}</select></label><p class="commerce-small">Each selected template uses the next product image, cycling through all images. ZIP and PDF products use the preview images you added.</p><div class="commerce-generator-layout">${generatorSettings()}<div data-templates></div></div><button type="button" class="btn-primary" data-generate ${!designAssets(draft.assets).length ? 'disabled' : ''}>Generate selected mockups</button><p class="commerce-muted commerce-small">Mockups use your existing Vizu templates and plan settings. You can also add photos directly.</p></section>`
   }
 
   function detailsStep() {
@@ -331,7 +371,7 @@ export function ListingWizard(id) {
   function bindEvents() {
     const on = (selector, handler, progress) => { const target = el.querySelector(selector); if (target) target.onclick = () => run(handler, progress) }
     el.querySelector('form')?.addEventListener('submit', event => event.preventDefault())
-    el.querySelector('form')?.addEventListener('input', event => { if (!event.target.matches('[data-upload], [data-template], [name="reference"]')) changed() })
+    el.querySelector('form')?.addEventListener('input', event => { if (!event.target.matches('[data-upload], [data-template], [data-generator], [name="reference"]')) changed() })
     on('[data-save-exit]', async () => { await save(); window.location.hash = '#listings' })
     on('[data-save]', async () => { await save({ rights_confirmed: Boolean(el.querySelector('[name="rights_confirmed"]')?.checked) }); render() })
     const go = async step => {
@@ -372,6 +412,17 @@ export function ListingWizard(id) {
         }, { title: 'Uploading your files', total: files.length, done: 0 })
       }
     })
+    el.querySelectorAll('[data-preview]').forEach(button => { button.onclick = () => openDesignPreview(draft.assets.find(a => a.id === button.dataset.preview)) })
+    el.querySelectorAll('[data-generator]').forEach(control => { control.onchange = () => {
+      generatorOptions[control.dataset.generator] = control.type === 'checkbox' ? control.checked : control.value
+      if (control.dataset.generator === 'color') {
+        generatorOptions.colorChecked = true
+        el.querySelector('[data-generator="colorChecked"]').checked = true
+      }
+      if (!subscription.can_generate_4k && generatorOptions.resolution === '4k') { generatorOptions.resolution = '2k'; control.value = '2k' }
+      saveGeneratorOptions(generatorOptions)
+    } })
+    on('[data-generator-reset]', async () => { await save(); generatorOptions = { ...defaultGeneratorOptions }; saveGeneratorOptions(generatorOptions); render() })
     el.querySelectorAll('[data-remove]').forEach(button => { button.onclick = () => run(async () => { await save(); await commerceApi.removeAsset(id, button.dataset.remove); await refresh(); render() }) })
     el.querySelectorAll('[name="reference"]').forEach(input => { input.onchange = () => { selectedReference = input.value; const button = el.querySelector('[data-generate]'); if (button) button.disabled = false } })
     el.querySelectorAll('[data-cover]').forEach(button => { button.onclick = () => run(async () => {
@@ -408,8 +459,13 @@ export function ListingWizard(id) {
           const reference = designs[(offset + count) % designs.length]
           const productImage = await loadImage(await getUrl(reference))
           const template = await getPublicMockupDetail(templateId)
-          const role = getUser()?.profile?.role
-          const result = await renderMockup(template, productImage, { overrides: { format: 'jpeg', resolution: '2k', quality: 0.92 }, applyWatermark: !['community', 'pro', 'admin'].includes(role) })
+          const overrides = generatorOverrides({ ...generatorOptions, format: 'jpeg', resolution: generatorOptions.resolution === '4k' && !subscription.can_generate_4k ? '2k' : generatorOptions.resolution })
+          if (overrides.multiLayerMode === 'mix' && designs.length > 1) {
+            overrides.layerImages = await Promise.all((template.layers || []).map((_, layer) => getUrl(designs[(offset + count + layer) % designs.length]).then(loadImage)))
+          }
+          const baseUrl = await ensureResolution(template, overrides.resolution)
+          const baseImg = await loadImage(baseUrl)
+          const result = await renderMockup(template, productImage, { overrides, baseImg, applyWatermark: subscription.has_watermark }, baseImg)
           generation.label = `Saving mockup ${count + 1} of ${pending.length}…`
           render()
           try { await commerceApi.upload(id, new File([result.blob], `mockup-${templateId}-${Date.now()}.jpg`, { type: 'image/jpeg' }), 'image') }
@@ -445,7 +501,9 @@ export function ListingWizard(id) {
     on('[data-reconcile]', async () => { draft = await commerceApi.reconcile(id, el.querySelector('[name="reconcile_id"]')?.value || null); render() })
   }
 
-  Promise.all([commerceApi.get(id), commerceApi.status()]).then(async ([saved, state]) => {
+  Promise.all([commerceApi.get(id), commerceApi.status(), getSubscriptionStatus()]).then(async ([saved, state, plan]) => {
+    subscription = plan
+    if (!subscription.can_generate_4k && generatorOptions.resolution === '4k') generatorOptions.resolution = '2k'
     if (!alive()) return
     draft = saved; snapshot = JSON.parse(JSON.stringify(saved)); connection = state
     render()

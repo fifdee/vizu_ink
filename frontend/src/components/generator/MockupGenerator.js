@@ -1,4 +1,5 @@
 import { loadImage } from '../../utils/images.js'
+import { generatorOverrides } from '../../services/generatorOptions.js'
 
 /*
  * Mockup Generator - Bulk Generation Version
@@ -747,27 +748,13 @@ export const MockupGenerator = () => {
   // overrideHorizontal.addEventListener('change', resetGenerationState)
 
   function getOverrides() {
-    const overrides = {}
-    if (overrideColorCheck.checked) {
-      overrides.productColor = overrideColorPicker.value
-    }
-    if (overridePlacement.value !== 'default') {
-      overrides.placement = overridePlacement.value
-    }
-    if (overrideVertical.value !== 'default') {
-      overrides.verticalAlign = overrideVertical.value
-    }
-    if (overrideHorizontal.value !== 'default') {
-      overrides.horizontalAlign = overrideHorizontal.value
-    }
-    // Add format and quality
-    overrides.format = outputFormatSelect.value || 'jpeg'
-    overrides.resolution = outputResolutionSelect.value || '2k'
-    overrides.quality = 0.95
-    // Multi-layer settings
-    overrides.multiLayerMode = multiLayerModeSelect.value || 'same'
-    overrides.mixLimit = parseInt(mixLimitSlider.value) || 20
-    return overrides
+    return generatorOverrides({
+      colorChecked: overrideColorCheck.checked, color: overrideColorPicker.value,
+      placement: overridePlacement.value, vertical: overrideVertical.value,
+      horizontal: overrideHorizontal.value, format: outputFormatSelect.value,
+      resolution: outputResolutionSelect.value, multiLayerMode: multiLayerModeSelect.value,
+      mixLimit: mixLimitSlider.value,
+    })
   }
 
   /**
