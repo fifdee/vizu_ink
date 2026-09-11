@@ -64,7 +64,7 @@ def send_listing(draft):
     expected_names = set(draft.assets.filter(kind='digital').values_list('name', flat=True))
     if any(file.get('filename') not in expected_names for file in files):
         raise EtsyError('This Etsy draft contains extra download files. Remove them in Etsy before resuming.')
-    for asset in draft.assets.exclude(kind='reference'):
+    for asset in draft.assets.filter(kind__in=['digital', 'image']):
         key = 'listing_file_id' if asset.kind == 'digital' else 'listing_image_id'
         existing = files if asset.kind == 'digital' else images
         if asset.etsy_id and asset.etsy_id in {item[key] for item in existing}:
@@ -88,6 +88,39 @@ def send_listing(draft):
                 raise EtsyError('Etsy did not confirm an uploaded file. Resume to check the existing draft.', uncertain=True)
             asset.etsy_id = response[key]
         asset.save(update_fields=['etsy_id'])
+    video = draft.assets.filter(kind='video').first() if draft.video_enabled else None
+    if video:
+        videos_path = f'/listings/{draft.etsy_listing_id}/videos'
+        videos = client.request('GET', videos_path).get('results', [])
+        video_ids = {v['video_id'] for v in videos}
+        if video.etsy_id not in video_ids:
+            if videos:
+                # Only recover a lost upload response when Vizu began with an empty video gallery.
+                if not video.video_upload_started or len(videos) != 1:
+                    raise EtsyError('This Etsy draft already has an unrecognized video. Remove it in Etsy before resuming.')
+                video.etsy_id = videos[0]['video_id']
+            else:
+                if video.video_upload_started:
+                    raise EtsyError('The previous video upload has an unknown outcome. Wait for Etsy to process it before resuming; no duplicate will be uploaded.')
+                video.video_upload_started = True
+                video.save(update_fields=['video_upload_started'])
+                checkpoint(draft, f'video:{video.id}')
+                try:
+                    with video.file.open('rb') as source:
+                        response = client.request('POST', f'{base}/videos', data={'name': video.name},
+                                                  files={'video': (video.name, source, video.content_type)})
+                except EtsyError as error:
+                    if not error.uncertain:
+                        video.video_upload_started = False
+                        video.save(update_fields=['video_upload_started'])
+                    raise
+                if not response.get('video_id'):
+                    raise EtsyError('Etsy did not confirm the video. Resume to check the existing draft.', uncertain=True)
+                video.etsy_id = response['video_id']
+            video.save(update_fields=['etsy_id'])
+        videos = client.request('GET', videos_path).get('results', [])
+        if not any(v.get('video_id') == video.etsy_id and v.get('video_state') == 'active' for v in videos):
+            raise EtsyError('Etsy is still processing the video. Wait a moment, then resume sending.')
     for entry in details.get('properties', []):
         checkpoint(draft, 'attributes')
         values = {k: v for k, v in entry.items() if k != 'property_id'}

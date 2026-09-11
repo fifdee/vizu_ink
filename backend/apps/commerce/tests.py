@@ -53,7 +53,7 @@ class CommerceTests(TestCase):
         self.client.force_authenticate(self.user)
         self.connection = EtsyConnection.objects.create(user=self.user, shop_id=100, etsy_user_id=10, shop_name='TestShop', currency='USD',
             access_token=encrypt('10.access'), refresh_token=encrypt('10.refresh'), expires_at=timezone.now() + timedelta(hours=1))
-        self.draft = ListingDraft.objects.create(user=self.user, title=DETAILS['title'], details=DETAILS.copy(), currency='USD', rights_confirmed=True)
+        self.draft = ListingDraft.objects.create(user=self.user, title=DETAILS['title'], details=DETAILS.copy(), currency='USD', rights_confirmed=True, video_enabled=False)
         self.url = f'/api/commerce/listings/{self.draft.pk}/'
         self.nodes = patch('apps.commerce.validation.taxonomy_nodes', return_value=[{'id': 7, 'name': 'Art > Prints'}])
         self.properties = patch('apps.commerce.validation.taxonomy_properties', return_value=[])
@@ -689,6 +689,115 @@ class CommerceTests(TestCase):
         response = self.client.patch(f'{self.url}assets/{self.digital.id}/previews/', {'preview_entries': entries * 51}, format='json')
         self.assertEqual(response.status_code, 400)
 
+
+
+    def video_asset(self):
+        from .video import gallery_signature
+        with patch('apps.commerce.assets.inspect_video', return_value=(1080, 1080)):
+            return add_asset(self.draft, SimpleUploadedFile('listing-preview.mp4', b'\x00\x00\x00\x18ftypisomtest-video'), 'video', source_path=gallery_signature(self.draft))
+
+    def test_video_defaults_on_and_missing_or_stale_video_blocks_submission(self):
+        from .video import gallery_signature
+        self.assertTrue(ListingDraft.objects.create(user=self.user).video_enabled)
+        self.product_assets()
+        self.draft.video_enabled = True
+        self.draft.save()
+        self.assertEqual(self.client.post(f'{self.url}submit/', {'revision': 1}, format='json').status_code, 400)
+        self.video_asset()
+        first_signature = gallery_signature(self.draft)
+        add_asset(self.draft, image_upload('other.png', 'blue'), 'image')
+        self.assertNotEqual(first_signature, gallery_signature(self.draft))
+        self.assertEqual(self.client.post(f'{self.url}submit/', {'revision': 1}, format='json').status_code, 400)
+
+    def test_video_upload_replaces_atomically_and_rejects_stale_gallery(self):
+        self.product_assets()
+        first = self.video_asset()
+        second = self.video_asset()
+        self.assertNotEqual(first.pk, second.pk)
+        self.assertEqual(self.draft.assets.filter(kind='video').count(), 1)
+        with self.assertRaises(ValidationError):
+            add_asset(self.draft, SimpleUploadedFile('wrong.mp4', b'bad'), 'video', source_path='outdated')
+        self.assertTrue(self.draft.assets.filter(pk=second.pk).exists())
+
+    def test_video_inspection_rejects_non_mp4_audio_and_wrong_duration(self):
+        from .video import inspect_video
+        import json
+        with self.assertRaises(ValidationError):
+            inspect_video(b'not an MP4')
+        valid = {'streams': [{'codec_type': 'video', 'codec_name': 'h264', 'width': 1080, 'height': 1080}], 'format': {'duration': '7.008'}}
+        raw = b'\x00\x00\x00\x18ftypisomtest'
+        with patch('apps.commerce.video.subprocess.run', return_value=Mock(stdout=json.dumps(valid))):
+            self.assertEqual(inspect_video(raw), (1080, 1080))
+        for duration in ['0', '9', 'nan']:
+            valid['format']['duration'] = duration
+            with patch('apps.commerce.video.subprocess.run', return_value=Mock(stdout=json.dumps(valid))):
+                with self.assertRaises(ValidationError):
+                    inspect_video(raw)
+        valid['format']['duration'] = '7'
+        valid['streams'].append({'codec_type': 'audio'})
+        with patch('apps.commerce.video.subprocess.run', return_value=Mock(stdout=json.dumps(valid))):
+            with self.assertRaises(ValidationError):
+                inspect_video(raw)
+
+    def test_video_upload_recovers_lost_etsy_response_without_duplicate(self):
+        from .jobs import send_listing
+        self.product_assets()
+        video = self.video_asset()
+        self.draft.video_enabled = True
+        self.draft.etsy_shop_id = 100
+        self.draft.save()
+        other_request = self.fake_etsy()
+        videos = []
+        def request(method, path, **kwargs):
+            if path.endswith('/videos'):
+                if method == 'POST':
+                    self.assertEqual(path, '/shops/100/listings/200/videos')
+                    self.assertIn('video', kwargs['files'])
+                    videos.append({'video_id': 500, 'video_state': 'active'})
+                    raise EtsyError('Response lost', uncertain=True)
+                self.assertEqual(path, '/listings/200/videos')
+                return {'results': videos}
+            return other_request(method, path, **kwargs)
+        with patch('apps.commerce.jobs.EtsyClient.request', side_effect=request) as api:
+            with self.assertRaises(EtsyError):
+                send_listing(self.draft)
+            self.draft.refresh_from_db()
+            send_listing(self.draft)
+            send_listing(self.draft)
+        video.refresh_from_db()
+        self.assertEqual(video.etsy_id, 500)
+        self.assertEqual(len([c for c in api.call_args_list if c.args[0] == 'POST' and c.args[1].endswith('/videos')]), 1)
+
+    def test_processing_video_is_not_reuploaded_on_resume(self):
+        from .jobs import send_listing
+        self.product_assets()
+        video = self.video_asset()
+        video.etsy_id = 500
+        video.video_upload_started = True
+        video.save()
+        self.draft.video_enabled = True
+        self.draft.etsy_listing_id = 200
+        self.draft.etsy_shop_id = 100
+        self.draft.save()
+        other_request = self.fake_etsy()
+        def request(method, path, **kwargs):
+            if path.endswith('/videos'):
+                self.assertEqual(method, 'GET')
+                return {'results': [{'video_id': 500, 'video_state': 'processing'}]}
+            return other_request(method, path, **kwargs)
+        with patch('apps.commerce.jobs.EtsyClient.request', side_effect=request):
+            with self.assertRaises(EtsyError):
+                send_listing(self.draft)
+
+    def test_disabled_video_is_never_sent_to_etsy(self):
+        from .jobs import send_listing
+        self.product_assets()
+        self.video_asset()
+        self.draft.etsy_shop_id = 100
+        self.draft.save()
+        with patch('apps.commerce.jobs.EtsyClient.request', side_effect=self.fake_etsy()) as api:
+            send_listing(self.draft)
+        self.assertFalse(any(c.args[1].endswith('/videos') for c in api.call_args_list))
 
 
 class EtsyTransportTests(TestCase):

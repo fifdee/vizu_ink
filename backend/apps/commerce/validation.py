@@ -97,6 +97,10 @@ def validate_submission(draft, connection):
     images = list(draft.assets.filter(kind='image'))
     if not 1 <= len(digital) <= 5 or not 1 <= len(images) <= settings.ETSY_MAX_LISTING_IMAGES:
         raise serializers.ValidationError({'assets': f'Add 1–5 download files and 1–{settings.ETSY_MAX_LISTING_IMAGES} listing photos.'})
+    if draft.video_enabled:
+        from .video import gallery_signature
+        if not draft.assets.filter(kind='video', source_path=gallery_signature(draft)).exists():
+            raise serializers.ValidationError({'video': 'Generate a video from the current gallery, or turn off listing video in the gallery step.'})
     if draft.currency and draft.currency != connection.currency:
         raise serializers.ValidationError({'currency': 'The shop currency changed. Review and save the price again.'})
     if details['taxonomy_id'] not in {node['id'] for node in taxonomy_nodes()}:

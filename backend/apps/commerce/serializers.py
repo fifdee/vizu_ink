@@ -20,6 +20,12 @@ class DraftSummarySerializer(serializers.ModelSerializer):
 
 
 class DraftSerializer(serializers.ModelSerializer):
+    gallery_signature = serializers.SerializerMethodField()
+
+    def get_gallery_signature(self, draft):
+        from .video import gallery_signature
+        return gallery_signature(draft)
+
     assets = AssetSerializer(many=True, read_only=True)
     details = DetailsSerializer(required=False)
     asset_count = serializers.IntegerField(source='assets.count', read_only=True)
@@ -31,7 +37,7 @@ class DraftSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ListingDraft
-        fields = ['id', 'title', 'details', 'product_notes', 'product_keywords', 'language', 'step', 'revision', 'rights_confirmed', 'ai_suggestions',
+        fields = ['id', 'title', 'details', 'product_notes', 'product_keywords', 'language', 'step', 'revision', 'rights_confirmed', 'video_enabled', 'gallery_signature', 'ai_suggestions',
                   'status', 'etsy_shop_id', 'etsy_listing_id', 'currency', 'error', 'assets', 'asset_count', 'created_at', 'updated_at']
         read_only_fields = ['id', 'title', 'revision', 'ai_suggestions', 'status', 'etsy_shop_id', 'etsy_listing_id', 'error', 'created_at', 'updated_at']
 

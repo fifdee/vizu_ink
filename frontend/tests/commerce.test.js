@@ -8,7 +8,7 @@ const copy = value => JSON.parse(JSON.stringify(value))
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)) }
 const draftFixture = () => ({
   id: '12345678-1234-1234-1234-123456789012', step: 3, revision: 1, status: 'editing', title: 'Seller title',
-  product_notes: '', language: 'en', currency: 'USD', rights_confirmed: false,
+  video_enabled: false, gallery_signature: 'gallery-v1', product_notes: '', language: 'en', currency: 'USD', rights_confirmed: false,
   details: { title: 'Seller title', description: 'Digital product. No physical item.', price: '4.50', quantity: 999,
     taxonomy_id: 7, tags: ['printable'], materials: [], who_made: 'i_did', when_made: '2020_2026',
     is_supply: false, should_auto_renew: false, properties: [], image_alt_texts: {} },
@@ -61,6 +61,7 @@ async function mount(t, data = draftFixture(), overrides = {}, services = {}) {
     '../../services/ResolutionHelper.js': { ensureResolution: async () => 'base.jpg' },
     '../../utils/images.js': { loadImage: services.loadImage || (async () => ({})) },
     './productPreviews.js': { prepareProductFile: services.prepareProductFile || (async file => ({ download: file, entries: [], async *previews() {} })), rasterPreview: services.rasterPreview || (async () => new Blob(['png'], { type: 'image/png' })) },
+    './listingVideo.js': { selectVideoImages: images => images, videoMime: () => 'video/mp4', createListingVideo: services.createListingVideo || (async () => new dom.window.File(['video'], 'listing-preview.mp4', { type: 'video/mp4' })) },
     './commerce.css': {},
   })
   const el = ListingWizard(data.id)
@@ -132,7 +133,7 @@ test('listing photo alt text is editable and saved with the gallery', async t =>
   const ui = await mount(t, data)
   ui.set('alt_photo', 'A botanical print shown in a white frame.')
   await ui.click('[data-next]')
-  assert.equal(ui.saves.at(-1).details.image_alt_texts.photo, 'A botanical print shown in a white frame.')
+  assert.equal(ui.saved().details.image_alt_texts.photo, 'A botanical print shown in a white frame.')
   assert.equal(ui.saved().step, 3)
 })
 
@@ -406,4 +407,31 @@ test('ZIP upload keeps the original download and links generated previews to it'
   assert.equal(ui.el.querySelector('[data-upload="reference"]'), null)
   assert.ok(ui.el.textContent.includes('readme.txt'))
   assert.ok(!ui.el.textContent.includes('Your design for mockups'))
+})
+
+test('video defaults on, is generated before review, and is reused until the gallery changes', async t => {
+ const data = draftFixture(); delete data.video_enabled; data.step = 2
+ let calls=0
+ const ui=await mount(t,data,{}, { createListingVideo: async()=>{calls++;return new File(['mp4'],'listing-preview.mp4',{type:'video/mp4'})} })
+ assert.equal(ui.el.querySelector('[name="video_enabled"]').checked,true)
+ await ui.click('[data-step="4"]')
+ assert.equal(calls,1)
+ assert.equal(ui.saved().assets.find(a=>a.kind==='video').source_path,'gallery-v1')
+ assert.ok(ui.el.querySelector('video[controls]'))
+ await ui.click('[data-step="2"]'); await ui.click('[data-step="4"]')
+ assert.equal(calls,1)
+})
+
+test('video generation failure preserves files and returns to gallery with an opt-out', async t => {
+ const data=draftFixture();data.video_enabled=true;data.step=2
+ const ui=await mount(t,data,{}, {createListingVideo: async()=>{throw new Error('MP4 unavailable')}})
+ await ui.click('[data-step="4"]')
+ assert.equal(ui.saved().step,2)
+ assert.equal(ui.saved().assets.length,2)
+ assert.match(ui.el.querySelector('[data-message]').textContent,/MP4 unavailable/)
+ const toggle=ui.el.querySelector('[name="video_enabled"]');toggle.checked=false;toggle.dispatchEvent(new ui.dom.window.Event('change'))
+ await settle();await ui.click('[data-step="4"]')
+ assert.equal(ui.saved().video_enabled,false)
+ assert.equal(ui.saved().step,4)
+ assert.equal(ui.el.querySelector('video'),null)
 })

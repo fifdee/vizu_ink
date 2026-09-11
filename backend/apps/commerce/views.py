@@ -195,7 +195,7 @@ class ListingViewSet(ModelViewSet):
             draft = self.locked_draft()
             self.require_editable(draft, allow_remote=True)
             self.require_revision(draft)
-            if draft.etsy_listing_id and ('image_order' in request.data or ('step' in request.data and request.data['step'] not in (3, 4))):
+            if draft.etsy_listing_id and ('video_enabled' in request.data or 'image_order' in request.data or ('step' in request.data and request.data['step'] not in (3, 4))):
                 raise conflict('Files and photos are frozen after creating the Etsy draft. You can still correct its listing details.')
             submitted_alt_texts = request.data.get('details', {}).get('image_alt_texts') if isinstance(request.data.get('details'), dict) else None
             if draft.etsy_listing_id and submitted_alt_texts is not None and submitted_alt_texts != draft.details.get('image_alt_texts', {}):
@@ -211,7 +211,7 @@ class ListingViewSet(ModelViewSet):
                     assets[asset_id].rank = rank
                     assets[asset_id].save(update_fields=['rank'])
             conn = EtsyConnection.objects.filter(user=request.user, connected=True).first()
-            changed = any(field in request.data for field in ('details', 'product_notes', 'product_keywords', 'language', 'image_order'))
+            changed = any(field in request.data for field in ('details', 'product_notes', 'product_keywords', 'language', 'image_order', 'video_enabled'))
             serializer.save(revision=draft.revision + 1, status='editing', error='',
                             rights_confirmed=False if changed else serializer.validated_data.get('rights_confirmed', draft.rights_confirmed),
                             currency=conn.currency if conn else draft.currency)

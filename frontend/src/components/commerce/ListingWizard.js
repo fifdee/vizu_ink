@@ -1,3 +1,4 @@
+import { createListingVideo, videoMime, selectVideoImages } from './listingVideo.js'
 import { prepareProductFile, rasterPreview } from './productPreviews.js'
 import { commerceApi, commerceError } from '../../services/commerceApi.js'
 import { getPublicMockups, getPublicMockupDetail } from '../../services/mockupApi.js'
@@ -235,8 +236,34 @@ export function ListingWizard(id) {
     } catch { if (dialog.isConnected) dialog.querySelector('[role="status"]').textContent = 'Preview could not be loaded.' }
   }
 
+  function currentVideo() {
+    return draft.assets.find(a => a.kind === 'video' && a.source_path === draft.gallery_signature)
+  }
+
+  function videoPanel() {
+    const video = currentVideo()
+    return `<section class="commerce-panel"><h2>Listing video</h2><label class="commerce-checkbox"><input type="checkbox" name="video_enabled" ${draft.video_enabled !== false ? 'checked' : ''} ${draft.etsy_listing_id ? 'disabled' : ''}> Automatically create a 7-second listing video</label><p class="commerce-small commerce-muted">Gentle zoom and smooth transitions, without sound. Uses up to 5 photos spread across your gallery. Created in your browser and sent with the Etsy draft.</p>${draft.video_enabled !== false ? `${video ? `<video data-listing-video="${video.id}" controls playsinline preload="metadata" aria-label="Listing video preview" style="width:100%;max-width:360px;aspect-ratio:1;background:#f5f3ef"></video>` : '<p>Your video will be prepared automatically before the final review.</p>'}${!videoMime() && !video ? '<p class="commerce-message commerce-message-error">This browser cannot record MP4. Use a current Safari or Chrome, or turn off the video option.</p>' : ''}${!draft.etsy_listing_id ? `<button type="button" class="btn-secondary" data-video ${!draft.assets.some(a => a.kind === 'image') ? 'disabled' : ''}>${video ? 'Recreate video' : 'Create video preview'}</button>` : ''}` : '<p class="commerce-small">This listing will be sent without a video.</p>'}</section>`
+  }
+
+  async function ensureVideo(force = false) {
+    if (draft.video_enabled === false || draft.etsy_listing_id || (!force && currentVideo())) return
+    const images = draft.assets.filter(a => a.kind === 'image')
+    if (!images.length) return
+    const signature = draft.gallery_signature
+    operation = { title: 'Creating your listing video', text: 'Keep this tab visible. Preparing gallery photos…', done: 0, total: 100 }
+    syncProgressDialog()
+    const blobs = await Promise.all(selectVideoImages(images).map(a => commerceApi.asset(id, a.id)))
+    const file = await createListingVideo(blobs, { isCancelled: () => !alive(), onProgress: done => {
+      operation = { title: 'Creating your listing video', text: 'Gentle zoom and transitions. Please keep this tab visible.', done, total: 100 }; syncProgressDialog()
+    } })
+    if (!alive()) return
+    operation = { title: 'Saving your listing video', text: 'Your preview is ready. Saving it with the listing…' }; syncProgressDialog()
+    await commerceApi.upload(id, file, 'video', { source_path: signature })
+    await refresh()
+  }
+
   function photosStep() {
-    return `${generationProgress()}<section class="commerce-panel"><div class="commerce-section-heading"><div><h2>Build your listing gallery</h2><p class="commerce-muted">Show how the design looks in context. Buyers receive only your digital files.</p></div><span class="commerce-badge">${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images} photos</span></div>${assetCards('image')}${uploadControl('image', 'Add your own listing photos', 'image/png,image/jpeg,image/webp', 'Upload finished photos, or generate mockups below.')}</section>
+    return `${generationProgress()}${videoPanel()}<section class="commerce-panel"><div class="commerce-section-heading"><div><h2>Build your listing gallery</h2><p class="commerce-muted">Show how the design looks in context. Buyers receive only your digital files.</p></div><span class="commerce-badge">${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images} photos</span></div>${assetCards('image')}${uploadControl('image', 'Add your own listing photos', 'image/png,image/jpeg,image/webp', 'Upload finished photos, or generate mockups below.')}</section>
       <section class="commerce-panel"><h2>Create mockups from your design</h2>${designAssets(draft.assets).length ? assetCards('design') : '<p class="commerce-muted">Upload PNG, JPG, SVG or a ZIP containing images in step 1 to generate mockups.</p>'}
         <div class="commerce-template-toolbar"><h3>Suggested mockup templates</h3><button type="button" class="btn-secondary" data-load-templates>Browse templates</button></div>
         <label class="commerce-field">Designs for mockups<select name="reference"><option value="auto" ${selectedReference === 'auto' ? 'selected' : ''}>Automatic — use each product image in turn</option>${designAssets(draft.assets).map(a => `<option value="${a.id}" ${selectedReference === a.id ? 'selected' : ''}>Only ${e(a.name)}</option>`).join('')}</select></label><p class="commerce-small">Each selected template uses the next product image, cycling through all images. ZIP and SVG products use the previews prepared from your files.</p><div class="commerce-generator-layout">${generatorSettings()}<div data-templates></div></div><button type="button" class="btn-primary" data-generate ${!designAssets(draft.assets).length ? 'disabled' : ''}>Generate selected mockups</button><p class="commerce-muted commerce-small">Mockups use your existing Vizu templates and plan settings. You can also add photos directly.</p></section>`
@@ -267,7 +294,7 @@ export function ListingWizard(id) {
 
   function reviewStep() {
     const d = draft.details, issues = submissionIssues(draft, connection.shop)
-    return `<section class="commerce-panel"><div class="commerce-section-heading"><div><span class="commerce-badge">Instant digital download</span><h2>${e(d.title || 'Untitled digital product')}</h2></div><strong class="commerce-price">${e(d.price || '—')} ${e(connection.shop?.currency || draft.currency)}</strong></div>${assetCards('image', false)}${draft.assets.filter(a => a.kind === 'image' && d.image_alt_texts?.[a.id]).length ? `<details class="commerce-divider"><summary>Image descriptions</summary><ul>${draft.assets.filter(a => a.kind === 'image').map(a => `<li>${e(a.name)}: ${e(d.image_alt_texts?.[a.id] || 'No alt text')}</li>`).join('')}</ul></details>` : ''}<p class="commerce-description">${e(d.description || 'Add a description in step 3.')}</p><div class="commerce-tags">${(d.tags || []).map(tag => `<span>${e(tag)}</span>`).join('')}</div>
+    return `${videoPanel()}<section class="commerce-panel"><div class="commerce-section-heading"><div><span class="commerce-badge">Instant digital download</span><h2>${e(d.title || 'Untitled digital product')}</h2></div><strong class="commerce-price">${e(d.price || '—')} ${e(connection.shop?.currency || draft.currency)}</strong></div>${assetCards('image', false)}${draft.assets.filter(a => a.kind === 'image' && d.image_alt_texts?.[a.id]).length ? `<details class="commerce-divider"><summary>Image descriptions</summary><ul>${draft.assets.filter(a => a.kind === 'image').map(a => `<li>${e(a.name)}: ${e(d.image_alt_texts?.[a.id] || 'No alt text')}</li>`).join('')}</ul></details>` : ''}<p class="commerce-description">${e(d.description || 'Add a description in step 3.')}</p><div class="commerce-tags">${(d.tags || []).map(tag => `<span>${e(tag)}</span>`).join('')}</div>
       <dl class="commerce-review-facts"><dt>Category</dt><dd>${e(nodes.find(n => n.id === d.taxonomy_id)?.name || draft.ai_suggestions?.category || 'Choose a category in step 3')}</dd><dt>Quantity</dt><dd>${e(d.quantity)}</dd><dt>Made by</dt><dd>${e(madeBy[d.who_made] || 'Not confirmed')}</dd><dt>Made</dt><dd>${e(madeWhen[d.when_made] || 'Not confirmed')}</dd><dt>Craft supply</dt><dd>${d.is_supply ? 'Yes' : 'No'}</dd><dt>Renewal after publication</dt><dd>${d.should_auto_renew ? 'Automatic' : 'Manual'}</dd><dt>Formats / materials</dt><dd>${e((d.materials || []).join(', ') || 'None specified')}</dd></dl>
       ${(d.properties || []).length ? `<h3>Category attributes</h3><ul>${d.properties.map(p => `<li>${e(definitions.find(x => x.property_id === p.property_id)?.display_name || 'Attribute')}: ${e(p.values?.length ? p.values.join(', ') : p.value_ids.map(value => definitions.find(x => x.property_id === p.property_id)?.possible_values?.find(x => x.value_id === value)?.name || 'Review value in step 3').join(', '))}</li>`).join('')}</ul>` : ''}
       <h3 class="commerce-divider">Files customers receive</h3>${assetCards('digital', false)}</section>
@@ -296,10 +323,12 @@ export function ListingWizard(id) {
       <nav aria-label="Listing creation steps" class="commerce-steps">${steps.map((label, index) => `<button type="button" data-step="${index + 1}" ${locked() || (draft.etsy_listing_id && index < 2) ? 'disabled' : ''} ${draft.step === index + 1 ? 'aria-current="step"' : ''}><span>${index + 1}</span>${label}</button>`).join('')}</nav>
       <div data-message role="status" aria-live="polite" hidden></div>
       <div class="commerce-wizard-layout"><div>${locked() ? statePanel() : `<form novalidate>${draft.step === 1 ? productStep() : draft.step === 2 ? photosStep() : draft.step === 3 ? detailsStep() : reviewStep()}</form><footer class="commerce-wizard-footer"><button type="button" class="btn-secondary" data-back ${draft.step === 1 || (draft.etsy_listing_id && draft.step === 3) ? 'disabled' : ''}>Back</button><span class="commerce-muted commerce-small">Step ${draft.step} of 4</span>${draft.step < 4 ? '<button type="button" class="btn-primary" data-next>Save & continue →</button>' : '<button type="button" class="btn-secondary" data-save>Save review</button>'}</footer>`}</div>
-      <aside class="commerce-summary"><p class="commerce-eyebrow">YOUR DIGITAL PRODUCT</p><h2>${e(draft.title || 'Untitled product')}</h2><dl><dt>Downloads</dt><dd>${draft.assets.filter(a => a.kind === 'digital').length} / 5</dd><dt>Listing photos</dt><dd>${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images}</dd><dt>Sales channel</dt><dd>Etsy</dd><dt>Shop</dt><dd>${e(connection.shop?.name || 'Not connected')}</dd><dt>Delivery</dt><dd>Instant download</dd></dl><a href="#shops">${connection.shop ? 'Manage connection' : 'Connect Etsy shop'} →</a><p class="commerce-small commerce-divider">Your source files stay private in Vizu. Only listing photos become visible when you publish in Etsy.</p>${!connection.storage_ready ? '<p class="commerce-message commerce-message-error">Private file storage is awaiting setup. Uploads are currently unavailable.</p>' : ''}</aside></div>`
+      <aside class="commerce-summary"><p class="commerce-eyebrow">YOUR DIGITAL PRODUCT</p><h2>${e(draft.title || 'Untitled product')}</h2><dl><dt>Downloads</dt><dd>${draft.assets.filter(a => a.kind === 'digital').length} / 5</dd><dt>Listing photos</dt><dd>${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images}</dd><dt>Sales channel</dt><dd>Etsy</dd><dt>Shop</dt><dd>${e(connection.shop?.name || 'Not connected')}</dd><dt>Delivery</dt><dd>Instant download</dd></dl><a href="#shops">${connection.shop ? 'Manage connection' : 'Connect Etsy shop'} →</a><p class="commerce-small commerce-divider">Your source files stay private in Vizu. Listing photos and your optional video become visible when you publish in Etsy.</p>${!connection.storage_ready ? '<p class="commerce-message commerce-message-error">Private file storage is awaiting setup. Uploads are currently unavailable.</p>' : ''}</aside></div>`
     if (!connection.storage_ready) el.querySelectorAll('[data-upload]').forEach(input => { input.disabled = true })
     bindEvents()
     hydrateImages()
+    const videoElement = el.querySelector('[data-listing-video]')
+    if (videoElement) getUrl(currentVideo()).then(url => { if (videoElement.isConnected) videoElement.src = url }).catch(error => showMessage(commerceError(error), true))
     if (draft.step === 2 && !locked()) {
       renderTemplates()
       const key = JSON.stringify(templateQueries(draft))
@@ -405,11 +434,16 @@ export function ListingWizard(id) {
     const on = (selector, handler, progress) => { const target = el.querySelector(selector); if (target) target.onclick = () => run(handler, progress) }
     el.querySelector('form')?.addEventListener('submit', event => event.preventDefault())
     el.querySelector('form')?.addEventListener('input', event => { if (!event.target.matches('[data-upload], [data-template], [data-generator], [name="reference"]')) changed() })
+    const videoToggle = el.querySelector('[name="video_enabled"]')
+    if (videoToggle) videoToggle.onchange = () => run(async () => { await save({ video_enabled: videoToggle.checked }); render() })
+    on('[data-video]', async () => { await save(); await ensureVideo(true); render() })
     on('[data-save-exit]', async () => { await save(); window.location.hash = '#listings' })
     on('[data-save]', async () => { await save({ rights_confirmed: Boolean(el.querySelector('[name="rights_confirmed"]')?.checked) }); render() })
     const go = async step => {
       if (step > 1 && !draft.assets.some(a => a.kind === 'digital')) { showMessage('Add at least one file for buyers to download.', true); return }
       if (step > 2 && !draft.assets.some(a => a.kind === 'image')) { showMessage('Add at least one listing photo. You can upload one or generate a mockup.', true); return }
+      await save()
+      if (step === 4) { try { await ensureVideo() } catch (error) { await save({ step: 2 }); render(); throw error } }
       await save({ step })
       if (step >= 3) await fetchProperties()
       render()
@@ -530,6 +564,7 @@ export function ListingWizard(id) {
           render()
         }
       } catch (error) { failure = error }
+      if (!failure && alive()) { try { await ensureVideo() } catch (error) { failure = error } }
       generation.label = failure ? 'Batch stopped. Completed mockups are saved.' : 'Your mockups are ready.'
       await refresh(); render()
       showMessage(failure ? `${count} mockup(s) saved. ${commerceError(failure)}` : `${count} mockup(s) added to your gallery.`, Boolean(failure))
@@ -546,6 +581,8 @@ export function ListingWizard(id) {
     on('[data-submit]', async () => {
       const confirmed = el.querySelector('[name="rights_confirmed"]')?.checked
       if (!confirmed) { showMessage('Confirm the product rights and review before sending.', true); return }
+      await save()
+      await ensureVideo()
       await save({ rights_confirmed: true })
       draft = await commerceApi.submit(id, draft.revision); render()
     })

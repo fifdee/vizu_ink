@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Listing video browser test</title><style>body{font:18px system-ui;max-width:800px;margin:40px auto}video{width:480px;display:block}progress{display:block;width:480px}</style><h1>Listing video browser test</h1><button id="start">Generate 7-second MP4</button><progress max="100" value="0"></progress><p id="status">Ready</p><video controls playsinline></video><a id="download">Download recording</a><script type="module">
+import { createListingVideo, videoMime } from '../src/components/commerce/listingVideo.js'
+const status = document.querySelector('#status'), button = document.querySelector('button'), video = document.querySelector('video')
+status.textContent = `Recording format: ${videoMime() || 'MP4 unsupported'}`
+button.onclick = async () => {
+ button.disabled = true
+ try {
+  const blobs = []
+  for (const [i,color] of ['#ffe6bc','#c2e2d2','#e4d8f3'].entries()) {
+   const c = document.createElement('canvas');c.width=1200;c.height=900
+   const x=c.getContext('2d');x.fillStyle=color;x.fillRect(0,0,1200,900)
+   x.fillStyle='#243d36';x.font='bold 90px system-ui';x.fillText(`Botanical print ${i+1}`,120,180)
+   x.lineWidth=15;x.strokeStyle='#417858';x.beginPath();x.moveTo(600,780);x.lineTo(600,340);x.stroke()
+   for(let j=0;j<4;j++){x.beginPath();x.ellipse(540+(j%2)*120,420+j*75,90,35,j%2?-0.5:0.5,0,Math.PI*2);x.fill()}
+   blobs.push(await new Promise(resolve=>c.toBlob(resolve,'image/jpeg')))
+  }
+  const file=await createListingVideo(blobs,{onProgress:n=>{document.querySelector('progress').value=n;status.textContent=`Recording ${n}%`}})
+  video.src=URL.createObjectURL(file)
+  video.onloadedmetadata=()=>{status.textContent=`PASS: ${video.duration.toFixed(3)} seconds; ${video.videoWidth} × ${video.videoHeight}; ${file.type}; ${file.size} bytes`}
+  const link=document.querySelector('#download');link.href=video.src;link.download=file.name
+ }catch(error){status.textContent=`FAIL: ${error.message}`}
+ finally{button.disabled=false}
+}
+</script></html>

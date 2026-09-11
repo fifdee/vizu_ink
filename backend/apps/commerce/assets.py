@@ -6,6 +6,8 @@ import uuid
 from pathlib import Path
 
 from django.conf import settings
+from django.db import transaction
+from .video import gallery_signature, inspect_video
 from django.core.files.base import ContentFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 from rest_framework.exceptions import ValidationError
@@ -17,15 +19,15 @@ from .validation import DIGITAL_EXTENSIONS, MAX_FILE_SIZE
 
 def add_asset(draft, upload, kind, *, source=None, source_path='', preview_entries=None):
     require_storage()
-    if kind not in ('digital', 'reference', 'image'):
+    if kind not in ('digital', 'reference', 'image', 'video'):
         raise ValidationError({'kind': 'Choose a download file, design reference or listing photo.'})
     if source and (kind != 'reference' or source.draft_id != draft.id or source.kind != 'digital'):
         raise ValidationError({'source': 'Previews must belong to a download in this listing.'})
     if preview_entries and kind != 'digital':
         raise ValidationError({'preview_entries': 'Archive contents belong to buyer downloads only.'})
-    limit = 100 if source else {'digital': 5, 'reference': 5, 'image': settings.ETSY_MAX_LISTING_IMAGES}[kind]
+    limit = 100 if source else {'digital': 5, 'reference': 5, 'image': settings.ETSY_MAX_LISTING_IMAGES, 'video': 1}[kind]
     existing = draft.assets.filter(kind=kind, source=source) if kind == 'reference' else draft.assets.filter(kind=kind)
-    if existing.count() >= limit:
+    if kind != 'video' and existing.count() >= limit:
         raise ValidationError({'file': f'You can add at most {limit} files of this type.'})
     if not upload or not 0 < upload.size <= MAX_FILE_SIZE:
         raise ValidationError({'file': 'Each file must be nonempty and no larger than 20 MB.'})
@@ -37,7 +39,12 @@ def add_asset(draft, upload, kind, *, source=None, source_path='', preview_entri
     raw = upload.read()
     width = height = None
     content_type = mimetypes.guess_type(name)[0] or 'application/octet-stream'
-    if kind != 'digital':
+    if kind == 'video':
+        if extension != 'mp4' or source_path != gallery_signature(draft) or not draft.assets.filter(kind='image').exists():
+            raise ValidationError({'file': 'The gallery changed. Generate the video again before uploading.'})
+        width, height = inspect_video(raw)
+        content_type = 'video/mp4'
+    elif kind != 'digital':
         try:
             with Image.open(io.BytesIO(raw)) as original:
                 if original.format not in ('PNG', 'JPEG', 'WEBP') or original.width * original.height > 40_000_000:
@@ -65,10 +72,10 @@ def add_asset(draft, upload, kind, *, source=None, source_path='', preview_entri
                 name = f'{stem[:65]}.{extension}'
         except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
             raise ValidationError({'file': 'Upload a valid PNG, JPEG or WebP image (50 px minimum, up to 40 megapixels).'}) from None
-    if existing.filter(name=name).exists():
+    if kind != 'video' and existing.filter(name=name).exists():
         raise ValidationError({'file': f'A file named {name} is already included. Rename it before uploading.'})
     checksum = hashlib.sha256(raw).hexdigest()
-    if existing.filter(checksum=checksum).exists() and not source:
+    if existing.filter(checksum=checksum).exists() and not source and kind != 'video':
         raise ValidationError({'file': 'This file is already included.'})
     asset = ListingAsset(draft=draft, kind=kind, name=name, content_type=content_type, size=len(raw), checksum=checksum,
                          source=source, source_path=source_path, preview_entries=preview_entries or [],
@@ -76,6 +83,11 @@ def add_asset(draft, upload, kind, *, source=None, source_path='', preview_entri
     asset.file.save(f'products/{draft.user_id}/{draft.id}/{uuid.uuid4().hex}.{extension}', ContentFile(raw), save=False)
     try:
         asset.save()
+        if kind == 'video':
+            old = existing.exclude(pk=asset.pk)
+            files = [item.file for item in old]
+            old.delete()
+            transaction.on_commit(lambda: [file.delete(save=False) for file in files])
     except Exception:
         asset.file.delete(save=False)
         raise
