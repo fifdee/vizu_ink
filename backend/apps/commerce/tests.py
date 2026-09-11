@@ -468,6 +468,7 @@ class CommerceTests(TestCase):
         vision = {'title': 'Botanical art', 'description': 'Green leaves. Digital download only.', 'tags': ['botanical'], 'taxonomy_id': 7, 'warnings': [], 'image_alt_texts': []}
         client = Mock()
         client.models.generate_content.return_value = Mock(text=json.dumps(vision), usage_metadata=None)
+        self.draft.product_keywords = ['SVG', 'Watercolor', 'Clipart']
         prompts = []
         for filename in ['botanical.png', '6e2af714_random_773.png', 'commercial_license_300dpi_wedding_svg.png']:
             for asset in [self.digital, self.reference, self.photo]:
@@ -479,6 +480,10 @@ class CommerceTests(TestCase):
             text = '\n'.join(p for p in contents if isinstance(p, str))
             self.assertNotIn(filename, text)
             self.assertNotIn(filename, result['details']['description'])
+            self.assertIn('Seller-selected intended uses (product data): ["Clipart"]', text)
+            self.assertIn('Infer the design style from the product images themselves', text)
+            self.assertIn('"format": "PNG"', text)
+            self.assertNotIn('Watercolor', text)
             prompts.append(text)
         self.assertEqual(prompts[0], prompts[1])
         self.assertEqual(prompts[1], prompts[2])

@@ -9,7 +9,7 @@ import { loadGeneratorOptions, saveGeneratorOptions, generatorOverrides, default
 import { loadImage } from '../../utils/images.js'
 import { escapeHtml as e, page, message, statusLabel } from './shared.js'
 import { steps, languages, madeBy, madeWhen, splitTags, fileSize, submissionIssues } from './listingForm.js'
-import { keywordGroups, designAssets, fileKeywords, templateQueries, rankTemplates } from './designSuggestions.js'
+import { keywordGroups, designAssets, intendedUses, templateQueries, rankTemplates } from './designSuggestions.js'
 import './commerce.css'
 
 const options = (values, selected, blank = 'Select…') => `<option value="">${blank}</option>${Object.entries(values).map(([value, label]) => `<option value="${e(value)}" ${String(selected) === value ? 'selected' : ''}>${e(label)}</option>`).join('')}`
@@ -112,8 +112,8 @@ export function ListingWizard(id) {
   }
 
   function keywordButtons() {
-    const selected = draft.product_keywords || []
-    return `<div class="commerce-keywords">${Object.entries(keywordGroups).map(([group, values]) => `<fieldset><legend>${e(group)}</legend><div>${values.map(value => `<button type="button" class="commerce-keyword" data-keyword="${e(value)}" aria-pressed="${selected.includes(value)}">${e(value)}</button>`).join('')}</div></fieldset>`).join('')}<p class="commerce-small commerce-muted">Choose uses and styles for your design. Formats describe the files included; only select SVG for a ZIP if it actually contains SVG files. Physical products shown in mockups are not included.</p></div>`
+    const selected = intendedUses(draft.product_keywords)
+    return `<div class="commerce-keywords">${Object.entries(keywordGroups).map(([group, values]) => `<fieldset><legend>${e(group)}</legend><div>${values.map(value => `<button type="button" class="commerce-keyword" data-keyword="${e(value)}" aria-pressed="${selected.includes(value)}">${e(value)}</button>`).join('')}</div></fieldset>`).join('')}<p class="commerce-small commerce-muted">Choose what buyers can create with your digital product. Physical products shown in mockups are not included.</p></div>`
   }
 
   function generationProgress() {
@@ -125,7 +125,7 @@ export function ListingWizard(id) {
     const form = el.querySelector('form')
     if (!form || locked()) return {}
     const value = name => form.elements.namedItem(name)?.value
-    if (draft.step === 1) return { product_keywords: draft.product_keywords || [], product_notes: value('product_notes') || '', language: value('language') || draft.language }
+    if (draft.step === 1) return { product_keywords: intendedUses(draft.product_keywords), product_notes: value('product_notes') || '', language: value('language') || draft.language }
     if (draft.step === 2) return { details: { ...draft.details, image_alt_texts: Object.fromEntries(draft.assets.filter(a => a.kind === 'image').map(a => [a.id, value(`alt_${a.id}`) || ''])) } }
     if (draft.step !== 3) return {}
     const details = { ...draft.details,
@@ -465,7 +465,7 @@ export function ListingWizard(id) {
       el.querySelector('h1')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
     el.querySelectorAll('[data-keyword]').forEach(button => { button.onclick = () => {
-      const selected = new Set(draft.product_keywords || [])
+      const selected = new Set(intendedUses(draft.product_keywords))
       selected.has(button.dataset.keyword) ? selected.delete(button.dataset.keyword) : selected.add(button.dataset.keyword)
       draft.product_keywords = [...selected]
       button.setAttribute('aria-pressed', String(selected.has(button.dataset.keyword)))
@@ -498,7 +498,6 @@ export function ListingWizard(id) {
             catch (error) { uploadError = error; break }
           }
           await refresh()
-          if (kind === 'digital' && completed) await save({ product_keywords: [...new Set([...(draft.product_keywords || []), ...fileKeywords(files.slice(0, completed))])] })
           render()
           showMessage(uploadError ? `${completed} file(s) saved. ${commerceError(uploadError)}` : `${completed} file(s) saved.${previewWarnings.length ? ` Some previews could not be prepared: ${previewWarnings.join(' · ')}` : ''}`, Boolean(uploadError || previewWarnings.length))
         }, { title: 'Uploading your files', total: files.length, done: 0 })

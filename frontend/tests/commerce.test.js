@@ -160,9 +160,9 @@ test('keywords toggle accessibly and persist without changing seller notes', asy
   const data = draftFixture(); data.step = 1; data.product_notes = 'My licence terms'; data.product_keywords = []
   const ui = await mount(t, data)
   await ui.click('[data-keyword="T-shirt"]')
-  await ui.click('[data-keyword="PNG"]')
+  await ui.click('[data-keyword="Clipart"]')
   assert.equal(ui.el.querySelector('[data-keyword="T-shirt"]').getAttribute('aria-pressed'), 'true')
-  await ui.click('[data-keyword="PNG"]')
+  await ui.click('[data-keyword="Clipart"]')
   await ui.click('[data-save-exit]')
   assert.deepEqual(ui.saves.at(-1).product_keywords, ['T-shirt'])
   assert.equal(ui.saved().product_notes, 'My licence terms')
@@ -471,4 +471,17 @@ test('late suggestions cannot replace favorites and missing thumbnails use the b
   assert.ok(ui.el.querySelector('[data-template="44"]'))
   assert.equal(ui.el.querySelector('[data-template="99"]'), null)
   assert.equal(ui.el.querySelector('[data-templates] img').getAttribute('src'), 'blank-shirt.jpg')
+})
+
+
+test('product step only asks for intended uses and removes obsolete manual formats and styles on save', async t => {
+  const data = draftFixture(); data.step = 1; data.product_keywords = ['PNG', 'SVG', 'Watercolor', 'T-shirt']
+  const ui = await mount(t, data)
+  assert.deepEqual([...ui.el.querySelectorAll('.commerce-keywords legend')].map(n => n.textContent), ['Intended use'])
+  assert.equal(ui.el.querySelector('[data-keyword="PNG"]'), null)
+  assert.equal(ui.el.querySelector('[data-keyword="Watercolor"]'), null)
+  await ui.click('[data-keyword="Digital paper"]')
+  await ui.click('[data-keyword="Clipart"]')
+  await ui.click('[data-save-exit]')
+  assert.deepEqual(copy(ui.saved().product_keywords), ['T-shirt', 'Digital paper', 'Clipart'])
 })
