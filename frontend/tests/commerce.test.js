@@ -206,6 +206,8 @@ test('mockup progress shows each saved image while the next render is pending', 
   assert.match(modal.textContent, /Creating your mockups/)
   assert.equal(modal.querySelector('progress').value, 1)
   assert.equal(modal.querySelector('progress').max, 2)
+  assert.equal(modal.querySelector('[data-progress-preview]').hidden, false)
+  assert.match(modal.querySelector('[data-progress-preview] img').getAttribute('src'), /^blob:/)
   const cancel = new ui.dom.window.Event('cancel', { cancelable: true })
   modal.dispatchEvent(cancel)
   assert.equal(cancel.defaultPrevented, true)

@@ -27,12 +27,18 @@ export function ListingWizard(id) {
   let templateFilter = 'all', templateRequest = 0
   const templatesKey = () => JSON.stringify([templateFilter, templateQueries(draft)])
   let templateLoading = false, templateKey = null, generation = null, operation = null, progressDialog = null, pollError = ''
+  let progressMockupUrl = null
+  const clearProgressMockup = () => {
+    if (progressMockupUrl) URL.revokeObjectURL(progressMockupUrl)
+    progressMockupUrl = null
+  }
   const alive = () => !disposed
   const locked = () => ['submitting', 'analyzing', 'uncertain', 'complete'].includes(draft.status) || (draft.status === 'attention' && Boolean(draft.etsy_listing_id))
   const beforeUnload = event => { if (dirty || busy || ['analyzing', 'submitting'].includes(draft?.status)) { event.preventDefault(); event.returnValue = '' } }
   window.addEventListener('beforeunload', beforeUnload)
   el.dispose = () => {
     disposed = true
+    clearProgressMockup()
     previewDialog?.close()
     previewDialog?.remove()
     progressDialog?.close?.()
@@ -64,6 +70,7 @@ export function ListingWizard(id) {
     finally {
       busy = false
       operation = null
+      clearProgressMockup()
       syncProgressDialog()
       if (alive()) {
         el.removeAttribute('aria-busy')
@@ -91,13 +98,18 @@ export function ListingWizard(id) {
       progressDialog.setAttribute('aria-labelledby', 'commerce-progress-title')
       progressDialog.setAttribute('aria-describedby', 'commerce-progress-description')
       progressDialog.setAttribute('aria-modal', 'true')
-      progressDialog.innerHTML = '<h2 id="commerce-progress-title"></h2><p id="commerce-progress-description" role="status" aria-live="polite"></p><progress aria-label="Operation progress"></progress><p data-progress-count></p>'
+      progressDialog.innerHTML = '<h2 id="commerce-progress-title"></h2><p id="commerce-progress-description" role="status" aria-live="polite"></p><figure data-progress-preview hidden><img alt="Latest generated mockup"><figcaption>Latest generated mockup</figcaption></figure><progress aria-label="Operation progress"></progress><p data-progress-count></p>'
       progressDialog.addEventListener('cancel', event => event.preventDefault())
       document.body.appendChild(progressDialog)
       progressDialog.showModal()
     }
     progressDialog.querySelector('h2').textContent = progress.title
     progressDialog.querySelector('[role="status"]').textContent = progress.text || 'Please wait until this operation finishes.'
+    const preview = progressDialog.querySelector('[data-progress-preview]')
+    preview.hidden = operation?.kind !== 'mockups' || !progressMockupUrl
+    const previewImage = preview.querySelector('img')
+    if (!preview.hidden && previewImage.getAttribute('src') !== progressMockupUrl) previewImage.src = progressMockupUrl
+    if (preview.hidden) previewImage.removeAttribute('src')
     const bar = progressDialog.querySelector('progress')
     if (progress.total) { bar.max = progress.total; bar.value = progress.done || 0 }
     else bar.removeAttribute('value')
@@ -567,6 +579,10 @@ export function ListingWizard(id) {
           const baseUrl = await ensureResolution(template, overrides.resolution)
           const baseImg = await loadImage(baseUrl)
           const result = await renderMockup(template, productImage, { overrides, baseImg, applyWatermark: subscription.has_watermark }, baseImg)
+          if (alive()) {
+            clearProgressMockup()
+            progressMockupUrl = URL.createObjectURL(result.blob)
+          }
           generation.label = `Saving mockup ${count + 1} of ${pending.length}…`
           render()
           try { await commerceApi.upload(id, new File([result.blob], `mockup-${templateId}-${Date.now()}.jpg`, { type: 'image/jpeg' }), 'image') }
