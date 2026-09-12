@@ -116,9 +116,11 @@ ASGI_APPLICATION = 'mockup_generator.asgi.application'
 
 DATABASE_URL = config('DATABASE_URL', default='sqlite:///db.sqlite3')
 DATABASES = {
-    'default': db_url_parse(DATABASE_URL)
+    'default': db_url_parse(DATABASE_URL, conn_max_age=60, conn_health_checks=True)
 }
 
+if DATABASES['default']['ENGINE'] == 'django.db.backends.postgresql':
+    DATABASES['default'].setdefault('OPTIONS', {}).setdefault('connect_timeout', 10)
 
 # Password validation
 # https://docs.djangoproject.com/en/5.0/ref/settings/#auth-password-validators

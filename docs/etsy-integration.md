@@ -171,3 +171,11 @@ Etsy upload uses `POST /shops/{shop_id}/listings/{listing_id}/videos` with multi
 Validation (2026-09-11): real browser MP4 recording and playback succeeded in Safari (6.997–7.013 seconds, 1080 × 1080, about 1.6 MB) and recording succeeded in the in-app browser (7.008 seconds, about 2 MB). A real H.264 MP4 also passed backend ffprobe validation. Automated coverage includes default/disabled behavior, preview reuse, failure recovery, stale galleries, file validation, processing state and recovery after a lost Etsy upload response. Etsy API behavior was tested with a simulated transport; a real Etsy video upload was not performed in this check. To repeat browser checks, run Vite and open `/tests/listing-video-smoke.html` (not included in the production build).
 
 References: [Etsy listing video requirements](https://help.etsy.com/hc/en-us/articles/360053206073-How-to-Add-Listing-Videos), [Etsy Open API reference](https://developers.etsy.com/documentation/reference/).
+
+### Temporary PostgreSQL outages
+
+The continuous commerce worker discards failed connections and retries polling after 1, 2, 4, 8, 16 and then at most 30 seconds for Django `OperationalError`/`InterfaceError`. Successful polling resets the delay. SIGTERM/SIGINT interrupts the wait. `--once` still exits with an error so scripts cannot mistake failure for success. Unexpected programming exceptions still propagate.
+
+Retries do not clear claimed jobs or checkpoints. A task interrupted after claiming remains locked until the existing stale-job recovery marks it uncertain for reconciliation. A lost database connection must not cause another Etsy listing to be created automatically. The first connection failure logs a warning, sustained failures log periodic errors, and recovery logs an informational message, without raw connection strings. Database connections are reused for up to 60 seconds with health checks; PostgreSQL connection attempts default to a 10-second timeout.
+
+A PostgreSQL disconnect trace alone cannot identify whether the database restarted, a process crashed, or infrastructure briefly lost connectivity. Correlate the Sentry event timestamp with Railway PostgreSQL logs and metrics before attributing the underlying cause.

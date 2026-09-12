@@ -489,6 +489,24 @@ class CommerceTests(TestCase):
         self.assertEqual(prompts[1], prompts[2])
         self.assertEqual(result['details']['materials'], ['PNG'])
 
+    def test_database_failure_after_claim_does_not_requeue_the_job(self):
+        from django.db import OperationalError
+        self.draft.status = 'submitting'
+        self.draft.save()
+        with patch('apps.commerce.jobs.ListingDraft.objects.get', side_effect=OperationalError('connection lost')):
+            with self.assertRaises(OperationalError):
+                process_next_job()
+        self.draft.refresh_from_db()
+        self.assertIsNotNone(self.draft.locked_at)
+        with patch('apps.commerce.jobs.send_listing') as send:
+            self.assertFalse(process_next_job())
+        send.assert_not_called()
+        self.draft.locked_at = timezone.now() - timedelta(minutes=11)
+        self.draft.save()
+        self.assertFalse(process_next_job())
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.status, 'uncertain')
+
     @override_settings(ETSY_API_KEY='')
     def test_unconfigured_worker_does_not_claim_or_modify_jobs(self):
         self.draft.status = 'analyzing'
