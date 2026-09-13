@@ -743,7 +743,7 @@ class GetGenerationStatusAPIView(APIView):
             return Response({'error': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
 
 
-def generate_tags_with_gemini(mockup_id):
+def generate_tags_with_gemini(mockup_id, *, update_seo=True):
     """
     Standalone function to generate tags, SEO title, description, and slug
     for a mockup using Gemini Vision. Can be called from API views or
@@ -832,9 +832,12 @@ Ensure the output is valid JSON. Do not include markdown formatting like ```json
 
     # Save to Mockup
     mockup.tags = tags
-    mockup.seo_title = seo_title
-    mockup.seo_description = seo_description
-    mockup.save(update_fields=['tags', 'seo_title', 'seo_description', 'slug'])
+    if update_seo:
+        mockup.seo_title = seo_title
+        mockup.seo_description = seo_description
+        mockup.save(update_fields=['tags', 'seo_title', 'seo_description', 'slug'])
+    else:
+        mockup.save(update_fields=['tags'])
 
     return {
         'tags': tags,

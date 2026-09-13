@@ -381,6 +381,13 @@ class CommerceTests(TestCase):
         self.assertEqual(result['tags'], ['t-shirt', 'mug', 'white', 'portrait'])
         self.assertEqual(mockup.tags, result['tags'])
         mockup.save.assert_called_once()
+        mockup.reset_mock()
+        mockup.seo_title, mockup.seo_description, mockup.slug = 'Existing title', 'Existing description', 'existing-url'
+        storage.get_object.return_value = {'Body': io.BytesIO(b'fixture')}
+        with patch('apps.mockups.views.Mockup.objects.get', return_value=mockup), patch('apps.mockups.views.boto3.client', return_value=storage), patch('google.genai.Client', return_value=provider):
+            generate_tags_with_gemini(1, update_seo=False)
+        mockup.save.assert_called_once_with(update_fields=['tags'])
+        self.assertEqual((mockup.seo_title, mockup.seo_description, mockup.slug), ('Existing title', 'Existing description', 'existing-url'))
 
     def test_automatic_ai_stays_on_mockups_and_reuses_unchanged_input(self):
         from .ai_inputs import input_signature
