@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
 import { loadModule, memoryStorage } from './modules.js'
-import { rankTemplates } from '../src/components/commerce/designSuggestions.js'
+import { rankTemplates, templateQueries } from '../src/components/commerce/designSuggestions.js'
 
 const copy = value => JSON.parse(JSON.stringify(value))
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)) }
@@ -185,7 +185,7 @@ test('optional AI fields stay collapsed, while required category attributes stay
     { property_id: 2, display_name: 'Optional room', possible_values: [] },
   ] })
   assert.equal(ui.el.querySelector('[data-optional]').open, false)
-  assert.ok(ui.el.querySelector('[name="tags"]').closest('[data-optional]'))
+  assert.equal(ui.el.querySelector('[name="tags"]').closest('[data-optional]'), null)
   assert.equal(ui.el.querySelector('[name="property_1"]').closest('[data-optional]'), null)
   assert.ok(ui.el.querySelector('[name="property_2"]').closest('[data-optional]'))
 })
@@ -486,4 +486,46 @@ test('product step only asks for intended uses and removes obsolete manual forma
   await ui.click('[data-keyword="Clipart"]')
   await ui.click('[data-save-exit]')
   assert.deepEqual(copy(ui.saved().product_keywords), ['T-shirt', 'Digital paper', 'Clipart'])
+})
+
+
+test('AI product tags guide mockups without using arbitrary filenames', () => {
+  const draft = { product_keywords: [], assets: [{name: 't-shirt-mug-random.png'}], ai_suggestions: {mockup_tags: ['frame', 'poster']} }
+  assert.deepEqual(templateQueries(draft), ['frame', 'poster'])
+  assert.equal(rankTemplates([{id: 1, tags: ['mug']}, {id: 2, tags: ['frame']}], draft)[0].id, 2)
+})
+
+test('entering mockups automatically analyzes changed inputs but skips used quota and unchanged inputs', async t => {
+  for (const [allowed, signature, expected] of [[true, 'old', 1], [false, 'old', 0], [true, 'current', 0]]) {
+    const data = draftFixture(); data.step = 1; data.ai_input_signature = 'current'; data.ai_suggestions.input_signature = signature
+    const calls = []
+    const ui = await mount(t, data, {
+      status: async () => ({configured: true, ai_configured: true, can_use_listing_ai: allowed}),
+      suggest: async (id, options) => { calls.push(options); return {...data, step: 2} },
+    })
+    await ui.click('[data-next]')
+    assert.equal(calls.length, expected)
+    if (expected) assert.equal(calls[0].automatic, true)
+    assert.match(ui.el.textContent, /Step 2 of 4/)
+  }
+})
+
+test('multi-valued attributes toggle by click and persist all checked values', async t => {
+  const data = draftFixture(); data.details.properties = [{property_id: 12, value_ids: [1], values: ['Red']}]
+  const ui = await mount(t, data, {properties: async () => [{property_id: 12, display_name: 'Colors', is_multivalued: true, possible_values: [{value_id: 1, name: 'Red'}, {value_id: 2, name: 'Blue'}]}]})
+  assert.equal(ui.el.querySelector('select[multiple]'), null)
+  await ui.click('[name="property_12"][value="2"]')
+  await ui.click('[data-save-exit]')
+  assert.deepEqual(ui.saves.at(-1).details.properties[0].value_ids, [1, 2])
+  await ui.click('[name="property_12"][value="1"]')
+  await ui.click('[data-save-exit]')
+  assert.deepEqual(ui.saves.at(-1).details.properties[0].value_ids, [2])
+})
+
+test('entering details defaults maker and creation period', async t => {
+  const data = draftFixture(); data.step = 2; data.details.who_made = 'someone_else'; data.details.when_made = '2010_2019'
+  const ui = await mount(t, data)
+  await ui.click('[data-next]')
+  assert.equal(ui.el.querySelector('[name="who_made"]').value, 'i_did')
+  assert.equal(ui.el.querySelector('[name="when_made"]').value, '2020_2026')
 })

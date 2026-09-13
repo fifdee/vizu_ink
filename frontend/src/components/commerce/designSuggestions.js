@@ -23,9 +23,11 @@ const aliases = {
 }
 export function templateQueries(draft) {
   const keywords = intendedUses(draft.product_keywords).join(' ').toLowerCase()
-  const text = `${keywords} ${draft.product_notes || ''} ${draft.assets.filter(a => a.kind === 'digital').map(a => a.name).join(' ')}`.toLowerCase()
+  const aiTags = draft.ai_suggestions?.mockup_tags || []
+  const text = `${keywords} ${aiTags.length ? '' : draft.product_notes || ''} `.toLowerCase()
   const queries = Object.entries(aliases).filter(([key, values]) => text.includes(key) || values.some(value => text.includes(value))).map(([, values]) => values[0])
-  return queries.length ? queries.slice(0, 3) : ['frame', 'card']
+  const combined = [...new Set([...queries, ...aiTags])]
+  return combined.length ? combined.slice(0, 4) : ['frame', 'card']
 }
 
 export function rankTemplates(templates, draft) {

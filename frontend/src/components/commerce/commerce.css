@@ -137,3 +137,7 @@
 .commerce-progress-dialog [data-progress-preview] { margin: 16px 0 0; }
 .commerce-progress-dialog [data-progress-preview] img { display: block; width: 100%; height: min(280px, 34vh); object-fit: contain; border-radius: 10px; background: #f8fafc; }
 .commerce-progress-dialog [data-progress-preview] figcaption { margin-top: 6px; color: #64748b; font-size: .8rem; text-align: center; }
+
+.commerce-property-options { min-width: 0; max-height: 18rem; overflow-y: auto; border: 1px solid #e5e7eb; border-radius: .6rem; padding: .75rem; }
+.commerce-property-options legend { padding: 0 .25rem; font-weight: 500; }
+.commerce-property-options .commerce-checkbox { margin-top: .5rem; cursor: pointer; }

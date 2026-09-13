@@ -772,18 +772,23 @@ def generate_tags_with_gemini(mockup_id):
     response = s3.get_object(Bucket=settings.R2_BUCKET_NAME, Key=mockup.base_image_path)
     image_data = response['Body'].read()
 
+    from .tagging import MOCKUP_PRODUCT_TAGS, normalized_tags
+
     user_prompt = """Analyze this product mockup image to generate SEO metadata for a "Mockup Generator" website.
 
 IMPORTANT: This image may contain MULTIPLE products (e.g., a person wearing a t-shirt while holding a mug). 
 Carefully identify ALL distinct products that could have designs printed on them and include tags for EACH product.
 
 Return a JSON object with the following fields:
-1. "tags": A comprehensive list of 15-25 relevant keywords covering ALL products seen. For each product include its type, style, color, material. Also include general terms like the setting, mood, and use cases. Example for an image with t-shirt AND mug: ["t-shirt", "tee", "apparel", "mug", "cup", "drinkware", "coffee", "combo", "bundle", "white", "casual", "lifestyle", "model", "POD", "print on demand", "dropshipping", "mockup"]. Be thorough and include every distinct product.
+1. "tags": Up to 25 specific keywords useful for matching digital artwork to this mockup. Put the printable product types first, followed by surface, orientation, color, material and relevant supported uses. Describe only visible products; exclude decorative props and generic ecommerce keywords.
 2. "seo_title": A catchy, SEO-friendly title mentioning ALL main products. Max 60 chars. Example: "T-Shirt and Mug Mockup Bundle - Lifestyle Scene"
 3. "seo_description": A description for search results covering all products shown. Max 160 chars.
 
 Ensure the output is valid JSON. Do not include markdown formatting like ```json.
 """
+
+    user_prompt += "\nReturn an additional products array using ONLY these canonical product tags: " + json.dumps(MOCKUP_PRODUCT_TAGS)
+    user_prompt += "\nList the main printable product first. Include only printable products visible in the image, not decorative props. Tags must prioritize product type, printable surface, orientation (portrait/landscape/square), and supported uses (wall art, clipart, digital paper, sublimation). Do not add unrelated products or generic ecommerce terms like dropshipping. Products array is for matching digital artwork to suitable mockups."
 
     # Use Gemini Vision
     client = genai.Client(api_key=settings.GOOGLE_GEMINI_API_KEY)
@@ -791,6 +796,15 @@ Ensure the output is valid JSON. Do not include markdown formatting like ```json
 
     gemini_response = client.models.generate_content(
         model="gemini-3-flash-preview",
+        config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema={
+            "type": "object", "required": ["products", "tags", "seo_title", "seo_description"],
+            "properties": {
+                "products": {"type": "array", "items": {"type": "string", "enum": MOCKUP_PRODUCT_TAGS}},
+                "tags": {"type": "array", "maxItems": 25, "items": {"type": "string"}},
+                "seo_title": {"type": "string", "maxLength": 60},
+                "seo_description": {"type": "string", "maxLength": 160},
+            },
+        }),
         contents=[
             image_part,
             user_prompt
@@ -811,7 +825,8 @@ Ensure the output is valid JSON. Do not include markdown formatting like ```json
 
     data = json.loads(json_match.group(0))
 
-    tags = data.get('tags', [])
+    products = [tag for tag in normalized_tags(data.get('products', [])) if tag in MOCKUP_PRODUCT_TAGS]
+    tags = normalized_tags(products + normalized_tags(data.get('tags', [])))
     seo_title = data.get('seo_title', '')
     seo_description = data.get('seo_description', '')
 

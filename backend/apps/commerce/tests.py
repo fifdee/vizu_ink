@@ -365,6 +365,47 @@ class CommerceTests(TestCase):
         self.assertEqual(self.draft.step, 3)
         self.assertEqual(self.draft.ai_suggestions['details']['title'], 'AI suggestion')
 
+    def test_mockup_tagging_prioritizes_canonical_products_and_normalizes_tags(self):
+        import json
+        from apps.mockups.views import generate_tags_with_gemini
+        mockup = Mock(base_image_path='base.png')
+        provider = Mock()
+        provider.models.generate_content.return_value.text = json.dumps({
+            'products': ['T-SHIRT', 'mug', 'unknown'], 'tags': [' White ', 'Mug', None, 'portrait'],
+            'seo_title': 'Shirt and mug', 'seo_description': 'White shirt and mug mockup.',
+        })
+        storage = Mock()
+        storage.get_object.return_value = {'Body': io.BytesIO(b'fixture')}
+        with patch('apps.mockups.views.Mockup.objects.get', return_value=mockup), patch('apps.mockups.views.boto3.client', return_value=storage), patch('google.genai.Client', return_value=provider):
+            result = generate_tags_with_gemini(1)
+        self.assertEqual(result['tags'], ['t-shirt', 'mug', 'white', 'portrait'])
+        self.assertEqual(mockup.tags, result['tags'])
+        mockup.save.assert_called_once()
+
+    def test_automatic_ai_stays_on_mockups_and_reuses_unchanged_input(self):
+        from .ai_inputs import input_signature
+        self.product_assets()
+        self.draft.step = 2
+        self.draft.save()
+        signature = input_signature(self.draft)
+        response = self.client.post(f'{self.url}suggest/', {'automatic': True}, format='json')
+        self.assertEqual(response.status_code, 202)
+        result = {'details': {'title': 'AI title'}, 'mockup_tags': ['frame'], 'input_signature': signature}
+        with patch('apps.commerce.jobs.generate_suggestions', return_value=result):
+            process_next_job()
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.step, 2)
+        self.assertEqual(self.draft.ai_suggestions['mockup_tags'], ['frame'])
+        count = ListingAIUsage.objects.count()
+        response = self.client.post(f'{self.url}suggest/', {'automatic': True}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(ListingAIUsage.objects.count(), count)
+        self.draft.product_notes = 'Now intended for a t-shirt'
+        self.draft.save()
+        self.assertNotEqual(input_signature(self.draft), signature)
+        response = self.client.post(f'{self.url}suggest/', {'automatic': True}, format='json')
+        self.assertEqual(response.status_code, 202)
+
     def test_failed_ai_keeps_existing_form_values(self):
         self.user.profile.role = "community"
         self.user.profile.save()
@@ -436,13 +477,15 @@ class CommerceTests(TestCase):
     def test_ai_uses_owned_image_bytes_and_valid_category_without_inventing_authorship(self):
         self.product_assets()
         vision = {'title': 'Botanical download', 'description': 'A digital image. No physical product.', 'price': 5.5,
-                  'tags': ['botanical'], 'materials': ['SVG'], 'is_supply': True, 'taxonomy_id': 7, 'warnings': ['Confirm price.'],
+                  'mockup_tags': ['frame', 'poster'], 'tags': ['botanical'], 'materials': ['SVG'], 'is_supply': True, 'taxonomy_id': 7, 'warnings': ['Confirm price.'],
                   'image_alt_texts': [{'id': str(self.photo.pk), 'text': 'A green square.'}]}
         client = Mock()
         import json
         client.models.generate_content.return_value = Mock(text=json.dumps(vision), usage_metadata=Mock(prompt_token_count=4000, candidates_token_count=900, thoughts_token_count=100, total_token_count=5000))
         with patch('apps.commerce.ai.genai.Client', return_value=client), patch('apps.commerce.ai.taxonomy_nodes', return_value=[{'id': 7, 'name': 'Art > Prints'}]), patch('apps.commerce.ai.taxonomy_properties', return_value=[]):
             suggestion = generate_suggestions(self.draft)
+        self.assertEqual(suggestion['mockup_tags'], ['frame', 'poster'])
+        self.assertNotIn('mockup_tags', suggestion['details'])
         self.assertEqual(suggestion['details']['price'], '5.50')
         self.assertEqual(suggestion['details']['taxonomy_id'], 7)
         self.assertNotIn('who_made', suggestion['details'])

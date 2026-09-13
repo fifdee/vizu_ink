@@ -30,7 +30,7 @@ export const commerceApi = {
     await api.delete(`${root}/listings/${id}/assets/${assetId}/`)
     await forgetListingAsset(owner, id, assetId)
   },
-  suggest: id => api.post(`${root}/listings/${id}/suggest/`).then(r => r.data),
+  suggest: (id, options = {}) => api.post(`${root}/listings/${id}/suggest/`, options).then(r => r.data),
   submit: (id, revision) => api.post(`${root}/listings/${id}/submit/`, { revision }).then(r => r.data),
   edit: (id, revision) => api.post(`${root}/listings/${id}/edit/`, { revision }).then(r => r.data),
   reconcile: (id, listingId) => api.post(`${root}/listings/${id}/reconcile/`, { listing_id: listingId }).then(r => r.data),

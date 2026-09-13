@@ -11,6 +11,8 @@ from google import genai
 from google.genai import types
 from rest_framework.exceptions import APIException
 
+from apps.mockups.tagging import MOCKUP_PRODUCT_TAGS, normalized_tags
+from .ai_inputs import input_signature
 from .assets import vision_image
 from .etsy import taxonomy_nodes, taxonomy_properties
 from .validation import DetailsSerializer, validate_properties
@@ -166,6 +168,14 @@ dimensions, DPI, licenses, authorship, included formats, editable features, trad
 For ZIP/PDF contents you cannot inspect, only use seller-confirmed notes and explicitly flag uncertainty.
 Description must clearly say digital download, no physical item, summarize the verified file formats and counts,
 and explain use only when supported by evidence. Avoid guarantees and claims about refund policies.
+State exact verified pixel dimensions instead of vague claims such as high-resolution or print-ready.
+Return mockup_tags separately: 1–4 suitable physical display products from the allowed vocabulary,
+matching the digital artwork and explicit intended uses (poster art: frame/poster; repeat patterns: paper;
+shirt graphics: t-shirt/sweatshirt; clipart: card/sticker). Prefer just 1–2 strongest matches.
+Explicit intended uses take priority: wall art should use frame/poster, not cards or stickers unless requested.
+Do not invent extra intended uses in the description. Never choose a product just because it is an incidental prop.
+These tags are only for template matching, never describe physical products as included in the Etsy download.
+Allowed mockup tags: {json.dumps(MOCKUP_PRODUCT_TAGS)}
 Suggest at most 13 unique relevant tags, max 20 characters each, using letters, numbers, spaces, hyphens or apostrophes.
 Title max 140 characters. Materials must describe the digital product, not the photographed props.
 Price is an editable estimate in {currency or 'an unspecified shop currency'}; return null when currency is unknown.
@@ -185,7 +195,8 @@ Allowed Etsy categories: {json.dumps(candidates)}'''
     contents = [prompt]
     for asset, data in zip(images, image_data):
         contents += [f'{asset.kind} image ID: {asset.id}', types.Part.from_bytes(data=data, mime_type='image/jpeg')]
-    schema = {'type': 'object', 'required': ['title', 'description', 'tags', 'taxonomy_id', 'warnings', 'image_alt_texts', 'price'], 'properties': {
+    schema = {'type': 'object', 'required': ['title', 'description', 'tags', 'taxonomy_id', 'warnings', 'image_alt_texts', 'price', 'mockup_tags'], 'properties': {
+        'mockup_tags': {'type': 'array', 'minItems': 1, 'maxItems': 4, 'items': {'type': 'string', 'enum': MOCKUP_PRODUCT_TAGS}},
         'title': {'type': 'string', 'maxLength': 140}, 'description': {'type': 'string', 'maxLength': 1800},
         'tags': {'type': 'array', 'maxItems': 13, 'items': {'type': 'string', 'maxLength': 20}},
         'materials': {'type': 'array', 'maxItems': 13, 'items': {'type': 'string', 'maxLength': 45}},
@@ -225,7 +236,7 @@ Allowed Etsy categories: {json.dumps(candidates)}'''
         }})
         validator = DetailsSerializer(data=data)
         validator.is_valid(raise_exception=True)
-        return {'details': data, 'warnings': suggestion['warnings'], 'category': next(n['name'] for n in nodes if n['id'] == chosen), 'currency': currency, 'model': settings.ETSY_AI_MODEL, 'duration_ms': round((time.monotonic() - started) * 1000), 'model_ms': model_ms, 'usage': usage}
+        return {'input_signature': input_signature(draft), 'mockup_tags': [tag for tag in normalized_tags(suggestion.get('mockup_tags', []), 4) if tag in MOCKUP_PRODUCT_TAGS], 'details': data, 'warnings': suggestion['warnings'], 'category': next(n['name'] for n in nodes if n['id'] == chosen), 'currency': currency, 'model': settings.ETSY_AI_MODEL, 'duration_ms': round((time.monotonic() - started) * 1000), 'model_ms': model_ms, 'usage': usage}
     except APIException:
         raise
     except Exception as error:

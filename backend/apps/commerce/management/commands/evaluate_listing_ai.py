@@ -17,6 +17,12 @@ from apps.commerce.ai import generate_suggestions
 
 
 class Assets(list):
+    def order_by(self, key):
+        return Assets(sorted(self, key=lambda asset: getattr(asset, key)))
+
+    def values_list(self, *keys):
+        return [tuple(getattr(asset, key, "") for key in keys) for asset in self]
+
     def filter(self, **criteria):
         def matches(asset):
             return all(getattr(asset, key.split('__')[0]) in value if key.endswith('__in') else getattr(asset, key) == value for key, value in criteria.items())
@@ -78,12 +84,16 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--output', required=True)
         parser.add_argument('--fixtures-only', action='store_true')
+        parser.add_argument('--source-only', action='store_true', help='Evaluate before mockup generation using only uploaded product images.')
         parser.add_argument('--filename-variants', action='store_true', help='Evaluate the same botanical graphic under three different original filenames.')
 
     def handle(self, *args, **options):
         folder = Path(options['output']).resolve()
         folder.mkdir(parents=True, exist_ok=True)
         cases = list(fixtures(folder))
+        if options['source_only']:
+            for _, draft in cases:
+                draft.assets = Assets(asset for asset in draft.assets if asset.kind != 'image')
         if options['filename_variants']:
             import copy
             source = cases[0][1]

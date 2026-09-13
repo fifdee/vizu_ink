@@ -177,7 +177,7 @@ class ListingViewSet(ModelViewSet):
             raise ValidationError('You have reached the limit of 200 saved listings. Remove unused drafts first.')
         conn = EtsyConnection.objects.filter(user=self.request.user, connected=True).first()
         serializer.save(user=self.request.user, details={'quantity': 999, 'tags': [], 'materials': [], 'properties': [],
-                                                        'is_supply': False, 'should_auto_renew': False}, currency=conn.currency if conn else '')
+                                                        'is_supply': False, 'should_auto_renew': False, 'who_made': 'i_did', 'when_made': '2020_2026'}, currency=conn.currency if conn else '')
 
     def locked_draft(self):
         return get_object_or_404(ListingDraft.objects.select_for_update(), pk=self.kwargs['pk'], user=self.request.user)
@@ -291,9 +291,12 @@ class ListingViewSet(ModelViewSet):
 
     @action(detail=True, methods=['post'], throttle_classes=[AIThrottle])
     def suggest(self, request, pk=None):
+        from .ai_inputs import input_signature
         with transaction.atomic():
             draft = self.locked_draft()
             self.require_editable(draft)
+            if request.data.get('automatic') is True and draft.ai_suggestions.get('input_signature') == input_signature(draft):
+                return Response(self.get_serializer(draft).data)
             if not settings.GOOGLE_GEMINI_API_KEY:
                 raise ValidationError('AI suggestions are not configured. You can enter the details manually.')
             if not draft.assets.filter(kind='digital').exists() or not (draft.assets.filter(kind__in=['reference', 'image']).exists() or draft.assets.filter(kind='digital', content_type__in=['image/png', 'image/jpeg']).exists()):

@@ -140,7 +140,7 @@ export function ListingWizard(id) {
       quantity: value('quantity') === '' ? null : Number(value('quantity')),
       tags: splitTags(value('tags') || ''), materials: splitTags(value('materials') || ''),
       taxonomy_id: nodes.find(node => node.name === value('category'))?.id || null,
-      who_made: value('who_made') || '', when_made: value('when_made') || '',
+      who_made: value('who_made') || 'i_did', when_made: value('when_made') || Object.keys(madeWhen)[0],
       is_supply: Boolean(form.elements.namedItem('is_supply')?.checked),
       should_auto_renew: Boolean(form.elements.namedItem('should_auto_renew')?.checked),
       properties: [],
@@ -149,7 +149,8 @@ export function ListingWizard(id) {
       const control = form.elements.namedItem(`property_${definition.property_id}`)
       if (!control) continue
       const entry = { property_id: definition.property_id, value_ids: [], values: [] }
-      if (definition.possible_values?.length) entry.value_ids = [...control.selectedOptions].map(option => Number(option.value)).filter(Boolean)
+      if (definition.possible_values?.length && definition.is_multivalued) entry.value_ids = [...form.querySelectorAll(`[name="property_${definition.property_id}"]:checked`)].map(input => Number(input.value))
+      else if (definition.possible_values?.length) entry.value_ids = [...control.selectedOptions].map(option => Number(option.value)).filter(Boolean)
       else entry.values = control.value.trim() ? [control.value.trim()] : []
       const scale = value(`scale_${definition.property_id}`)
       if (scale) entry.scale_id = Number(scale)
@@ -290,12 +291,12 @@ export function ListingWizard(id) {
       <section class="commerce-panel"><h2>Required listing details</h2>${field('title', 'Title', textInput('title', d.title, 'maxlength="140" placeholder="A clear title describing the digital product"'), 'Up to 140 characters.')}
         ${field('description', 'Description', `<textarea name="description" rows="11" maxlength="20000">${e(d.description)}</textarea>`, 'Explain what is included, how to use it and that no physical item will be shipped.')}
         <div class="commerce-two-columns">${field('price', `Price (${e(connection.shop?.currency || draft.currency || 'shop currency')})`, textInput('price', d.price, 'type="number" min="0.20" max="50000" step="0.01"'))}${field('quantity', 'Available quantity', textInput('quantity', d.quantity, 'type="number" min="1" max="999" step="1"'), 'Etsy requires a quantity for digital listings too.')}</div>
+        ${field('tags', 'Tags', textInput('tags', (d.tags || []).join(', ')), 'Separate with commas. Up to 13 tags, 20 characters each.')}
       </section><section class="commerce-panel"><h2>Required category</h2>
         ${field('category', 'Etsy category', `<input name="category" list="etsy-categories" value="${e(nodes.find(n => n.id === d.taxonomy_id)?.name || '')}" autocomplete="off" placeholder="Type to search Etsy categories"><datalist id="etsy-categories">${nodes.map(n => `<option value="${e(n.name)}"></option>`).join('')}</datalist>`, 'Select a category from the suggestions. Attributes depend on the category.')}
         <div data-required-properties></div></section>
-      <section class="commerce-panel"><h2>Confirm the product facts</h2><p class="commerce-muted">These details come from you. AI cannot verify authorship or when a product was made.</p><div class="commerce-two-columns">${field('who_made', 'Who made it?', `<select name="who_made">${options(madeBy, d.who_made)}</select>`)}${field('when_made', 'When was it made?', `<select name="when_made">${options(madeWhen, d.when_made)}</select>`)}</div>
-      </section><details class="commerce-panel commerce-optional" data-optional><summary>Optional details <span>Tags, formats, attributes and renewal · suggested by AI</span></summary><p class="commerce-small commerce-muted">AI suggestions also fill these fields. Expand to review or change them.</p>
-        ${field('tags', 'Tags', textInput('tags', (d.tags || []).join(', ')), 'Separate with commas. Up to 13 tags, 20 characters each.')}
+      <section class="commerce-panel"><h2>Confirm the product facts</h2><p class="commerce-muted">These details come from you. AI cannot verify authorship or when a product was made.</p><div class="commerce-two-columns">${field('who_made', 'Who made it?', `<select name="who_made">${options(madeBy, d.who_made || 'i_did')}</select>`)}${field('when_made', 'When was it made?', `<select name="when_made">${options(madeWhen, d.when_made || Object.keys(madeWhen)[0])}</select>`)}</div>
+      </section><details class="commerce-panel commerce-optional" data-optional><summary>Optional details <span>Formats, attributes and renewal · suggested by AI</span></summary><p class="commerce-small commerce-muted">AI suggestions also fill these fields. Expand to review or change them.</p>
         ${field('materials', 'Digital materials / formats', textInput('materials', (d.materials || []).join(', ')), 'Optional. Use only formats or materials included in the download.')}
         <h3>Optional category attributes</h3><div data-properties></div>
         <label class="commerce-checkbox"><input type="checkbox" name="is_supply" ${d.is_supply ? 'checked' : ''}> This is a craft supply or tool.</label><label class="commerce-checkbox"><input type="checkbox" name="should_auto_renew" ${d.should_auto_renew ? 'checked' : ''}> Automatically renew this listing after it is published in Etsy.</label><p class="commerce-small commerce-muted">Renewal can incur Etsy fees. Creating a draft here does not publish it.</p></details>`
@@ -417,8 +418,9 @@ export function ListingWizard(id) {
     const propertyField = def => {
       const saved = (draft.details.properties || []).find(p => p.property_id === def.property_id)
       const entries = def.possible_values || []
-      const control = entries.length ? `<select name="property_${def.property_id}" ${def.is_multivalued ? 'multiple size="4"' : ''}><option value="">Select…</option>${entries.map(value => `<option value="${value.value_id}" ${saved?.value_ids?.includes(value.value_id) ? 'selected' : ''}>${e(value.name)}</option>`).join('')}</select>` : textInput(`property_${def.property_id}`, saved?.values?.[0])
-      return field(`property_${def.property_id}`, `${e(def.display_name)}${def.is_required ? ' *' : ''}`, control, def.is_multivalued ? 'Select all relevant values. Use Ctrl / ⌘ for multiple selections.' : '') + (def.scales?.length ? field(`scale_${def.property_id}`, `${e(def.display_name)} unit`, `<select name="scale_${def.property_id}">${options(Object.fromEntries(def.scales.map(s => [s.scale_id, s.display_name || s.name])), saved?.scale_id)}</select>`) : '')
+      const control = entries.length ? `<select name="property_${def.property_id}"><option value="">Select…</option>${entries.map(value => `<option value="${value.value_id}" ${saved?.value_ids?.includes(value.value_id) ? 'selected' : ''}>${e(value.name)}</option>`).join('')}</select>` : textInput(`property_${def.property_id}`, saved?.values?.[0])
+      if (entries.length && def.is_multivalued) return `<fieldset class="commerce-field commerce-property-options"><legend>${e(def.display_name)}${def.is_required ? ' *' : ''}</legend>${entries.map(value => `<label class="commerce-checkbox"><input type="checkbox" name="property_${def.property_id}" value="${value.value_id}" ${saved?.value_ids?.includes(value.value_id) ? 'checked' : ''}>${e(value.name)}</label>`).join('')}${def.scales?.length ? field(`scale_${def.property_id}`, `${e(def.display_name)} unit`, `<select name="scale_${def.property_id}">${options(Object.fromEntries(def.scales.map(s => [s.scale_id, s.display_name || s.name])), saved?.scale_id)}</select>`) : ''}</fieldset>`
+      return field(`property_${def.property_id}`, `${e(def.display_name)}${def.is_required ? ' *' : ''}`, control, '') + (def.scales?.length ? field(`scale_${def.property_id}`, `${e(def.display_name)} unit`, `<select name="scale_${def.property_id}">${options(Object.fromEntries(def.scales.map(s => [s.scale_id, s.display_name || s.name])), saved?.scale_id)}</select>`) : '')
     }
     const required = definitions.filter(def => def.is_required)
     const optional = definitions.filter(def => !def.is_required)
@@ -443,7 +445,6 @@ export function ListingWizard(id) {
             try { connection = await commerceApi.status() } catch { connection.can_use_listing_ai = false; connection.ai_quota = null }
           }
           if (draft.status === 'editing' && previous === 'analyzing') {
-            draft.step = 3
             try { await fetchProperties() } catch { definitions = [] }
           }
           render()
@@ -466,7 +467,13 @@ export function ListingWizard(id) {
       if (step > 2 && !draft.assets.some(a => a.kind === 'image')) { showMessage('Add at least one listing photo. You can upload one or generate a mockup.', true); return }
       await save()
       if (step === 4) { try { await ensureVideo() } catch (error) { await save({ step: 2 }); render(); throw error } }
-      await save({ step })
+      await save({ step, ...(step === 3 ? { details: { ...draft.details, who_made: 'i_did', when_made: Object.keys(madeWhen)[0] } } : {}) })
+      if (step === 2 && !draft.etsy_listing_id && connection.can_use_listing_ai && connection.ai_configured && connection.configured
+          && (!draft.ai_suggestions?.details || (draft.ai_input_signature && draft.ai_suggestions.input_signature !== draft.ai_input_signature))
+          && (designAssets(draft.assets).length || draft.assets.some(a => a.kind === 'image'))) {
+        try { draft = await commerceApi.suggest(id, { automatic: true }) }
+        catch (error) { render(); showMessage(commerceError(error), true); return }
+      }
       if (step >= 3) await fetchProperties()
       render()
       el.querySelector('h1')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
