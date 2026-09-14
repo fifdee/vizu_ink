@@ -98,7 +98,7 @@ export function ListingWizard(id) {
       progressDialog.setAttribute('aria-labelledby', 'commerce-progress-title')
       progressDialog.setAttribute('aria-describedby', 'commerce-progress-description')
       progressDialog.setAttribute('aria-modal', 'true')
-      progressDialog.innerHTML = '<h2 id="commerce-progress-title"></h2><p id="commerce-progress-description" role="status" aria-live="polite"></p><figure data-progress-preview hidden><img alt="Latest generated mockup"><figcaption>Latest generated mockup</figcaption></figure><progress aria-label="Operation progress"></progress><p data-progress-count></p>'
+      progressDialog.innerHTML = '<h2 id="commerce-progress-title"></h2><p id="commerce-progress-description" role="status" aria-live="polite"></p><figure data-progress-preview hidden><img alt="Latest generated mockup"><figcaption>Latest generated mockup</figcaption></figure><progress aria-label="Operation progress"></progress><div class="commerce-progress-track" aria-hidden="true"><span></span></div><p data-progress-count></p>'
       progressDialog.addEventListener('cancel', event => event.preventDefault())
       document.body.appendChild(progressDialog)
       progressDialog.showModal()
@@ -113,6 +113,7 @@ export function ListingWizard(id) {
     const bar = progressDialog.querySelector('progress')
     if (progress.total) { bar.max = progress.total; bar.value = progress.done || 0 }
     else bar.removeAttribute('value')
+    progressDialog.querySelector('.commerce-progress-track').style.setProperty('--progress', `${bar.position < 0 ? 0 : bar.position * 100}%`)
     progressDialog.querySelector('[data-progress-count]').textContent = progress.total ? `${progress.done || 0} / ${progress.total} completed` : ''
   }
 
