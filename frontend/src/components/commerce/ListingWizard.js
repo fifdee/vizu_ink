@@ -311,7 +311,8 @@ export function ListingWizard(id) {
       <h3 class="commerce-divider">Files customers receive</h3>${assetCards('digital', false)}</section>
       <section class="commerce-panel"><h2>Create a draft in ${e(connection.shop?.name || 'your Etsy shop')}</h2><p class="commerce-muted">Vizu will send the listing details, gallery and download files. The listing stays unpublished until you publish it in Etsy.</p>
         ${issues.length ? `<ul class="commerce-validation">${issues.map(issue => `<li>${e(issue)}</li>`).join('')}</ul>` : ''}
-        <label class="commerce-checkbox commerce-review-confirm"><input type="checkbox" name="rights_confirmed" ${draft.rights_confirmed ? 'checked' : ''}> I have the rights to sell these files. I reviewed the description, price, images and product facts, and confirm that this is a digital download.</label>
+        <label class="commerce-checkbox commerce-review-confirm"><input type="checkbox" name="rights_confirmed" aria-describedby="commerce-confirmation-error" ${draft.rights_confirmed ? 'checked' : ''}> I have the rights to sell these files. I reviewed the description, price, images and product facts, and confirm that this is a digital download.</label>
+        <p id="commerce-confirmation-error" class="commerce-message commerce-message-error" role="alert" hidden></p>
         <button type="button" class="btn-primary commerce-submit" data-submit ${issues.length ? 'disabled' : ''}>Create Etsy draft <span aria-hidden="true">↗</span></button></section>`
   }
 
@@ -616,14 +617,35 @@ export function ListingWizard(id) {
       if (previous !== draft.details.taxonomy_id) draft.details.properties = []
       await fetchProperties(); renderProperties(); changed()
     })
-    on('[data-submit]', async () => {
-      const confirmed = el.querySelector('[name="rights_confirmed"]')?.checked
-      if (!confirmed) { showMessage('Confirm the product rights and review before sending.', true); return }
-      await save()
-      await ensureVideo()
-      await save({ rights_confirmed: true })
-      draft = await commerceApi.submit(id, draft.revision); render()
-    })
+    const confirmation = el.querySelector('[name="rights_confirmed"]')
+    const confirmationError = el.querySelector('#commerce-confirmation-error')
+    if (confirmation) confirmation.onchange = () => {
+      if (confirmation.checked) {
+        confirmation.removeAttribute('aria-invalid')
+        confirmation.closest('label').classList.remove('commerce-confirmation-invalid')
+        confirmationError.hidden = true
+        confirmationError.textContent = ''
+      }
+    }
+    const submit = el.querySelector('[data-submit]')
+    if (submit) submit.onclick = () => {
+      if (busy) return
+      if (!confirmation.checked) {
+        confirmationError.textContent = 'Please check the box above to confirm your rights to sell these files and that you have reviewed the listing before sending it to Etsy.'
+        confirmationError.hidden = false
+        confirmation.setAttribute('aria-invalid', 'true')
+        confirmation.closest('label').classList.add('commerce-confirmation-invalid')
+        confirmation.closest('label').scrollIntoView({ block: 'center' })
+        confirmation.focus({ preventScroll: true })
+        return
+      }
+      return run(async () => {
+        await save()
+        await ensureVideo()
+        await save({ rights_confirmed: true })
+        draft = await commerceApi.submit(id, draft.revision); render()
+      })
+    }
     on('[data-edit-remote]', async () => { draft = await commerceApi.edit(id, draft.revision); snapshot = JSON.parse(JSON.stringify(draft)); await fetchProperties(); render() })
     on('[data-resume]', async () => { draft = await commerceApi.submit(id, draft.revision); render() })
     on('[data-reconcile]', async () => { draft = await commerceApi.reconcile(id, el.querySelector('[name="reconcile_id"]')?.value || null); render() })

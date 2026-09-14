@@ -153,3 +153,5 @@
 .commerce-property-options { min-width: 0; max-height: 18rem; overflow-y: auto; border: 1px solid #e5e7eb; border-radius: .6rem; padding: .75rem; }
 .commerce-property-options legend { padding: 0 .25rem; font-weight: 500; }
 .commerce-property-options .commerce-checkbox { margin-top: .5rem; cursor: pointer; }
+
+.commerce-review-confirm.commerce-confirmation-invalid { outline: 2px solid #e11d48; background: #fff1f2; }
