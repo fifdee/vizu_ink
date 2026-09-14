@@ -1,7 +1,7 @@
 """Shared product vocabulary for template discovery and listing recommendations."""
 MOCKUP_PRODUCT_TAGS = ['t-shirt', 'mug', 'tote bag', 'frame', 'poster', 'canvas', 'card',
                        'invitation', 'sticker', 'paper', 'scrapbook', 'planner', 'journal',
-                       'notebook', 'phone', 'screen', 'embroidery', 'sweatshirt', 'hoodie', 'tumbler']
+                       'notebook', 'phone', 'screen', 'embroidery', 'sweatshirt', 'hoodie', 'tumbler', 'pillow', 'bedding']
 
 
 def normalized_tags(values, limit=25):
