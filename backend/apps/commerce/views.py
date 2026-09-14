@@ -23,7 +23,7 @@ from .entitlements import can_use_listing_ai, listing_ai_quota, reserve_listing_
 from .assets import add_asset
 from .etsy import (EtsyClient, EtsyError, authorization_url, configured, decrypt, digest,
                    encrypt, exchange_token, taxonomy_nodes, taxonomy_properties, token_values)
-from .models import EtsyConnection, ListingDraft, OAuthAttempt
+from .models import EtsyConnection, ListingDraft, OAuthAttempt, DriveProductUpload
 from .serializers import AssetUploadMetadataSerializer, AssetSerializer, DraftSerializer, DraftSummarySerializer
 from .storage import storage_ready
 from .validation import validate_submission
@@ -63,7 +63,9 @@ def connection(request):
                 conn.save(update_fields=['connected', 'access_token', 'refresh_token', 'updated_at'])
             OAuthAttempt.objects.filter(user=request.user).delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+    from .drive_views import state as drive_state
     return Response({
+        'drive': drive_state(request.user),
         'configured': configured(), 'ai_configured': bool(settings.GOOGLE_GEMINI_API_KEY), 'storage_ready': storage_ready(),
         'max_images': settings.ETSY_MAX_LISTING_IMAGES,
         'can_use_listing_ai': can_use_listing_ai(request.user),
@@ -195,7 +197,7 @@ class ListingViewSet(ModelViewSet):
             draft = self.locked_draft()
             self.require_editable(draft, allow_remote=True)
             self.require_revision(draft)
-            if draft.etsy_listing_id and ('video_enabled' in request.data or 'image_order' in request.data or ('step' in request.data and request.data['step'] not in (3, 4))):
+            if draft.etsy_listing_id and ('delivery_method' in request.data or 'video_enabled' in request.data or 'image_order' in request.data or ('step' in request.data and request.data['step'] not in (3, 4))):
                 raise conflict('Files and photos are frozen after creating the Etsy draft. You can still correct its listing details.')
             submitted_alt_texts = request.data.get('details', {}).get('image_alt_texts') if isinstance(request.data.get('details'), dict) else None
             if draft.etsy_listing_id and submitted_alt_texts is not None and submitted_alt_texts != draft.details.get('image_alt_texts', {}):
@@ -211,7 +213,7 @@ class ListingViewSet(ModelViewSet):
                     assets[asset_id].rank = rank
                     assets[asset_id].save(update_fields=['rank'])
             conn = EtsyConnection.objects.filter(user=request.user, connected=True).first()
-            changed = any(field in request.data for field in ('details', 'product_notes', 'product_keywords', 'language', 'image_order', 'video_enabled'))
+            changed = any(field in request.data for field in ('details', 'product_notes', 'product_keywords', 'language', 'image_order', 'video_enabled', 'delivery_method'))
             serializer.save(revision=draft.revision + 1, status='editing', error='',
                             rights_confirmed=False if changed else serializer.validated_data.get('rights_confirmed', draft.rights_confirmed),
                             currency=conn.currency if conn else draft.currency)
@@ -227,11 +229,48 @@ class ListingViewSet(ModelViewSet):
             transaction.on_commit(lambda: [file.delete(save=False) for file in files])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+    @action(detail=True, methods=['post'], url_path='drive-upload')
+    def drive_upload(self, request, pk=None):
+        from .direct_uploads import create_url
+        from django.db.models import Sum
+        with transaction.atomic():
+            draft = self.locked_draft()
+            self.require_editable(draft)
+            if draft.delivery_method != 'google_drive' or draft.drive_folder_id:
+                raise conflict('Choose Google Drive delivery before uploading product files.')
+            size, name = request.data.get('size'), request.data.get('name')
+            if type(size) is not int or not 0 < size <= settings.GOOGLE_DRIVE_MAX_FILE_SIZE or not isinstance(name, str) or not 1 <= len(name) <= 255:
+                raise ValidationError('Provide a filename and a file size up to 500 MB.')
+            pending = DriveProductUpload.objects.filter(draft=draft, asset=None, expires_at__gt=timezone.now())
+            files = draft.assets.filter(kind='digital')
+            if files.count() + pending.count() >= settings.GOOGLE_DRIVE_MAX_FILES or (files.aggregate(total=Sum('size'))['total'] or 0) + (pending.aggregate(total=Sum('size'))['total'] or 0) + size > settings.GOOGLE_DRIVE_MAX_TOTAL_SIZE:
+                raise ValidationError('This listing has reached its file limit. Pending uploads expire after 30 minutes.')
+            upload = DriveProductUpload.objects.create(draft=draft, name=name, size=size,
+                key=f'pending-products/{draft.user_id}/{draft.pk}/{secrets.token_hex(24)}', expires_at=timezone.now() + timedelta(minutes=30))
+            return Response({'id': str(upload.pk), 'url': create_url(upload)})
+
+    @action(detail=True, methods=['post'], url_path=r'drive-upload/(?P<upload_id>[0-9a-f-]+)/complete')
+    def complete_drive_upload(self, request, pk=None, upload_id=None):
+        from .direct_uploads import finish
+        with transaction.atomic():
+            draft = self.locked_draft()
+            self.require_editable(draft)
+            if draft.delivery_method != 'google_drive' or draft.drive_folder_id:
+                raise conflict('Google Drive files are no longer editable.')
+            upload = get_object_or_404(DriveProductUpload, pk=upload_id, draft=draft)
+            asset = finish(upload)
+            draft.revision += 1
+            draft.rights_confirmed = False
+            draft.save(update_fields=['revision', 'rights_confirmed', 'updated_at'])
+            return Response(AssetSerializer(asset).data)
+
     @action(detail=True, methods=['post'], parser_classes=[MultiPartParser])
     def assets(self, request, pk=None):
         with transaction.atomic():
             draft = self.locked_draft()
             self.require_editable(draft)
+            if draft.drive_folder_id:
+                raise conflict('Product delivery files are frozen after preparation in Google Drive.')
             metadata = {key: request.data[key] for key in ('source', 'source_path') if key in request.data}
             if 'preview_entries' in request.data:
                 try:
@@ -268,6 +307,8 @@ class ListingViewSet(ModelViewSet):
         with transaction.atomic():
             draft = self.locked_draft()
             self.require_editable(draft)
+            if draft.drive_folder_id:
+                raise conflict('Product delivery files are frozen after preparation in Google Drive.')
             asset = get_object_or_404(draft.assets, pk=asset_id)
             files, kind = [asset.file, *[p.file for p in asset.previews.all()]], asset.kind
             asset.delete()

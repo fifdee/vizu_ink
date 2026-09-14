@@ -538,3 +538,23 @@ test('entering details defaults maker and creation period', async t => {
   assert.equal(ui.el.querySelector('[name="who_made"]').value, 'i_did')
   assert.equal(ui.el.querySelector('[name="when_made"]').value, '2020_2026')
 })
+
+test('Google Drive delivery is saved and explained before submitting', async t => {
+  const data = draftFixture(); data.step = 1
+  const ui = await mount(t, data, {status: async () => ({configured: true, storage_ready: true, max_images: 20, shop: {name: 'Shop', currency: 'USD'}, drive: {configured: true, account: {email: 'seller@example.com'}, max_files: 25, max_file_size: 524288000}})})
+  await ui.click('[name="delivery_method"][value="google_drive"]')
+  assert.equal(ui.saved().delivery_method, 'google_drive')
+  assert.match(ui.el.textContent, /thank-you PDF/)
+  assert.match(ui.el.textContent, /Anyone with a product link/)
+  assert.match(ui.el.textContent, /seller@example.com/)
+  await ui.click('[data-step="4"]')
+  assert.match(ui.el.textContent, /send Etsy a PDF with download links/)
+  assert.equal(ui.el.querySelector('[data-submit]').disabled, false)
+})
+
+test('Google Drive delivery cannot submit until an account is connected', async t => {
+  const data = draftFixture(); data.step = 4; data.delivery_method = 'google_drive'
+  const ui = await mount(t, data)
+  assert.equal(ui.el.querySelector('[data-submit]').disabled, true)
+  assert.match(ui.el.textContent, /Connect Google Drive for file delivery/)
+})

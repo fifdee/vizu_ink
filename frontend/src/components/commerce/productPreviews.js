@@ -92,9 +92,11 @@ export async function rasterPreview(file) {
   } finally { URL.revokeObjectURL(url) }
 }
 
-export async function prepareProductFile(file) {
-  if (file.size > MAX_FILE) throw new Error('Each buyer download must be no larger than 20 MB.')
+export async function prepareProductFile(file, { maxFileSize = MAX_FILE, preserveOriginal = false } = {}) {
+  if (file.size > maxFileSize) throw new Error(`Each buyer download must be no larger than ${Math.round(maxFileSize / 1024 / 1024)} MB.`)
   const ext = extension(file.name)
+  if (preserveOriginal && ext === 'svg') return { download: file, entries: [], async *previews() { yield { name: file.name, file } } }
+  if (file.size > MAX_FILE) return { download: file, entries: [], previewNotice: 'This large file was kept unchanged. Add a smaller design image for AI and mockup previews.', async *previews() {} }
   if (ext === 'svg') {
     const original = new Uint8Array(await file.arrayBuffer())
     const zip = new JSZip(); zip.file(file.name, original)

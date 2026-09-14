@@ -95,8 +95,17 @@ def validate_submission(draft, connection):
         raise serializers.ValidationError({'rights_confirmed': 'Confirm the product rights and review the listing first.'})
     digital = list(draft.assets.filter(kind='digital'))
     images = list(draft.assets.filter(kind='image'))
-    if not 1 <= len(digital) <= 5 or not 1 <= len(images) <= settings.ETSY_MAX_LISTING_IMAGES:
-        raise serializers.ValidationError({'assets': f'Add 1–5 download files and 1–{settings.ETSY_MAX_LISTING_IMAGES} listing photos.'})
+    limit = settings.GOOGLE_DRIVE_MAX_FILES if draft.delivery_method == 'google_drive' else 5
+    if not 1 <= len(digital) <= limit or not 1 <= len(images) <= settings.ETSY_MAX_LISTING_IMAGES:
+        raise serializers.ValidationError({'assets': f'Add 1–{limit} download files and 1–{settings.ETSY_MAX_LISTING_IMAGES} listing photos.'})
+    if draft.delivery_method == 'google_drive':
+        from .drive import configured
+        from .models import GoogleDriveConnection
+        conn = GoogleDriveConnection.objects.filter(user=draft.user, connected=True).first()
+        if not configured() or not conn or (draft.drive_account_id and draft.drive_account_id != conn.account_id):
+            raise serializers.ValidationError({'delivery': 'Connect the Google Drive account for this listing before sending.'})
+    elif any(a.size > MAX_FILE_SIZE or a.name.rsplit('.', 1)[-1].lower() not in DIGITAL_EXTENSIONS for a in digital):
+        raise serializers.ValidationError({'assets': 'Etsy download files must use supported formats and be no larger than 20 MB.'})
     if draft.video_enabled:
         from .video import gallery_signature
         if not draft.assets.filter(kind='video', source_path=gallery_signature(draft)).exists():

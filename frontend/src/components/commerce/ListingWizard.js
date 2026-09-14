@@ -103,6 +103,10 @@ export function ListingWizard(id) {
       document.body.appendChild(progressDialog)
       progressDialog.showModal()
     }
+    if (state === 'submitting' && draft.delivery_method === 'google_drive') {
+      const parts = (draft.checkpoint || '').split(':')
+      if (parts[0] === 'drive') progress = { title: parts[1] === 'pdf' ? 'Preparing your buyer PDF' : 'Preparing Google Drive delivery', text: /^\d+$/.test(parts[1]) ? `Uploading product file ${parts[1]} of ${parts[2]} to your Drive. Please wait.` : 'Preparing the product folder, download links and thank-you PDF. Please wait.' }
+    }
     progressDialog.querySelector('h2').textContent = progress.title
     progressDialog.querySelector('[role="status"]').textContent = progress.text || 'Please wait until this operation finishes.'
     const preview = progressDialog.querySelector('[data-progress-preview]')
@@ -205,7 +209,12 @@ export function ListingWizard(id) {
   }
 
   function productStep() {
-    return `<section class="commerce-panel"><h2>What will your customers download?</h2><p class="commerce-muted">Upload the final files exactly as buyers should receive them. ZIP contents appear below as previews. Standalone SVG files are delivered inside a ZIP containing the unchanged SVG; PNG copies are used only for previews and mockups.</p>${uploadControl('digital', 'Choose product files', '.bmp,.doc,.gif,.jpeg,.jpg,.mobi,.mov,.mp3,.mpeg,.pdf,.png,.psp,.rtf,.stl,.svg,.txt,.zip,.epub,.ibook', 'Up to 5 files · 20 MB each · Stored privately')}${assetCards('digital')}
+    const usesDrive = draft.delivery_method === 'google_drive'
+    const delivery = `<section class="commerce-panel"><h2>How will buyers receive their files?</h2>
+      <label class="commerce-checkbox"><input type="radio" name="delivery_method" value="etsy" ${!usesDrive ? 'checked' : ''}> Etsy downloads - up to 5 files, 20 MB each</label>
+      <label class="commerce-checkbox"><input type="radio" name="delivery_method" value="google_drive" ${usesDrive ? 'checked' : ''}> Google Drive + a thank-you PDF on Etsy</label>
+      ${usesDrive ? `<p>Vizu uploads your original files to a separate product folder in your Drive. Buyers receive a PDF with your shop name, a thank-you message and download links.</p><p class="commerce-small">Up to ${connection.drive?.max_files || 25} files, ${Math.round((connection.drive?.max_file_size || 524288000) / 1048576)} MB each, 2 GB per listing. Anyone with a product link can download its files. Links have no scheduled expiry: keep your files and sharing permissions in Drive.</p>${!connection.drive?.account ? '<p class="commerce-message">Connect Google Drive before sending this listing. <a href="#shops">Manage connections →</a></p>' : `<p class="commerce-small">Google Drive: ${e(connection.drive.account.email)}</p>`}` : ''}</section>`
+    return delivery + `<section class="commerce-panel"><h2>What will your customers download?</h2><p class="commerce-muted">Upload the final files exactly as buyers should receive them. ZIP contents appear below as previews. ${usesDrive ? 'SVG files remain unchanged on Google Drive.' : 'Standalone SVG files are delivered inside a ZIP containing the unchanged SVG.'} PNG copies are used only for previews and mockups.</p>${uploadControl('digital', 'Choose product files', usesDrive ? '' : '.bmp,.doc,.gif,.jpeg,.jpg,.mobi,.mov,.mp3,.mpeg,.pdf,.png,.psp,.rtf,.stl,.svg,.txt,.zip,.epub,.ibook', usesDrive ? 'Original files for Google Drive · Stored privately in Vizu until delivery' : 'Up to 5 files · 20 MB each · Stored privately')}${assetCards('digital')}
       ${productPreviews()}
       ${keywordButtons()}
       ${field('product_notes', 'Anything else buyers should know?', `<textarea name="product_notes" rows="4" maxlength="5000" placeholder="What is included? Add sizes, file formats inside ZIP files, intended use and any license terms you can confirm.">${e(draft.product_notes)}</textarea>`, 'AI uses these facts together with your design images. It uses generated image previews, but cannot verify every file or license inside an archive.')}
@@ -304,12 +313,12 @@ export function ListingWizard(id) {
   }
 
   function reviewStep() {
-    const d = draft.details, issues = submissionIssues(draft, connection.shop)
+    const d = draft.details, issues = submissionIssues(draft, connection.shop, connection.drive)
     return `${videoPanel()}<section class="commerce-panel"><div class="commerce-section-heading"><div><span class="commerce-badge">Instant digital download</span><h2>${e(d.title || 'Untitled digital product')}</h2></div><strong class="commerce-price">${e(d.price || '—')} ${e(connection.shop?.currency || draft.currency)}</strong></div>${assetCards('image', false)}${draft.assets.filter(a => a.kind === 'image' && d.image_alt_texts?.[a.id]).length ? `<details class="commerce-divider"><summary>Image descriptions</summary><ul>${draft.assets.filter(a => a.kind === 'image').map(a => `<li>${e(a.name)}: ${e(d.image_alt_texts?.[a.id] || 'No alt text')}</li>`).join('')}</ul></details>` : ''}<p class="commerce-description">${e(d.description || 'Add a description in step 3.')}</p><div class="commerce-tags">${(d.tags || []).map(tag => `<span>${e(tag)}</span>`).join('')}</div>
       <dl class="commerce-review-facts"><dt>Category</dt><dd>${e(nodes.find(n => n.id === d.taxonomy_id)?.name || draft.ai_suggestions?.category || 'Choose a category in step 3')}</dd><dt>Quantity</dt><dd>${e(d.quantity)}</dd><dt>Made by</dt><dd>${e(madeBy[d.who_made] || 'Not confirmed')}</dd><dt>Made</dt><dd>${e(madeWhen[d.when_made] || 'Not confirmed')}</dd><dt>Craft supply</dt><dd>${d.is_supply ? 'Yes' : 'No'}</dd><dt>Renewal after publication</dt><dd>${d.should_auto_renew ? 'Automatic' : 'Manual'}</dd><dt>Formats / materials</dt><dd>${e((d.materials || []).join(', ') || 'None specified')}</dd></dl>
       ${(d.properties || []).length ? `<h3>Category attributes</h3><ul>${d.properties.map(p => `<li>${e(definitions.find(x => x.property_id === p.property_id)?.display_name || 'Attribute')}: ${e(p.values?.length ? p.values.join(', ') : p.value_ids.map(value => definitions.find(x => x.property_id === p.property_id)?.possible_values?.find(x => x.value_id === value)?.name || 'Review value in step 3').join(', '))}</li>`).join('')}</ul>` : ''}
       <h3 class="commerce-divider">Files customers receive</h3>${assetCards('digital', false)}</section>
-      <section class="commerce-panel"><h2>Create a draft in ${e(connection.shop?.name || 'your Etsy shop')}</h2><p class="commerce-muted">Vizu will send the listing details, gallery and download files. The listing stays unpublished until you publish it in Etsy.</p>
+      <section class="commerce-panel"><h2>Create a draft in ${e(connection.shop?.name || 'your Etsy shop')}</h2><p class="commerce-muted">${draft.delivery_method === 'google_drive' ? 'Vizu will upload the original files to Google Drive and send Etsy a PDF with download links, plus your listing details and gallery.' : 'Vizu will send the listing details, gallery and download files.'} The listing stays unpublished until you publish it in Etsy.</p>
         ${issues.length ? `<ul class="commerce-validation">${issues.map(issue => `<li>${e(issue)}</li>`).join('')}</ul>` : ''}
         <label class="commerce-checkbox commerce-review-confirm"><input type="checkbox" name="rights_confirmed" aria-describedby="commerce-confirmation-error" ${draft.rights_confirmed ? 'checked' : ''}> I have the rights to sell these files. I reviewed the description, price, images and product facts, and confirm that this is a digital download.</label>
         <p id="commerce-confirmation-error" class="commerce-message commerce-message-error" role="alert" hidden></p>
@@ -335,8 +344,14 @@ export function ListingWizard(id) {
       <nav aria-label="Listing creation steps" class="commerce-steps">${steps.map((label, index) => `<button type="button" data-step="${index + 1}" ${locked() || (draft.etsy_listing_id && index < 2) ? 'disabled' : ''} ${draft.step === index + 1 ? 'aria-current="step"' : ''}><span>${index + 1}</span>${label}</button>`).join('')}</nav>
       <div data-message role="status" aria-live="polite" hidden></div>
       <div class="commerce-wizard-layout"><div>${locked() ? statePanel() : `<form novalidate>${draft.step === 1 ? productStep() : draft.step === 2 ? photosStep() : draft.step === 3 ? detailsStep() : reviewStep()}</form><footer class="commerce-wizard-footer"><button type="button" class="btn-secondary" data-back ${draft.step === 1 || (draft.etsy_listing_id && draft.step === 3) ? 'disabled' : ''}>Back</button><span class="commerce-muted commerce-small">Step ${draft.step} of 4</span>${draft.step < 4 ? `<button type="button" class="btn-primary" data-next ${draft.step === 2 && !draft.assets.some(a => a.kind === 'image') ? 'disabled title="Generate a mockup or add a listing photo to continue."' : ''}>Save & continue →</button>` : '<button type="button" class="btn-secondary" data-save>Save review</button>'}</footer>`}</div>
-      <aside class="commerce-summary"><p class="commerce-eyebrow">YOUR DIGITAL PRODUCT</p><h2>${e(draft.title || 'Untitled product')}</h2><dl><dt>Downloads</dt><dd>${draft.assets.filter(a => a.kind === 'digital').length} / 5</dd><dt>Listing photos</dt><dd>${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images}</dd><dt>Sales channel</dt><dd>Etsy</dd><dt>Shop</dt><dd>${e(connection.shop?.name || 'Not connected')}</dd><dt>Delivery</dt><dd>Instant download</dd></dl><a href="#shops">${connection.shop ? 'Manage connection' : 'Connect Etsy shop'} →</a><p class="commerce-small commerce-divider">Your source files stay private in Vizu. Listing photos and your optional video become visible when you publish in Etsy.</p>${!connection.storage_ready ? '<p class="commerce-message commerce-message-error">Private file storage is awaiting setup. Uploads are currently unavailable.</p>' : ''}</aside></div>`
+      <aside class="commerce-summary"><p class="commerce-eyebrow">YOUR DIGITAL PRODUCT</p><h2>${e(draft.title || 'Untitled product')}</h2><dl><dt>Downloads</dt><dd>${draft.assets.filter(a => a.kind === 'digital').length} / ${draft.delivery_method === 'google_drive' ? connection.drive?.max_files || 25 : 5}</dd><dt>Listing photos</dt><dd>${draft.assets.filter(a => a.kind === 'image').length} / ${connection.max_images}</dd><dt>Sales channel</dt><dd>Etsy</dd><dt>Shop</dt><dd>${e(connection.shop?.name || 'Not connected')}</dd><dt>Delivery</dt><dd>${draft.delivery_method === 'google_drive' ? 'Google Drive + PDF' : 'Etsy downloads'}</dd></dl><a href="#shops">${connection.shop ? 'Manage connection' : 'Connect Etsy shop'} →</a><p class="commerce-small commerce-divider">Your source files stay private in Vizu. Listing photos and your optional video become visible when you publish in Etsy.</p>${!connection.storage_ready ? '<p class="commerce-message commerce-message-error">Private file storage is awaiting setup. Uploads are currently unavailable.</p>' : ''}</aside></div>`
     if (!connection.storage_ready) el.querySelectorAll('[data-upload]').forEach(input => { input.disabled = true })
+    const pdf = draft.assets.find(asset => asset.kind === 'delivery')
+    if (pdf) {
+      const link = document.createElement('a'); link.textContent = 'Download buyer PDF'; link.download = pdf.name; link.className = 'btn-secondary'
+      el.querySelector('.commerce-summary').appendChild(link)
+      getUrl(pdf).then(url => { if (link.isConnected) link.href = url }).catch(() => { link.remove() })
+    }
     bindEvents()
     hydrateImages()
     const videoElement = el.querySelector('[data-listing-video]')
@@ -459,6 +474,9 @@ export function ListingWizard(id) {
     const on = (selector, handler, progress) => { const target = el.querySelector(selector); if (target) target.onclick = () => run(handler, progress) }
     el.querySelector('form')?.addEventListener('submit', event => event.preventDefault())
     el.querySelector('form')?.addEventListener('input', event => { if (!event.target.matches('[data-upload], [data-template], [data-generator], [name="reference"]')) changed() })
+    el.querySelectorAll('[name="delivery_method"]').forEach(input => { input.onchange = () => {
+      if (input.checked) run(async () => { try { await save({ delivery_method: input.value }) } finally { render() } })
+    } })
     const videoToggle = el.querySelector('[name="video_enabled"]')
     if (videoToggle) videoToggle.onchange = () => run(async () => { await save({ video_enabled: videoToggle.checked }); render() })
     on('[data-video]', async () => { await save(); await ensureVideo(true); render() })
@@ -504,7 +522,8 @@ export function ListingWizard(id) {
             try {
               if (kind === 'digital') {
                 operation.text = `Reading ${file.name}…`; syncProgressDialog()
-                const prepared = await prepareProductFile(file)
+                const prepared = await prepareProductFile(file, { maxFileSize: draft.delivery_method === 'google_drive' ? connection.drive?.max_file_size || 524288000 : 20971520, preserveOriginal: draft.delivery_method === 'google_drive' })
+                if (prepared.previewNotice) previewWarnings.push(prepared.previewNotice)
                 operation.text = `Uploading ${prepared.download.name}…`; syncProgressDialog()
                 const source = await commerceApi.upload(id, prepared.download, kind, { preview_entries: prepared.entries })
                 completed += 1
@@ -523,7 +542,7 @@ export function ListingWizard(id) {
       await save()
       const source = draft.assets.find(a => a.id === button.dataset.refreshPreviews)
       const blob = await commerceApi.asset(id, source.id)
-      const prepared = await prepareProductFile(new File([blob], source.name, { type: source.content_type }))
+      const prepared = await prepareProductFile(new File([blob], source.name, { type: source.content_type }), { maxFileSize: draft.delivery_method === 'google_drive' ? connection.drive?.max_file_size || 524288000 : 20971520, preserveOriginal: draft.delivery_method === 'google_drive' })
       await commerceApi.previewInventory(id, source.id, prepared.entries)
       const warnings = await savePreviews(source, prepared)
       await refresh(); render()

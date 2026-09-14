@@ -7,6 +7,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Sum
 from .video import gallery_signature, inspect_video
 from django.core.files.base import ContentFile
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -25,18 +26,22 @@ def add_asset(draft, upload, kind, *, source=None, source_path='', preview_entri
         raise ValidationError({'source': 'Previews must belong to a download in this listing.'})
     if preview_entries and kind != 'digital':
         raise ValidationError({'preview_entries': 'Archive contents belong to buyer downloads only.'})
-    limit = 100 if source else {'digital': 5, 'reference': 5, 'image': settings.ETSY_MAX_LISTING_IMAGES, 'video': 1}[kind]
+    drive_download = kind == 'digital' and draft.delivery_method == 'google_drive'
+    limit = settings.GOOGLE_DRIVE_MAX_FILES if drive_download else 100 if source else {'digital': 5, 'reference': 5, 'image': settings.ETSY_MAX_LISTING_IMAGES, 'video': 1}[kind]
     existing = draft.assets.filter(kind=kind, source=source) if kind == 'reference' else draft.assets.filter(kind=kind)
     if kind != 'video' and existing.count() >= limit:
         raise ValidationError({'file': f'You can add at most {limit} files of this type.'})
-    if not upload or not 0 < upload.size <= MAX_FILE_SIZE:
-        raise ValidationError({'file': 'Each file must be nonempty and no larger than 20 MB.'})
+    max_size = settings.GOOGLE_DRIVE_MAX_FILE_SIZE if drive_download else MAX_FILE_SIZE
+    if not upload or not 0 < upload.size <= max_size:
+        raise ValidationError({'file': f'Each file must be nonempty and no larger than {max_size // (1024 * 1024)} MB.'})
+    if drive_download and (existing.aggregate(total=Sum('size'))['total'] or 0) + upload.size > settings.GOOGLE_DRIVE_MAX_TOTAL_SIZE:
+        raise ValidationError({'file': 'Google Drive products support up to 2 GB of downloads per listing.'})
     extension = Path(upload.name).suffix.lower().lstrip('.')
-    if kind == 'digital' and extension not in DIGITAL_EXTENSIONS:
+    if kind == 'digital' and not drive_download and extension not in DIGITAL_EXTENSIONS:
         raise ValidationError({'file': 'This format is not supported by Etsy. Package it in a ZIP file.'})
     stem = re.sub(r'[^A-Za-z0-9_-]', '_', Path(upload.name).stem).strip('_') or 'download'
     name = f'{stem[:69-len(extension)]}.{extension}'
-    raw = upload.read()
+    raw = upload.read() if kind != 'digital' else None
     width = height = None
     content_type = mimetypes.guess_type(name)[0] or 'application/octet-stream'
     if kind == 'video':
@@ -74,13 +79,20 @@ def add_asset(draft, upload, kind, *, source=None, source_path='', preview_entri
             raise ValidationError({'file': 'Upload a valid PNG, JPEG or WebP image (50 px minimum, up to 40 megapixels).'}) from None
     if kind != 'video' and existing.filter(name=name).exists():
         raise ValidationError({'file': f'A file named {name} is already included. Rename it before uploading.'})
-    checksum = hashlib.sha256(raw).hexdigest()
+    if kind == 'digital':
+        hasher = hashlib.sha256()
+        for chunk in upload.chunks():
+            hasher.update(chunk)
+        checksum = hasher.hexdigest()
+        upload.seek(0)
+    else:
+        checksum = hashlib.sha256(raw).hexdigest()
     if existing.filter(checksum=checksum).exists() and not source and kind != 'video':
         raise ValidationError({'file': 'This file is already included.'})
-    asset = ListingAsset(draft=draft, kind=kind, name=name, content_type=content_type, size=len(raw), checksum=checksum,
+    asset = ListingAsset(draft=draft, kind=kind, name=name, content_type=content_type, size=upload.size if kind == 'digital' else len(raw), checksum=checksum,
                          source=source, source_path=source_path, preview_entries=preview_entries or [],
                          width=width, height=height, rank=(draft.assets.filter(kind=kind).count() + 1))
-    asset.file.save(f'products/{draft.user_id}/{draft.id}/{uuid.uuid4().hex}.{extension}', ContentFile(raw), save=False)
+    asset.file.save(f'products/{draft.user_id}/{draft.id}/{uuid.uuid4().hex}.{extension}', upload if kind == 'digital' else ContentFile(raw), save=False)
     try:
         asset.save()
         if kind == 'video':

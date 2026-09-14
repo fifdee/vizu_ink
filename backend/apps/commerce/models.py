@@ -30,6 +30,25 @@ class OAuthAttempt(models.Model):
     expires_at = models.DateTimeField()
 
 
+class GoogleDriveConnection(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='google_drive_connection')
+    account_id = models.CharField(max_length=255)
+    email = models.EmailField()
+    access_token = models.TextField()
+    refresh_token = models.TextField()
+    expires_at = models.DateTimeField()
+    root_folder_id = models.CharField(max_length=255, blank=True)
+    connected = models.BooleanField(default=True)
+
+
+class GoogleDriveOAuthAttempt(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    state_hash = models.CharField(max_length=64, unique=True)
+    verifier = models.TextField()
+    browser_hash = models.CharField(max_length=64, blank=True)
+    expires_at = models.DateTimeField()
+
+
 class ListingDraft(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='listing_drafts')
@@ -41,6 +60,9 @@ class ListingDraft(models.Model):
     step = models.PositiveSmallIntegerField(default=1)
     revision = models.PositiveIntegerField(default=1)
     video_enabled = models.BooleanField(default=True)
+    delivery_method = models.CharField(max_length=12, choices=[('etsy', 'Etsy files'), ('google_drive', 'Google Drive PDF')], default='etsy')
+    drive_folder_id = models.CharField(max_length=255, blank=True)
+    drive_account_id = models.CharField(max_length=255, blank=True)
     rights_confirmed = models.BooleanField(default=False)
     ai_suggestions = models.JSONField(default=dict)
     status = models.CharField(max_length=20, default='editing', db_index=True)
@@ -64,7 +86,7 @@ class ListingAsset(models.Model):
     source = models.ForeignKey('self', null=True, blank=True, on_delete=models.CASCADE, related_name='previews')
     source_path = models.CharField(max_length=500, blank=True)
     preview_entries = models.JSONField(default=list, blank=True)
-    kind = models.CharField(max_length=10, choices=[('digital', 'Download'), ('reference', 'Design reference'), ('image', 'Listing photo'), ('video', 'Listing video')])
+    kind = models.CharField(max_length=10, choices=[('digital', 'Download'), ('reference', 'Design reference'), ('image', 'Listing photo'), ('video', 'Listing video'), ('delivery', 'Delivery PDF')])
     file = models.FileField(storage=private_storage, max_length=500)
     name = models.CharField(max_length=70)
     content_type = models.CharField(max_length=100)
@@ -73,6 +95,7 @@ class ListingAsset(models.Model):
     width = models.PositiveIntegerField(null=True)
     height = models.PositiveIntegerField(null=True)
     rank = models.PositiveSmallIntegerField(default=1)
+    drive_file_id = models.CharField(max_length=255, blank=True)
     video_upload_started = models.BooleanField(default=False)
     etsy_id = models.PositiveBigIntegerField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -92,3 +115,14 @@ class ListingAIUsage(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=['user', 'month', 'status'], name='commerce_ai_month_status')]
+
+
+class DriveProductUpload(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    draft = models.ForeignKey(ListingDraft, on_delete=models.CASCADE)
+    name = models.CharField(max_length=255)
+    size = models.PositiveIntegerField()
+    key = models.CharField(max_length=500)
+    final_key = models.CharField(max_length=500, blank=True)
+    expires_at = models.DateTimeField()
+    asset = models.OneToOneField(ListingAsset, null=True, blank=True, on_delete=models.SET_NULL)

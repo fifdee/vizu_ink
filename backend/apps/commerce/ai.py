@@ -234,6 +234,8 @@ Allowed Etsy categories: {json.dumps(candidates)}'''
         data.update({'taxonomy_id': chosen, 'properties': properties, 'image_alt_texts': {
             item['id']: item['text'] for item in suggestion.get('image_alt_texts', []) if item['id'] in {str(a.id) for a in photos}
         }})
+        if getattr(draft, 'delivery_method', 'etsy') == 'google_drive':
+            data['description'] += '\n\nDelivery: your Etsy download is a PDF with Google Drive links to the original product files.'
         validator = DetailsSerializer(data=data)
         validator.is_valid(raise_exception=True)
         return {'input_signature': input_signature(draft), 'mockup_tags': [tag for tag in normalized_tags(suggestion.get('mockup_tags', []), 4) if tag in MOCKUP_PRODUCT_TAGS], 'details': data, 'warnings': suggestion['warnings'], 'category': next(n['name'] for n in nodes if n['id'] == chosen), 'currency': currency, 'model': settings.ETSY_AI_MODEL, 'duration_ms': round((time.monotonic() - started) * 1000), 'model_ms': model_ms, 'usage': usage}

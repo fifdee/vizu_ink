@@ -4,6 +4,8 @@ import { cachedListingAsset, rememberListingAsset, forgetListingAsset } from './
 
 const root = '/commerce'
 export const commerceApi = {
+  driveConnect: () => api.post(`${root}/drive/connect/`).then(r => r.data),
+  driveDisconnect: () => api.delete(`${root}/drive/`),
   status: () => api.get(`${root}/etsy/`).then(r => r.data),
   connect: () => api.post(`${root}/etsy/connect/`).then(r => r.data),
   disconnect: () => api.delete(`${root}/etsy/`),
@@ -12,13 +14,19 @@ export const commerceApi = {
   get: id => api.get(`${root}/listings/${id}/`).then(r => r.data),
   save: (id, data) => api.patch(`${root}/listings/${id}/`, data).then(r => r.data),
   remove: id => api.delete(`${root}/listings/${id}/`),
-  upload: (id, file, kind, metadata = {}) => {
+  upload: async (id, file, kind, metadata = {}) => {
+    if (kind === 'digital' && file.size > 20 * 1024 * 1024) {
+      const session = await api.post(`${root}/listings/${id}/drive-upload/`, { name: file.name, size: file.size }).then(r => r.data)
+      const result = await fetch(session.url, { method: 'PUT', body: file, headers: { 'Content-Type': 'application/octet-stream' } })
+      if (!result.ok) throw new Error('The product upload failed. Please try again.')
+      return api.post(`${root}/listings/${id}/drive-upload/${session.id}/complete/`, {}, { timeout: 15 * 60 * 1000 }).then(r => r.data)
+    }
     const owner = getStoredUser()?.id
     const data = new FormData()
     data.append('file', file)
     data.append('kind', kind)
     for (const [key, value] of Object.entries(metadata)) data.append(key, key === 'preview_entries' ? JSON.stringify(value) : value)
-    return api.post(`${root}/listings/${id}/assets/`, data).then(async r => {
+    return api.post(`${root}/listings/${id}/assets/`, data, { timeout: 15 * 60 * 1000 }).then(async r => {
       if (getStoredUser()?.id === owner) await rememberListingAsset(owner, id, r.data.id, file)
       return r.data
     })

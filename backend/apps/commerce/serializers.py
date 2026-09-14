@@ -43,9 +43,20 @@ class DraftSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ListingDraft
-        fields = ['id', 'title', 'details', 'product_notes', 'product_keywords', 'language', 'step', 'revision', 'rights_confirmed', 'video_enabled', 'ai_input_signature', 'gallery_signature', 'ai_suggestions',
-                  'status', 'etsy_shop_id', 'etsy_listing_id', 'currency', 'error', 'assets', 'asset_count', 'created_at', 'updated_at']
-        read_only_fields = ['id', 'title', 'revision', 'ai_suggestions', 'status', 'etsy_shop_id', 'etsy_listing_id', 'error', 'created_at', 'updated_at']
+        fields = ['id', 'title', 'details', 'product_notes', 'product_keywords', 'language', 'step', 'revision', 'rights_confirmed', 'video_enabled', 'delivery_method', 'ai_input_signature', 'gallery_signature', 'ai_suggestions',
+                  'status', 'etsy_shop_id', 'etsy_listing_id', 'currency', 'error', 'checkpoint', 'assets', 'asset_count', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'title', 'revision', 'ai_suggestions', 'status', 'etsy_shop_id', 'etsy_listing_id', 'error', 'checkpoint', 'created_at', 'updated_at']
+
+    def validate(self, attrs):
+        if self.instance and attrs.get('delivery_method') and attrs['delivery_method'] != self.instance.delivery_method:
+            if self.instance.drive_folder_id:
+                raise serializers.ValidationError({'delivery_method': 'Delivery is frozen after files have been prepared in Google Drive.'})
+            if attrs['delivery_method'] == 'etsy':
+                from .validation import MAX_FILE_SIZE, DIGITAL_EXTENSIONS
+                assets = self.instance.assets.filter(kind='digital')
+                if assets.count() > 5 or any(a.size > MAX_FILE_SIZE or a.name.rsplit('.', 1)[-1].lower() not in DIGITAL_EXTENSIONS for a in assets):
+                    raise serializers.ValidationError({'delivery_method': 'Etsy supports up to 5 supported download files, 20 MB each. Remove incompatible files before switching.'})
+        return attrs
 
     def update(self, instance, validated_data):
         if 'details' in validated_data:

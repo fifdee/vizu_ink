@@ -418,7 +418,7 @@ if ETSY_PRIVATE_BUCKET_NAME:
             'access_key': R2_ACCESS_KEY_ID, 'secret_key': R2_SECRET_ACCESS_KEY,
             'bucket_name': ETSY_PRIVATE_BUCKET_NAME, 'endpoint_url': R2_ENDPOINT_URL,
             'region_name': 'auto', 'custom_domain': None, 'querystring_auth': True,
-            'default_acl': None, 'file_overwrite': False,
+            'default_acl': None, 'file_overwrite': False, 'max_memory_size': 8 * 1024 * 1024,
         },
     }
 else:
@@ -427,3 +427,12 @@ else:
         'OPTIONS': {'location': BASE_DIR / 'private_uploads', 'base_url': None,
                     'file_permissions_mode': 0o600, 'directory_permissions_mode': 0o700},
     }
+
+# Google Drive delivery: separate OAuth credentials; tokens use server-only Fernet encryption.
+GOOGLE_DRIVE_CLIENT_ID = config('GOOGLE_DRIVE_CLIENT_ID', default='')
+GOOGLE_DRIVE_CLIENT_SECRET = config('GOOGLE_DRIVE_CLIENT_SECRET', default='')
+GOOGLE_DRIVE_REDIRECT_URI = config('GOOGLE_DRIVE_REDIRECT_URI', default='')
+GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY = config('GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY', default=ETSY_TOKEN_ENCRYPTION_KEY)
+GOOGLE_DRIVE_MAX_FILE_SIZE = 500 * 1024 * 1024
+GOOGLE_DRIVE_MAX_FILES = 25
+GOOGLE_DRIVE_MAX_TOTAL_SIZE = 2 * 1024 * 1024 * 1024

@@ -3,7 +3,7 @@ import { openCookieSettings } from './CookieBanner.js'
 import { FeedbackButton } from './FeedbackButton.js'
 
 const groups = () => [
-  ['ETSY WORKSPACE', [['Your listings', '#listings', '▤'], ['Etsy connection', '#shops', '↗']]],
+  ['ETSY WORKSPACE', [['Your listings', '#listings', '▤'], ['Connections', '#shops', '↗']]],
   ['DESIGN TOOLS', [['Mockup generator', '#generator', '◈'], ['Mockup history', '#recent-generations', '◷'], ['Template library', '#mockup-templates', '▦']]],
   ['ACCOUNT', [['Plan & billing', '#pricing', '○'], ...(isAdmin() ? [['Administration', '#admin', '⚙']] : [])]],
 ]

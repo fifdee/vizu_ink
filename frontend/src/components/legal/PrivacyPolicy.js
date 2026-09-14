@@ -64,6 +64,10 @@ export const PrivacyPolicy = () => {
         You can learn more about Stripe and read its privacy policy at <a href="https://stripe.com/privacy" target="_blank">https://stripe.com/privacy</a>.
       </p>
   
+      <h3>Google Drive file delivery</h3>
+      <p>When you connect Google Drive, Vizu stores your Google account email and identifier, encrypted authorization tokens, and identifiers for product folders and files created through Vizu. This connection is used to deliver the product files you select. Vizu requests access only to files created through this integration; it does not browse your other Drive files.</p>
+      <p>If you choose Google Drive delivery, Vizu makes that product folder readable by anyone with its link and includes the links in a PDF sent to Etsy. Keep the files and sharing permissions in place to maintain buyer access. Disconnecting Google Drive clears the saved authorization tokens in Vizu but does not delete delivered files. You can revoke Vizu access in your Google account settings and manage or remove delivered files in Google Drive. Google Drive connection data is not used for advertising or AI model training.</p>
+
       <h2>7. Data Security</h2>
       <p>
         I have put in place appropriate security measures to prevent your personal data from being accidentally lost, used or accessed in an unauthorized way, altered or disclosed. 

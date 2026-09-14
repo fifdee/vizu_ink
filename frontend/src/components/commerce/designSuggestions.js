@@ -9,7 +9,7 @@ export const intendedUses = keywords => (keywords || []).filter(value => !legacy
 export const designAssets = assets => {
   const references = assets.filter(a => a.kind === 'reference')
   const names = new Set(references.map(a => a.name))
-  return [...references, ...assets.filter(a => a.kind === 'digital' && ['image/png', 'image/jpeg'].includes(a.content_type) && !names.has(a.name))]
+  return [...references, ...assets.filter(a => a.kind === 'digital' && !(a.size > 20 * 1024 * 1024) && ['image/png', 'image/jpeg'].includes(a.content_type) && !names.has(a.name))]
 }
 
 

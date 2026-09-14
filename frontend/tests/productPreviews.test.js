@@ -55,3 +55,16 @@ test('preview extraction stops oversized inflated files', async t => {
   const prepared = await prepareProductFile(new File([bytes], 'compressed.zip'))
   await assert.rejects(async () => { for await (const preview of prepared.previews()) void preview }, /maximum 20 MB/)
 })
+
+test('Drive keeps the original SVG and accepts large downloads without unbounded preview extraction', async t => {
+  const { prepareProductFile } = await module(t)
+  const svg = new File(['<svg/>'], 'original.svg', {type: 'image/svg+xml'})
+  const prepared = await prepareProductFile(svg, {preserveOriginal: true, maxFileSize: 524288000})
+  assert.equal(prepared.download, svg)
+  const large = new File([new Uint8Array(21 * 1024 * 1024)], 'large.zip')
+  await assert.rejects(prepareProductFile(large), /20 MB/)
+  const drive = await prepareProductFile(large, {maxFileSize: 524288000})
+  assert.equal(drive.download, large)
+  assert.match(drive.previewNotice, /large file/)
+  assert.equal(drive.entries.length, 0)
+})

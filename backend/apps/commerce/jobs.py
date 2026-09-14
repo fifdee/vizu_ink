@@ -34,16 +34,21 @@ def listing_payload(details):
 
 
 def send_listing(draft):
+    if draft.checkpoint == 'creating' and not draft.etsy_listing_id:
+        raise EtsyError('Etsy may have created the draft. Find it in Shop Manager and link its listing ID below.', uncertain=True)
     conn = EtsyConnection.objects.filter(user=draft.user, connected=True).first()
     if not conn or conn.shop_id != draft.etsy_shop_id:
         raise EtsyError('Reconnect the Etsy shop selected when this listing was submitted.')
     details = validate_submission(draft, conn)
+    delivery_kind = 'digital'
+    if draft.delivery_method == 'google_drive':
+        from .drive_delivery import prepare_delivery
+        prepare_delivery(draft, conn, lambda value: checkpoint(draft, value))
+        delivery_kind = 'delivery'
     client = EtsyClient(conn)
     base = f'/shops/{conn.shop_id}/listings'
     existing_listing = bool(draft.etsy_listing_id)
     if not draft.etsy_listing_id:
-        if draft.checkpoint == 'creating':
-            raise EtsyError('Etsy may have created the draft. Find it in Shop Manager and link its listing ID below.', uncertain=True)
         checkpoint(draft, 'creating')
         result = client.request('POST', base, data=listing_payload(details))
         if not result.get('listing_id'):
@@ -61,23 +66,23 @@ def send_listing(draft):
     # Recover uploads whose successful response was lost. This draft is frozen in Vizu after creation.
     files = client.request('GET', f'{base}/files').get('results', [])
     images = client.request('GET', f'/listings/{draft.etsy_listing_id}/images').get('results', [])
-    expected_names = set(draft.assets.filter(kind='digital').values_list('name', flat=True))
+    expected_names = set(draft.assets.filter(kind=delivery_kind).values_list('name', flat=True))
     if any(file.get('filename') not in expected_names for file in files):
         raise EtsyError('This Etsy draft contains extra download files. Remove them in Etsy before resuming.')
-    for asset in draft.assets.filter(kind__in=['digital', 'image']):
-        key = 'listing_file_id' if asset.kind == 'digital' else 'listing_image_id'
-        existing = files if asset.kind == 'digital' else images
+    for asset in draft.assets.filter(kind__in=[delivery_kind, 'image']):
+        key = 'listing_file_id' if asset.kind == delivery_kind else 'listing_image_id'
+        existing = files if asset.kind == delivery_kind else images
         if asset.etsy_id and asset.etsy_id in {item[key] for item in existing}:
             continue
-        matches = [f for f in files if f.get('filename') == asset.name] if asset.kind == 'digital' else [p for p in images if p.get('rank') == asset.rank]
+        matches = [f for f in files if f.get('filename') == asset.name] if asset.kind == delivery_kind else [p for p in images if p.get('rank') == asset.rank]
         if matches:
-            if asset.kind == 'digital' and matches[0].get('size_bytes', asset.size) != asset.size:
+            if asset.kind == delivery_kind and matches[0].get('size_bytes', asset.size) != asset.size:
                 raise EtsyError('A file in Etsy has a different size from the reviewed download. Check the file in Etsy before resuming.')
             asset.etsy_id = matches[0][key]
         else:
-            endpoint, field = ('files', 'file') if asset.kind == 'digital' else ('images', 'image')
+            endpoint, field = ('files', 'file') if asset.kind == delivery_kind else ('images', 'image')
             data = {'rank': asset.rank}
-            if asset.kind == 'digital':
+            if asset.kind == delivery_kind:
                 data['name'] = asset.name
             else:
                 data['alt_text'] = details.get('image_alt_texts', {}).get(str(asset.id), '')
@@ -134,7 +139,7 @@ def send_listing(draft):
         raise EtsyError('The connected Etsy listing must still be a draft in the selected shop.')
     if final.get('listing_type') != 'download':
         raise EtsyError('Etsy has not confirmed a digital draft. Review it in Shop Manager.')
-    if not {a.etsy_id for a in draft.assets.filter(kind='digital')} <= {f['listing_file_id'] for f in files} or not {a.etsy_id for a in draft.assets.filter(kind='image')} <= {i['listing_image_id'] for i in images}:
+    if not {a.etsy_id for a in draft.assets.filter(kind=delivery_kind)} <= {f['listing_file_id'] for f in files} or not {a.etsy_id for a in draft.assets.filter(kind='image')} <= {i['listing_image_id'] for i in images}:
         raise EtsyError('Some files were not confirmed by Etsy. Resume to finish the draft.')
 
 

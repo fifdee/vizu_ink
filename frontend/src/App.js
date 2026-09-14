@@ -179,7 +179,7 @@ export default function App() {
       if (version !== routeVersion) { pageContent?.dispose?.(); return }
       // Reset SEO for SPA navigation
       if (hash.startsWith('#listings')) SEO.update('Your listings', 'Prepare digital products, mockups and Etsy listing drafts in Vizu.')
-      else if (hash === '#shops') SEO.update('Connected shops', 'Manage your Etsy connection in Vizu.')
+      else if (hash === '#shops') SEO.update('Connections', 'Manage your Etsy and Google Drive connections in Vizu.')
       else if (hash === '#generator') SEO.update('Mockup generator for Etsy sellers', 'Create product mockups from your artwork. Try the generator, then prepare your digital listing in Vizu.')
       else if (hash === '#pricing') SEO.update('Plans and pricing', 'Explore Vizu plans for creating mockups and preparing Etsy listings.')
 
