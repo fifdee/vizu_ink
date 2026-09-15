@@ -101,6 +101,47 @@ class DriveTests(TestCase):
         client.link.side_effect = lambda value, **kwargs: f'https://drive.google.com/{value}'
         return client
 
+    def test_switch_from_etsy_preserves_downloads_previews_and_details_after_reopening(self):
+        from .ai_inputs import input_signature
+        self.draft.delivery_method = 'etsy'
+        self.draft.save()
+        archive = io.BytesIO()
+        import zipfile
+        with zipfile.ZipFile(archive, 'w') as bundle:
+            bundle.writestr('original.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>')
+        response = self.client.post(self.url + 'assets/', {'kind': 'digital', 'file': SimpleUploadedFile('original.zip', archive.getvalue(), content_type='application/zip')}, format='multipart')
+        self.assertEqual(response.status_code, 201)
+        preview = add_asset(self.draft, image_upload('preview.png'), 'reference', source=self.digital, source_path='design.png')
+        self.draft.refresh_from_db()
+        before = list(self.draft.assets.values('id', 'file', 'checksum', 'source_id', 'source_path', 'rank'))
+        signature = input_signature(self.draft)
+        details = self.draft.details.copy()
+        self.draft.rights_confirmed = True
+        self.draft.save(update_fields=['rights_confirmed'])
+        reopened = self.client.get(self.url).data
+        response = self.client.patch(self.url, {'revision': reopened['revision'], 'delivery_method': 'google_drive'}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.draft.refresh_from_db()
+        self.assertEqual(list(self.draft.assets.values('id', 'file', 'checksum', 'source_id', 'source_path', 'rank')), before)
+        self.assertEqual(self.draft.details, details)
+        self.assertFalse(self.draft.rights_confirmed)
+        self.assertNotEqual(input_signature(self.draft), signature)
+        reopened = self.client.get(self.url).data
+        self.assertEqual(reopened['delivery_method'], 'google_drive')
+        self.assertEqual(len(reopened['assets']), 4)
+        self.assertTrue(self.draft.assets.filter(pk=preview.pk).exists())
+        with self.draft.assets.get(name='original.zip').file.open('rb') as file:
+            self.assertEqual(file.read(), archive.getvalue())
+
+    def test_switch_after_etsy_draft_creation_is_explicitly_rejected(self):
+        self.draft.delivery_method = 'etsy'
+        self.draft.etsy_listing_id = 1234
+        self.draft.save()
+        response = self.client.patch(self.url, {'revision': self.draft.revision, 'delivery_method': 'google_drive'}, format='json')
+        self.assertEqual(response.status_code, 409)
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.delivery_method, 'etsy')
+
     def test_delivery_is_resumable_and_pdf_has_correct_links_and_shop(self):
         client = self.fake_drive()
         with patch('apps.commerce.drive_delivery.DriveClient', return_value=client):
@@ -147,6 +188,12 @@ class DriveTests(TestCase):
         request.assert_not_called()
 
     def test_etsy_receives_pdf_and_images_but_not_original_files(self):
+        # Files uploaded before changing delivery mode must also be replaced by the PDF on Etsy.
+        self.draft.delivery_method = 'etsy'; self.draft.save()
+        response = self.client.patch(self.url, {'revision': self.draft.revision, 'delivery_method': 'google_drive'}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.draft.refresh_from_db()
+        self.draft.rights_confirmed = True; self.draft.save()
         files, images, uploads = [], [], []
         def etsy(method, path, **kwargs):
             if method == 'POST' and path.endswith('/listings'): return {'listing_id': 200}

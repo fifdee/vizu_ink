@@ -475,7 +475,10 @@ export function ListingWizard(id) {
     el.querySelector('form')?.addEventListener('submit', event => event.preventDefault())
     el.querySelector('form')?.addEventListener('input', event => { if (!event.target.matches('[data-upload], [data-template], [data-generator], [name="reference"]')) changed() })
     el.querySelectorAll('[name="delivery_method"]').forEach(input => { input.onchange = () => {
-      if (input.checked) run(async () => { try { await save({ delivery_method: input.value }) } finally { render() } })
+      if (input.checked) run(async () => {
+        try { await save({ delivery_method: input.value }) } finally { render() }
+        showMessage('Delivery method updated. Your existing files and mockups are kept. Review the delivery instructions in your description before sending.')
+      })
     } })
     const videoToggle = el.querySelector('[name="video_enabled"]')
     if (videoToggle) videoToggle.onchange = () => run(async () => { await save({ video_enabled: videoToggle.checked }); render() })

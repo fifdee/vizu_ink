@@ -558,3 +558,18 @@ test('Google Drive delivery cannot submit until an account is connected', async 
   assert.equal(ui.el.querySelector('[data-submit]').disabled, true)
   assert.match(ui.el.textContent, /Connect Google Drive for file delivery/)
 })
+
+test('switching an existing Etsy-file draft to Drive preserves files and persists after reopening', async t => {
+  const data = draftFixture(); data.step = 3; data.delivery_method = 'etsy'
+  data.assets.push({id: 'zip', kind: 'digital', name: 'original-svg.zip', size: 500, rank: 2}, {id: 'preview', kind: 'reference', name: 'original.png', source: 'zip', size: 200, rank: 1})
+  const ui = await mount(t, data)
+  ui.set('description', 'My edited description')
+  await ui.click('[data-step="1"]')
+  await ui.click('[name="delivery_method"][value="google_drive"]')
+  assert.deepEqual(ui.saved().assets, data.assets)
+  assert.equal(ui.saved().details.description, 'My edited description')
+  const reopened = await mount(t, copy(ui.saved()))
+  assert.equal(reopened.el.querySelector('[name="delivery_method"][value="google_drive"]').checked, true)
+  assert.deepEqual(reopened.saved().assets, data.assets)
+  assert.match(reopened.el.textContent, /Google Drive \+ PDF/)
+})
