@@ -18,7 +18,7 @@ class PublicPagesSitemap(PublicDomainSitemap):
     priority = 0.9
 
     def items(self):
-        return ['/', '/templates/']
+        return ['/', '/templates/', '/guides/etsy-digital-downloads/']
 
     def location(self, item):
         return item

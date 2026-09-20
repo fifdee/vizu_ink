@@ -8,6 +8,7 @@ class PublicSeoTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, '<loc>https://vizu.ink/</loc>')
         self.assertContains(response, '<loc>https://vizu.ink/templates/</loc>')
+        self.assertContains(response, '<loc>https://vizu.ink/guides/etsy-digital-downloads/</loc>')
         self.assertNotContains(response, 'api.vizu.ink')
 
     def test_robots_points_to_public_sitemap(self):

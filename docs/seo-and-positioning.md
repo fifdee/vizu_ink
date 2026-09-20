@@ -45,6 +45,14 @@ Priorytet intencji, bez przypisywania im nieznanych wolumenów:
 
 Nie tworzyć dziesiątek cienkich stron o tej samej treści. Kolejne publiczne materiały powinny mieć własne ścieżki URL, canonical i rzeczywistą wartość dla sprzedawcy.
 
-Po wdrożeniu należy zgłosić `https://vizu.ink/sitemap.xml` w Google Search Console i kontrolować indeksację strony głównej oraz szablonów. Dostęp do Search Console i historyczne wyniki wyszukiwania nie były dostępne w tej sesji, więc dokument nie przedstawia fikcyjnych wyników audytu ruchu.
+## Aktualizacja indeksacji — wrzesień 2026
+
+W Search Console domena `sc-domain:vizu.ink` jest już zweryfikowana. Inspekcja strony głównej potwierdziła indeksację, udane pobranie przez Googlebota mobilnego 17 września oraz zgodny canonical `https://vizu.ink/`. Raport zbiorczy z 14 września pokazywał 1 stronę zindeksowaną, 3 przekierowania i 2 adresy 404. Te ostatnie to stary adres szablonu pod `api.vizu.ink/share/template/...` oraz katalog główny `assets.vizu.ink/`, nie strona główna produktu. W raporcie sitemap widniało 66 wykrytych stron i ostatni odczyt 21 lutego.
+
+Dodano publiczny poradnik `/guides/etsy-digital-downloads/`, linki ze strony głównej i wpis w sitemap. Jest budowany jako samodzielny HTML z arkuszami CSS, bez zależności od wykonania aplikacji JavaScript. Opisuje rzeczywisty proces, różnicę między plikami a mockupami, weryfikację AI, dostarczanie przez Etsy lub Drive+PDF i przegląd przed publikacją. Zaktualizowano także FAQ strony głównej o Drive oraz dane strukturalne funkcji produktu.
+
+Widoczność w odpowiedziach AI wymaga dostępnych, wartościowych treści i nie jest gwarantowana. [Google](https://developers.google.com/search/docs/appearance/ai-features) nie wymaga osobnego pliku AI ani specjalnego schematu. Obecne `robots.txt` pozwala robotom pobierać publiczne strony, a blokuje API i administrację. Dla wyszukiwania ChatGPT istotny jest [OAI-SearchBot](https://developers.openai.com/api/docs/bots); dopuszczenie go nie jest tym samym co zgoda na trenowanie modeli. Sam test nagłówka User-Agent nie potwierdza dostępu z rzeczywistych adresów IP robota.
+
+Po wdrożeniu zgłosić aktualną mapę oraz poprosić o indeksację poradnika i strony głównej. Monitorować rzeczywiste wyświetlenia i kliknięcia w Search Console, zamiast traktować zapytanie `site:` jako kompletny wykaz indeksu.
 
 Mierzyć przejścia: wejście → próba mockupów / rejestracja → pierwszy szkic → połączenie Etsy → poprawnie wysłany szkic. To plan pomiaru, nie deklaracja wdrożenia dodatkowego śledzenia użytkowników. Nie dodano nowych skryptów analitycznych ani marketingowych.
