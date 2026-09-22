@@ -62,6 +62,8 @@ async function mount(t, data = draftFixture(), overrides = {}, services = {}) {
     '../../utils/images.js': { loadImage: services.loadImage || (async () => ({})) },
     './productPreviews.js': { prepareProductFile: services.prepareProductFile || (async file => ({ download: file, entries: [], async *previews() {} })), rasterPreview: services.rasterPreview || (async () => new Blob(['png'], { type: 'image/png' })) },
     './listingVideo.js': { selectVideoImages: images => images, videoMime: () => 'video/mp4', createListingVideo: services.createListingVideo || (async () => new dom.window.File(['video'], 'listing-preview.mp4', { type: 'video/mp4' })) },
+    '../../services/GenerationHistoryService.js': { generationHistory: { save: services.saveHistory || (async () => {}) } },
+    '../../services/auth.js': { getUser: () => ({ pk: 42 }) },
     './commerce.css': {},
   })
   const el = ListingWizard(data.id)
@@ -572,4 +574,31 @@ test('switching an existing Etsy-file draft to Drive preserves files and persist
   assert.equal(reopened.el.querySelector('[name="delivery_method"][value="google_drive"]').checked, true)
   assert.deepEqual(reopened.saved().assets, data.assets)
   assert.match(reopened.el.textContent, /Google Drive \+ PDF/)
+})
+
+
+test('listing mockups enter local history with source and owner, even if upload fails', async t => {
+  const data = draftFixture(); data.step = 2; data.assets[0].content_type = 'image/png'
+  const history = []
+  const ui = await mount(t, data, { upload: async () => { throw Error('Upload unavailable') } }, {
+    getPublicMockups: async () => ({ results: [{ id: 11, tags: ['shirt'] }] }),
+    saveHistory: async (...args) => { history.push(args) },
+  })
+  await ui.click('[data-template="11"]')
+  await ui.click('[data-generate]')
+  assert.equal(history.length, 1)
+  assert.equal(history[0][3].source, 'etsy')
+  assert.equal(history[0][3].ownerId, 42)
+  assert.equal(history[0][3].listingId, data.id)
+  assert.match(history[0][3].fileName, /\.jpg$/)
+})
+
+test('unavailable local history does not stop uploading a listing mockup', async t => {
+  const data = draftFixture(); data.step = 2; data.assets[0].content_type = 'image/png'
+  const ui = await mount(t, data, {}, {
+    getPublicMockups: async () => ({ results: [{ id: 11, tags: ['shirt'] }] }),
+    saveHistory: async () => { throw Error('Quota exceeded') },
+  })
+  await ui.click('[data-template="11"]'); await ui.click('[data-generate]')
+  assert.equal(ui.saved().assets.filter(a => a.kind === 'image').length, 2)
 })

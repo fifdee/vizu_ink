@@ -1,3 +1,5 @@
+import { getUser } from '../../services/auth.js'
+import { escapeHtml } from '../commerce/shared.js'
 import { generationHistory } from '../../services/GenerationHistoryService.js'
 import JSZip from 'jszip'
 import { showToast } from '../../utils/toast.js'
@@ -34,11 +36,23 @@ export const RecentGenerations = () => {
     </div>
   `
 
+    const sourceFilter = document.createElement('select')
+    sourceFilter.setAttribute('aria-label', 'Mockup source')
+    sourceFilter.className = 'border rounded-md px-3 py-2 mb-6'
+    sourceFilter.innerHTML = '<option value="all">All sources</option><option value="etsy">Etsy listings</option><option value="generator">Mockup generator</option>'
+    const filters = () => ({ source: sourceFilter.value, ownerId: getUser()?.pk ?? getUser()?.id })
+    sourceFilter.onchange = () => { currentPage = 1; loadHistory() }
+    const urls = new Set()
+    let loadVersion = 0
+    const releaseUrls = () => { for (const url of urls) URL.revokeObjectURL(url); urls.clear() }
+    container.dispose = () => { loadVersion++; releaseUrls() }
+
     // Grid
     const grid = document.createElement('div')
     grid.className = 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6'
 
     container.appendChild(header)
+    container.appendChild(sourceFilter)
     container.appendChild(grid)
 
     // Pagination Controls
@@ -68,12 +82,18 @@ export const RecentGenerations = () => {
     loadHistory()
 
     async function loadHistory() {
+        const version = ++loadVersion
+        const selected = filters()
+        releaseUrls()
         grid.innerHTML = '<div class="col-span-full text-center py-12"><div class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div></div>'
         pagination.classList.add('hidden')
 
         try {
-            totalItems = await generationHistory.count()
-            const items = await generationHistory.getPaginated(currentPage, pageSize)
+            totalItems = await generationHistory.count(selected)
+            if (version !== loadVersion) return
+            currentPage = Math.min(currentPage, Math.max(1, Math.ceil(totalItems / pageSize)))
+            const items = await generationHistory.getPaginated(currentPage, pageSize, selected)
+            if (version !== loadVersion) return
 
             grid.innerHTML = ''
 
@@ -131,6 +151,7 @@ export const RecentGenerations = () => {
             }
 
         } catch (error) {
+            if (version !== loadVersion) return
             console.error('Failed to load history:', error)
             grid.innerHTML = `<div class="col-span-full text-center text-red-600">Failed to load history.</div>`
         }
@@ -141,6 +162,7 @@ export const RecentGenerations = () => {
         card.className = 'group bg-white rounded-lg border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition-all relative'
 
         const url = URL.createObjectURL(item.blob)
+        urls.add(url)
 
         card.innerHTML = `
         <div class="aspect-square bg-gray-100 relative overflow-hidden">
@@ -155,9 +177,10 @@ export const RecentGenerations = () => {
             </div>
         </div>
         <div class="p-3">
+            <p class="text-xs font-medium mb-1">${item.source === 'etsy' ? 'Etsy listing' : 'Mockup generator'}</p>
             <p class="text-xs text-gray-500 mb-1">${new Date(item.timestamp).toLocaleString()}</p>
             <div class="flex flex-wrap gap-1">
-                ${(item.tags || []).slice(0, 5).map(t => `<span class="px-1.5 py-0.5 bg-gray-100 text-gray-600 text-[10px] rounded">${t}</span>`).join('')}
+                ${(item.tags || []).slice(0, 5).map(t => `<span class="px-1.5 py-0.5 bg-gray-100 text-gray-600 text-[10px] rounded">${escapeHtml(t)}</span>`).join('')}
             </div>
         </div>
     `
@@ -178,7 +201,7 @@ export const RecentGenerations = () => {
                 // Let's verify if 'id' is present in item.
                 // If autoIncrement is true, the key generator provides the value.
                 // If keyPath is set, the value is stored in the object.
-                card.remove()
+                await loadHistory()
             }
         }
 
@@ -188,8 +211,8 @@ export const RecentGenerations = () => {
     // Clear History
     const clearBtn = header.querySelector('#clear-history-btn')
     clearBtn.onclick = async () => {
-        if (await showConfirm('Are you sure you want to clear all history? This cannot be undone.', 'Clear History', 'Clear All')) {
-            await generationHistory.clear()
+        if (await showConfirm('Clear history for the selected source? Files attached to Etsy listings will not be deleted.', 'Clear History', 'Clear Selected')) {
+            await generationHistory.clear(filters())
             loadHistory()
         }
     }
@@ -199,7 +222,7 @@ export const RecentGenerations = () => {
     const downloadAllBtn = header.querySelector('#download-all-btn')
 
     downloadPageBtn.onclick = async (e) => {
-        const items = await generationHistory.getPaginated(currentPage, pageSize)
+        const items = await generationHistory.getPaginated(currentPage, pageSize, filters())
         if (items.length === 0) {
             showToast('No items to download.', 'info', 3000, { x: e.clientX, y: e.clientY })
             return
@@ -208,14 +231,15 @@ export const RecentGenerations = () => {
     }
 
     downloadAllBtn.onclick = async (e) => {
-        if (!confirm('Download all items? This might take a while.')) return
+        if (!confirm('Download all items from the selected source? This might take a while.')) return
 
         // Fetch all items (we might need a getAll method or iterate)
         // Since we have getAll in service (even if legacy), let's use it or implement a proper getAll
         // Service has getAll(limit), let's assume we can pass a large limit or add a true getAll
         // Actually, getAll(limit) defaults to 50. Let's use count to get total and then getAll(total)
-        const total = await generationHistory.count()
-        const items = await generationHistory.getAll(total)
+        const selected = filters()
+        const total = await generationHistory.count(selected)
+        const items = await generationHistory.getAll(total, selected)
 
         if (items.length === 0) {
             showToast('No items to download.', 'info', 3000, { x: e.clientX, y: e.clientY })
@@ -243,7 +267,7 @@ export const RecentGenerations = () => {
 
             items.forEach((item, index) => {
                 const name = item.fileName || `mockup_${item.mockupId}_${index}.png`
-                zip.file(name, item.blob)
+                zip.file(`${index + 1}_${name}`, item.blob)
                 if (index % 10 === 0) {
                     progressText.textContent = `Processing ${index + 1}/${items.length}`
                 }
@@ -258,6 +282,7 @@ export const RecentGenerations = () => {
             link.href = URL.createObjectURL(content)
             link.download = filename
             link.click()
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 
         } catch (error) {
             console.error('ZIP Error:', error)

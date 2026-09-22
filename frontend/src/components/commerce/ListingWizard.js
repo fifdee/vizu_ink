@@ -1,3 +1,5 @@
+import { generationHistory } from '../../services/GenerationHistoryService.js'
+import { getUser } from '../../services/auth.js'
 import { createListingVideo, videoMime, selectVideoImages } from './listingVideo.js'
 import { prepareProductFile, rasterPreview } from './productPreviews.js'
 import { commerceApi, commerceError } from '../../services/commerceApi.js'
@@ -18,6 +20,7 @@ const textInput = (name, value, extra = '') => `<input name="${name}" value="${e
 const uploadControl = (kind, label, accept, help) => `<label class="commerce-upload"><strong>${label}</strong><span>${help}</span><input type="file" data-upload="${kind}" accept="${accept}" multiple></label>`
 
 export function ListingWizard(id) {
+  const historyOwner = getUser()?.pk ?? getUser()?.id
   const el = page()
   el.innerHTML = '<p role="status">Loading your listing…</p>'
   let draft, snapshot, connection, nodes = [], definitions = [], selectedReference = 'auto', templates = [], templatePage = 1, hasMore = false
@@ -614,6 +617,12 @@ export function ListingWizard(id) {
             clearProgressMockup()
             progressMockupUrl = URL.createObjectURL(result.blob)
           }
+          try {
+            await generationHistory.save(template, result.blob, reference.id, {
+              source: 'etsy', ownerId: historyOwner, listingId: id,
+              fileName: `mockup-${templateId}-${Date.now()}.jpg`,
+            })
+          } catch { /* Local history must not prevent saving the listing gallery. */ }
           generation.label = `Saving mockup ${count + 1} of ${pending.length}…`
           render()
           try { await commerceApi.upload(id, new File([result.blob], `mockup-${templateId}-${Date.now()}.jpg`, { type: 'image/jpeg' }), 'image') }

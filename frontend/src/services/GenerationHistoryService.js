@@ -10,7 +10,7 @@ const STORE_NAME = 'generated_mockups'
 class GenerationHistoryService {
     constructor() {
         this.db = null
-        this.initPromise = this.init()
+        this.initPromise = null
     }
 
     init() {
@@ -37,19 +37,23 @@ class GenerationHistoryService {
         })
     }
 
-    async save(mockup, blob, productSignature) {
-        await this.initPromise
+    async save(mockup, blob, productSignature, metadata = {}) {
+        if (metadata.source === 'etsy' && metadata.ownerId == null) throw new Error('Listing history requires an account')
+        await (this.initPromise ||= this.init())
         return new Promise((resolve, reject) => {
             const transaction = this.db.transaction([STORE_NAME], 'readwrite')
             const store = transaction.objectStore(STORE_NAME)
 
             const item = {
                 mockupId: mockup.id,
+                source: metadata.source || 'generator',
+                ownerId: metadata.ownerId == null ? null : String(metadata.ownerId),
+                listingId: metadata.listingId || null,
                 tags: mockup.tags || [],
                 blob: blob,
                 timestamp: Date.now(),
                 productSignature: productSignature,
-                fileName: `mockup_${mockup.id}_${Date.now()}.png`
+                fileName: metadata.fileName || `mockup_${mockup.id}_${Date.now()}.png`
             }
 
             const request = store.add(item)
@@ -67,54 +71,38 @@ class GenerationHistoryService {
         })
     }
 
-    async getAll(limit = 50) {
-        // Legacy method, keeping for compatibility if needed, but getPaginated is preferred
-        return this.getPaginated(1, limit)
+    matches(item, filters = {}) {
+        const source = item.source || 'generator'
+        if (source === 'etsy' && String(item.ownerId) !== String(filters.ownerId)) return false
+        return !filters.source || filters.source === 'all' || source === filters.source
     }
 
-    async getPaginated(page = 1, pageSize = 50) {
-        await this.initPromise
+    async getAll(limit = 50, filters = {}) {
+        return this.getPaginated(1, limit, filters)
+    }
+
+    async getPaginated(page = 1, pageSize = 50, filters = {}) {
+        await (this.initPromise ||= this.init())
         return new Promise((resolve, reject) => {
-            const transaction = this.db.transaction([STORE_NAME], 'readonly')
-            const store = transaction.objectStore(STORE_NAME)
-            const index = store.index('timestamp')
-            const request = index.openCursor(null, 'prev') // Newest first
+            const request = this.db.transaction([STORE_NAME], 'readonly').objectStore(STORE_NAME).index('timestamp').openCursor(null, 'prev')
             const results = []
-            let hasSkipped = false
-            const skip = (page - 1) * pageSize
-
-            request.onsuccess = (event) => {
+            let matched = 0
+            const skip = page <= 1 ? 0 : (page - 1) * pageSize
+            request.onsuccess = event => {
                 const cursor = event.target.result
-                if (!cursor) {
-                    resolve(results)
-                    return
-                }
-
-                if (skip > 0 && !hasSkipped) {
-                    hasSkipped = true
-                    cursor.advance(skip)
-                    return
-                }
-
-                if (results.length < pageSize) {
-                    results.push(cursor.value)
-                    cursor.continue()
-                } else {
-                    resolve(results)
-                }
+                if (!cursor || results.length >= pageSize) { resolve(results); return }
+                if (this.matches(cursor.value, filters) && matched++ >= skip) results.push(cursor.value)
+                cursor.continue()
             }
-
             request.onerror = () => reject(request.error)
         })
     }
 
-    async count() {
-        await this.initPromise
+    async count(filters = null) {
+        await (this.initPromise ||= this.init())
+        if (filters) return (await this.getAll(Infinity, filters)).length
         return new Promise((resolve, reject) => {
-            const transaction = this.db.transaction([STORE_NAME], 'readonly')
-            const store = transaction.objectStore(STORE_NAME)
-            const request = store.count()
-
+            const request = this.db.transaction([STORE_NAME], 'readonly').objectStore(STORE_NAME).count()
             request.onsuccess = () => resolve(request.result)
             request.onerror = () => reject(request.error)
         })
@@ -149,7 +137,7 @@ class GenerationHistoryService {
     }
 
     async delete(id) {
-        await this.initPromise
+        await (this.initPromise ||= this.init())
         return new Promise((resolve, reject) => {
             const transaction = this.db.transaction([STORE_NAME], 'readwrite')
             const store = transaction.objectStore(STORE_NAME)
@@ -160,8 +148,12 @@ class GenerationHistoryService {
         })
     }
 
-    async clear() {
-        await this.initPromise
+    async clear(filters) {
+        if (filters) {
+            for (const item of await this.getAll(Infinity, filters)) await this.delete(item.id)
+            return
+        }
+        await (this.initPromise ||= this.init())
         return new Promise((resolve, reject) => {
             const transaction = this.db.transaction([STORE_NAME], 'readwrite')
             const store = transaction.objectStore(STORE_NAME)
