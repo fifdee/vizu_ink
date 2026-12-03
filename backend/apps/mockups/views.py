@@ -8,6 +8,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
 
 from .models import Mockup, MockupLayer, GenerationTask, TaskStatistic
+from .runware import generate_template_image, generate_mask_image
 from .serializers import (
     MockupSerializer,
     MockupCreateSerializer,
@@ -603,45 +604,10 @@ def process_generation_task(task_id, prompt, turnstile_token, remote_ip, skip_en
 
         # 3. Runware - Image Generation
         try:
-            runware_url = "https://api.runware.ai/v1"
-            
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {settings.RUNWARE_API_KEY}"
-            }
-            
-            rw_body = [
-                {
-                    "taskType": "imageInference",
-                    "numberResults": 1,
-                    "outputFormat": "JPEG",
-                    "width": 1024,
-                    "height": 1024,
-                    "includeCost": True,
-                    "outputType": [
-                    "URL"
-                    ],
-                    "model": "openai:4@1",
-                    "positivePrompt": refactored_prompt,
-                    "taskUUID": str(uuid.uuid4())
-                }
-            ]
-
-            rw_res = requests.post(f"{runware_url}", json=rw_body, headers=headers).json()
-            
-            if 'data' in rw_res and len(rw_res['data']) > 0:
-                image_url = rw_res['data'][0].get('imageURL')
-                task.image_url = image_url
-                task.status = 'COMPLETED'
-                task.save()
-            elif 'errors' in rw_res:
-                 task.status = 'FAILED'
-                 task.error_message = f"Runware Error: {rw_res['errors'][0]['message']}"
-                 task.save()
-            else:
-                 task.status = 'FAILED'
-                 task.error_message = 'Failed to generate image (No data returned)'
-                 task.save()
+            result = generate_template_image(refactored_prompt, api_key=settings.RUNWARE_API_KEY)
+            task.image_url = result['imageURL']
+            task.status = 'COMPLETED'
+            task.save()
 
         except Exception as e:
             task.status = 'FAILED'
@@ -1054,15 +1020,8 @@ def process_auto_mask_task(mockup_id, masking_products):
             )
 
             # 2. Call Runware Image Edit
-            runware_url = "https://api.runware.ai/v1"
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {settings.RUNWARE_API_KEY}"
-            }
-            
             print(f"DEBUG: Starting Auto-Mask for Mockup {mockup_id}")
             print(f"DEBUG: Masking Products: {masking_products}")
-            print(f"DEBUG: Base Image URL (Upscaled locally): {signed_url}")
 
             # Split products into list for individual mask generation
             product_list = [p.strip() for p in masking_products.split(',') if p.strip()]
@@ -1071,36 +1030,8 @@ def process_auto_mask_task(mockup_id, masking_products):
             # Function to generate mask for a single product
             def generate_mask_for_product(product, product_index):
                 try:
-                    rw_body = [
-                        {
-                            "taskType": "imageInference",
-                            "numberResults": 1,
-                            "outputFormat": "WEBP",
-                            "width": 1024,
-                            "height": 1024,
-                            "includeCost": True,
-                            "outputType": ["URL"],
-                            "inputs": {
-                                "referenceImages": [signed_url],
-                            },
-                            "safety": {"checkContent": False},
-                            "providerSettings": {
-                                "prunaai": {"turbo": True}
-                            },
-                            "model": "prunaai:2@1",
-                            "positivePrompt": f"Change color of white areas of {product} to flat 2D, pure #00FF00 green, on pure #000000 black background.",
-                            "taskUUID": str(uuid.uuid4())
-                        }
-                    ]
-
-                    rw_res = requests.post(runware_url, json=rw_body, headers=headers).json()
-                    
-                    if 'data' not in rw_res or len(rw_res['data']) == 0:
-                        print(f"DEBUG: Runware Error for {product}: {rw_res}")
-                        return None
-                    
-                    variant_url = rw_res['data'][0].get('imageURL')
-                    print(f"DEBUG: Variant URL for {product}: {variant_url}")
+                    result = generate_mask_image(signed_url, product, api_key=settings.RUNWARE_API_KEY)
+                    variant_url = result['imageURL']
                     
                     # Download variant
                     variant_path = os.path.join(temp_dir, f'variant_{product_index}.webp')

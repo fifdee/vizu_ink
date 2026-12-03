@@ -21,6 +21,7 @@ from django.contrib.auth import get_user_model
 from PIL import Image
 
 from apps.mockups.models import Mockup
+from apps.mockups.runware import generate_template_image
 from apps.mockups.views import (
     enhance_and_validate_prompt_with_gemini,
     generate_tags_with_gemini,
@@ -142,38 +143,9 @@ def _generate_image(enhanced_prompt):
     Call Runware API to generate an image from the enhanced prompt.
     Returns the image URL.
     """
-    runware_url = 'https://api.runware.ai/v1'
-    headers = {
-        'Content-Type': 'application/json',
-        'Authorization': f'Bearer {settings.RUNWARE_API_KEY}',
-    }
-
-    rw_body = [
-        {
-            'taskType': 'imageInference',
-            'numberResults': 1,
-            'outputFormat': 'JPEG',
-            'width': 1024,
-            'height': 1024,
-            'includeCost': True,
-            'outputType': ['URL'],
-            'model': 'openai:4@1',
-            'positivePrompt': enhanced_prompt,
-            'taskUUID': str(uuid.uuid4()),
-        }
-    ]
-
-    rw_res = requests.post(runware_url, json=rw_body, headers=headers).json()
-
-    if 'data' in rw_res and len(rw_res['data']) > 0:
-        image_url = rw_res['data'][0].get('imageURL')
-        cost = rw_res['data'][0].get('cost', 'N/A')
-        print(f'  [Runware] Image generated. Cost: {cost}')
-        return image_url
-    elif 'errors' in rw_res:
-        raise Exception(f"Runware Error: {rw_res['errors'][0]['message']}")
-    else:
-        raise Exception('Runware returned no data.')
+    result = generate_template_image(enhanced_prompt, api_key=settings.RUNWARE_API_KEY)
+    print(f"  [Runware] Image generated. Cost: {result.get('cost', 'N/A')}")
+    return result['imageURL']
 
 
 def _download_and_process_image(image_url):

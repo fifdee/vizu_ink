@@ -85,13 +85,14 @@ class MockupSerializerTests(TestCase):
         self.assertEqual(resolve('/api/auth/user/').func.view_class.__module__, 'dj_rest_auth.views')
 
 
+@override_settings(RUNWARE_API_KEY='test-runware-key', TURNSTILE_SECRET_KEY='test-turnstile-key')
 class GenerationTaskTests(TestCase):
     @patch('apps.mockups.views.requests.post')
     def test_generation_submits_serializable_payload_and_completes(self, post):
         task = GenerationTask.objects.create(prompt='shirt', refactored_prompt='shirt on a table')
         post.side_effect = [
             Mock(json=Mock(return_value={'success': True})),
-            Mock(json=Mock(return_value={'data': [{'imageURL': 'https://images.example.test/shirt.webp'}]})),
+            Mock(status_code=200, json=Mock(return_value={'data': [{'imageURL': 'https://images.example.test/shirt.webp'}]})),
         ]
         process_generation_task(task.id, task.prompt, 'test-token', '127.0.0.1', skip_enhancement=True)
         task.refresh_from_db()
@@ -99,3 +100,19 @@ class GenerationTaskTests(TestCase):
         self.assertEqual(task.image_url, 'https://images.example.test/shirt.webp')
         self.assertIs(post.call_args.kwargs['json'][0]['includeCost'], True)
         self.assertEqual(post.call_args.kwargs['json'][0]['positivePrompt'], task.refactored_prompt)
+        self.assertEqual(post.call_args.kwargs['json'][0]['model'], 'openai:gpt-image@2.6-sunburst')
+
+    @patch('apps.mockups.views.requests.post')
+    def test_provider_error_is_saved_for_frontend_with_model_and_stage(self, post):
+        task = GenerationTask.objects.create(prompt='shirt', refactored_prompt='shirt on a table')
+        post.side_effect = [
+            Mock(json=Mock(return_value={'success': True})),
+            Mock(status_code=400, json=Mock(return_value={'errors': [{
+                'message': 'Invalid model', 'code': 'invalidModel', 'parameter': 'model',
+            }]})),
+        ]
+        process_generation_task(task.id, task.prompt, 'test-token', '127.0.0.1', skip_enhancement=True)
+        task.refresh_from_db()
+        self.assertEqual(task.status, 'FAILED')
+        for expected in ('Invalid model', 'base image', 'openai:gpt-image@2.6-sunburst', 'HTTP 400'):
+            self.assertIn(expected, task.error_message)

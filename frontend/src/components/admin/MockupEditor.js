@@ -1110,7 +1110,7 @@ function renderEditor(card, mockup, searchParams) {
 
       // Poll Status
       let attempts = 0
-      const maxAttempts = 60 // 1 minute timeout
+      const maxAttempts = 360 // Allow the 5-minute Runware limit plus prompt preparation.
 
       const pollInterval = setInterval(async () => {
         attempts++
@@ -1160,6 +1160,7 @@ function renderEditor(card, mockup, searchParams) {
 
             aiGenerateSubmit.disabled = false
             aiGenerateSubmit.innerHTML = '<span>Generate Image</span>'
+            return
 
           } else if (statusData.status === 'FAILED') {
             clearInterval(pollInterval)
@@ -1366,7 +1367,7 @@ function renderEditor(card, mockup, searchParams) {
   async function pollAutoMaskStatus(mockupId, overlay, onComplete) {
     const progressDesc = overlay.querySelector('#gen-progress-desc')
     let attempts = 0
-    const maxAttempts = 120 // 2 minutes (it involves upscaling and runware)
+    const maxAttempts = 360 // Allow the 5-minute Runware limit plus mask processing.
 
     const poll = setInterval(async () => {
       attempts++
@@ -1377,11 +1378,13 @@ function renderEditor(card, mockup, searchParams) {
         if (status === 'completed') {
           clearInterval(poll)
           await onComplete()
+          return
         } else if (status === 'failed') {
           clearInterval(poll)
           hideGenProgress()
           showMessage('Auto-masking failed. Please configure manually.', 'error')
           openMaskEditor()
+          return
         } else {
           if (progressDesc) progressDesc.textContent = `AI is analyzing and generating mask layers...`
         }

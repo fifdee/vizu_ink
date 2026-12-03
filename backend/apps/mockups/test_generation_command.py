@@ -1,15 +1,29 @@
 from io import StringIO
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from django.core.management import call_command, CommandError
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
 
 COMMAND = 'apps.mockups.management.commands.generate_template'
 
 
 class GenerationCommandTests(SimpleTestCase):
+    @override_settings(RUNWARE_API_KEY='test-runware-key')
+    @patch('apps.mockups.runware.requests.post')
+    def test_scheduled_generation_uses_same_sunburst_request(self, post):
+        from .management.commands.generate_template import _generate_image
+
+        post.return_value = Mock(status_code=200, json=Mock(return_value={
+            'data': [{'imageURL': 'https://images.example.test/base.jpg', 'cost': 0.1}],
+        }))
+        self.assertEqual(_generate_image('shirt on table'), 'https://images.example.test/base.jpg')
+        task = post.call_args.kwargs['json'][0]
+        self.assertEqual(task['model'], 'openai:gpt-image@2.6-sunburst')
+        self.assertEqual(task['outputType'], 'URL')
+        self.assertEqual(task['outputFormat'], 'JPG')
+
     def test_invalid_batch_size_fails_before_authentication(self):
         with patch(f'{COMMAND}._get_admin_user') as authenticate:
             with self.assertRaisesMessage(CommandError, '--count must be at least 1'):
