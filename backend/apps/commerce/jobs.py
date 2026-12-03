@@ -179,7 +179,7 @@ def process_next_job():
         draft.status = 'uncertain' if getattr(error, 'uncertain', False) and not draft.etsy_listing_id else 'attention'
         draft.error = str(error.detail)
         if isinstance(error, EtsyError):
-            step = {
+            step = error.operation or {
                 'creating': 'Creating Etsy draft', 'checking': 'Checking Etsy draft',
                 'updating': 'Updating listing details', 'upload': 'Uploading a listing file or photo',
                 'video': 'Uploading listing video', 'attributes': 'Saving category attributes',

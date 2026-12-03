@@ -178,7 +178,9 @@ After deploying the backend, retry the failed draft to capture fresh diagnostics
 
 Search the backend/commerce-worker logs for that `ref`. `Etsy request failed` records the request encoding, submitted field names and sanitized provider reason. `Etsy submission failed` links the same reference to the Vizu draft, Etsy shop/listing IDs and checkpoint, including when a rejected creation clears its checkpoint afterward. If Etsy sends no structured error, the message explicitly says so.
 
-Diagnostics exclude request bodies, file bytes, URL query strings and authorization response bodies. Known credentials and echoed title, description, alt text and filename are redacted; provider messages are bounded to 800 characters and stripped of control characters. No automatic mutation retries are added.
+Diagnostics exclude request bodies, file bytes, URL query strings and raw response bodies. OAuth `error` and `error_description` are included after redaction, while credential fields remain private. Known credentials and echoed title, description, alt text and filename are redacted before provider messages are bounded to 800 characters and stripped of control characters. No automatic mutation retries are added.
+
+Failures at `/v3/public/oauth/token` happen during shop authorization, before the pending listing request is sent. They are labeled as authorization failures and do not mark listing creation as uncertain. Token exchange and refresh send the `x-api-key: keystring:sharedsecret` header as well as the form body required by [Etsy authentication](https://developers.etsy.com/documentation/essentials/authentication/). An `invalid_grant` response calls for reconnecting the shop; `invalid_client` calls for checking application credentials.
 
 ### Temporary PostgreSQL outages
 
