@@ -32,6 +32,7 @@ class PublicMockupViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         queryset = Mockup.objects.filter(is_public=True, status='approved')
+        favorites_only = self.request.query_params.get('favorites_only') == 'true'
         
         # Optimize for N+1 queries
         queryset = queryset.select_related('creator').prefetch_related('layers')
@@ -40,17 +41,20 @@ class PublicMockupViewSet(viewsets.ReadOnlyModelViewSet):
         if self.request.user.is_authenticated:
             queryset = queryset.prefetch_related('favorites')
             
-            # include_mine=true: Also include user's own mockups (any status)
-            # This allows Generator to fetch public + own mockups in one call
-            include_mine = self.request.query_params.get('include_mine')
-            if include_mine == 'true':
+            # Owners can use and favorite their templates before public approval.
+            # Detail/action requests do not carry the picker list's include_mine flag.
+            include_mine = (
+                self.request.query_params.get('include_mine') == 'true'
+                or self.action in ('retrieve', 'toggle_favorite')
+                or favorites_only
+            )
+            if include_mine:
                 user_mockups = Mockup.objects.filter(creator=self.request.user)
                 user_mockups = user_mockups.select_related('creator').prefetch_related('layers', 'favorites')
                 # Combine: public approved + user's own (deduplicated by union)
                 queryset = (queryset | user_mockups).distinct()
         
-        favorites_only = self.request.query_params.get('favorites_only')
-        if favorites_only == 'true' and self.request.user.is_authenticated:
+        if favorites_only and self.request.user.is_authenticated:
             queryset = queryset.filter(favorites=self.request.user)
         return queryset
 

@@ -201,6 +201,33 @@ test('optional AI fields stay collapsed, while required category attributes stay
   assert.ok(ui.el.querySelector('[name="property_2"]').closest('[data-optional]'))
 })
 
+test('uploads keep the loading sweep active while reporting completed files', async t => {
+  const data = draftFixture(); data.step = 2
+  const releases = []
+  const ui = await mount(t, data, {
+    upload: () => new Promise(resolve => releases.push(resolve)),
+  })
+  const input = ui.el.querySelector('[data-upload="image"]')
+  Object.defineProperty(input, 'files', { value: [
+    new ui.dom.window.File(['first'], 'first.png', { type: 'image/png' }),
+    new ui.dom.window.File(['second'], 'second.png', { type: 'image/png' }),
+  ] })
+  input.dispatchEvent(new ui.dom.window.Event('change', { bubbles: true }))
+  await settle()
+  const modal = ui.dom.window.document.querySelector('.commerce-progress-dialog')
+  assert.equal(modal.open, true)
+  assert.match(modal.textContent, /Uploading your files/)
+  assert.equal(modal.querySelector('progress').hasAttribute('value'), false)
+  assert.equal(modal.querySelector('[data-progress-count]').textContent, '0 / 2 completed')
+  releases[0](); await settle()
+  assert.equal(releases.length, 2)
+  assert.equal(modal.querySelector('progress').hasAttribute('value'), false)
+  assert.equal(modal.querySelector('[data-progress-count]').textContent, '1 / 2 completed')
+  releases[1](); await settle()
+  assert.equal(ui.dom.window.document.querySelector('.commerce-progress-dialog'), null)
+  assert.equal(ui.el.querySelector('[data-upload="image"]').disabled, false)
+})
+
 test('mockup progress shows each saved image while the next render is pending', async t => {
   const data = draftFixture(); data.step = 2; data.assets[0].content_type = 'image/png'
   let release, renders = 0

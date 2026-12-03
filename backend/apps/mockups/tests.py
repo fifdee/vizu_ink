@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 from django.contrib.auth.models import AnonymousUser, User
 from django.test import TestCase, override_settings
 from django.urls import resolve
+from rest_framework.test import APIClient
 
 from .models import GenerationTask, Mockup, MockupLayer
 from .serializers import MockupListSerializer, MockupSerializer, PublicMockupSerializer
@@ -83,6 +84,92 @@ class MockupSerializerTests(TestCase):
     def test_authentication_routes_still_use_dj_rest_auth(self):
         self.assertEqual(resolve('/api/auth/login/').func.view_class.__module__, 'dj_rest_auth.views')
         self.assertEqual(resolve('/api/auth/user/').func.view_class.__module__, 'dj_rest_auth.views')
+
+
+@override_settings(ROOT_URLCONF='apps.mockups.urls', R2_CUSTOM_DOMAIN='cdn.example.test')
+class TemplateAccessTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.owner = User.objects.create_user(username='template-owner')
+        cls.other = User.objects.create_user(username='other-owner')
+        cls.owned = []
+        cls.hidden = []
+        for creator, collection in ((cls.owner, cls.owned), (cls.other, cls.hidden)):
+            for status, is_public in (('pending', True), ('rejected', True), ('approved', False)):
+                collection.append(Mockup.objects.create(
+                    creator=creator, status=status, is_public=is_public,
+                    tags=['shirt'], base_image_path='base/shirt.webp',
+                ))
+        cls.published = Mockup.objects.create(creator=cls.other, status='approved', is_public=True)
+        cls.layer = MockupLayer.objects.create(
+            mockup=cls.owned[0], mask_image_path='masks/shirt.png',
+            config_json={'transform': {'placement': 'auto'}},
+        )
+
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_authenticate(self.owner)
+
+    def listed_ids(self, **params):
+        response = self.client.get('/mockups/', params)
+        self.assertEqual(response.status_code, 200)
+        data = response.data
+        return {item['id'] for item in (data['results'] if isinstance(data, dict) else data)}
+
+    def test_owner_can_load_own_unpublished_templates_without_list_flags(self):
+        for mockup in self.owned:
+            with self.subTest(status=mockup.status, is_public=mockup.is_public):
+                response = self.client.get(f'/mockups/{mockup.pk}/')
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data['base_image_url'], 'https://cdn.example.test/base/shirt.webp')
+        response = self.client.get(f'/mockups/{self.owned[0].pk}/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['layers'][0]['mask_image_url'], 'https://cdn.example.test/masks/shirt.png')
+        self.assertEqual(response.data['layers'][0]['config_json'], self.layer.config_json)
+
+    def test_owner_can_add_and_remove_favorites_before_approval(self):
+        for mockup in self.owned:
+            with self.subTest(status=mockup.status, is_public=mockup.is_public):
+                url = f'/mockups/{mockup.pk}/toggle_favorite/'
+                added = self.client.post(url)
+                self.assertEqual(added.status_code, 200)
+                self.assertTrue(added.data['is_favorited'])
+                self.assertTrue(mockup.favorites.filter(pk=self.owner.pk).exists())
+                removed = self.client.post(url)
+                self.assertEqual(removed.status_code, 200)
+                self.assertFalse(removed.data['is_favorited'])
+
+    def test_favorites_include_own_pending_templates_without_exposing_other_owners(self):
+        for mockup in [*self.owned, *self.hidden, self.published]:
+            mockup.favorites.add(self.owner)
+        self.assertEqual(self.listed_ids(favorites_only='true'), {m.pk for m in [*self.owned, self.published]})
+
+    def test_default_public_list_stays_approved_and_include_mine_is_owner_scoped(self):
+        self.assertEqual(self.listed_ids(), {self.published.pk})
+        self.assertEqual(self.listed_ids(include_mine='true'), {m.pk for m in [*self.owned, self.published]})
+
+    def test_other_users_cannot_read_or_favorite_unpublished_templates(self):
+        for mockup in self.hidden:
+            for query in ('', '?include_mine=true', '?favorites_only=true'):
+                with self.subTest(mockup=mockup.pk, query=query):
+                    self.assertEqual(self.client.get(f'/mockups/{mockup.pk}/{query}').status_code, 404)
+                    self.assertEqual(self.client.post(f'/mockups/{mockup.pk}/toggle_favorite/{query}').status_code, 404)
+            self.assertFalse(mockup.favorites.filter(pk=self.owner.pk).exists())
+
+    def test_anonymous_access_stays_public_only(self):
+        self.client = APIClient()
+        self.assertEqual(self.listed_ids(include_mine='true'), {self.published.pk})
+        self.assertEqual(self.client.get(f'/mockups/{self.published.pk}/').status_code, 200)
+        for mockup in [*self.owned, *self.hidden]:
+            self.assertEqual(self.client.get(f'/mockups/{mockup.pk}/?include_mine=true').status_code, 404)
+        response = self.client.post(f'/mockups/{self.published.pk}/toggle_favorite/')
+        self.assertIn(response.status_code, (401, 403))
+
+    def test_approved_public_templates_still_work_for_other_users(self):
+        self.assertEqual(self.client.get(f'/mockups/{self.published.pk}/').status_code, 200)
+        response = self.client.post(f'/mockups/{self.published.pk}/toggle_favorite/')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data['is_favorited'])
 
 
 @override_settings(RUNWARE_API_KEY='test-runware-key', TURNSTILE_SECRET_KEY='test-turnstile-key')

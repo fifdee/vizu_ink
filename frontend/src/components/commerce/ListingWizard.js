@@ -118,7 +118,7 @@ export function ListingWizard(id) {
     if (!preview.hidden && previewImage.getAttribute('src') !== progressMockupUrl) previewImage.src = progressMockupUrl
     if (preview.hidden) previewImage.removeAttribute('src')
     const bar = progressDialog.querySelector('progress')
-    if (progress.total) { bar.max = progress.total; bar.value = progress.done || 0 }
+    if (progress.total && !progress.indeterminate) { bar.max = progress.total; bar.value = progress.done || 0 }
     else bar.removeAttribute('value')
     progressDialog.querySelector('.commerce-progress-track').style.setProperty('--progress', `${bar.position < 0 ? 0 : bar.position * 100}%`)
     progressDialog.querySelector('[data-progress-count]').textContent = progress.total ? `${progress.done || 0} / ${progress.total} completed` : ''
@@ -535,13 +535,15 @@ export function ListingWizard(id) {
                 completed += 1
                 previewWarnings.push(...await savePreviews(source, prepared))
               } else { await commerceApi.upload(id, file, kind); completed += 1 }
+              operation.done = completed
+              syncProgressDialog()
             }
             catch (error) { uploadError = error; break }
           }
           await refresh()
           render()
           showMessage(uploadError ? `${completed} file(s) saved. ${commerceError(uploadError)}` : `${completed} file(s) saved.${previewWarnings.length ? ` Some previews could not be prepared: ${previewWarnings.join(' · ')}` : ''}`, Boolean(uploadError || previewWarnings.length))
-        }, { title: 'Uploading your files', total: files.length, done: 0 })
+        }, { title: 'Uploading your files', total: files.length, done: 0, indeterminate: true })
       }
     })
     el.querySelectorAll('[data-refresh-previews]').forEach(button => { button.onclick = () => run(async () => {
