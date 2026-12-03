@@ -33,7 +33,6 @@ if SENTRY_DSN and not DEBUG:
         dsn=SENTRY_DSN,
         integrations=[DjangoIntegration()],
         traces_sample_rate=0.2,  # 20% of transactions for performance monitoring
-        send_default_pii=False,  # Don't send user data
         environment=config('SENTRY_ENVIRONMENT', default='production'),
     )
 
