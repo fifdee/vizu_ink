@@ -178,6 +178,8 @@ These tags are only for template matching, never describe physical products as i
 Allowed mockup tags: {json.dumps(MOCKUP_PRODUCT_TAGS)}
 Suggest at most 13 unique relevant tags, max 20 characters each, using letters, numbers, spaces, hyphens or apostrophes.
 Title max 140 characters. Materials must describe the digital product, not the photographed props.
+Use each of %, :, & and + at most once in the title; no emoji or decorative symbols.
+Each material must contain only letters, numbers and spaces. Return file formats as separate entries, e.g. ["PNG", "JPG"], never "PNG/JPG".
 Price is an editable estimate in {currency or 'an unspecified shop currency'}; return null when currency is unknown.
 Choose taxonomy_id ONLY from the supplied Etsy categories. Return concise listing copy (60-90 words), including confirmed pixel dimensions from the file metadata or seller notes. Never derive DPI or physical print size from pixels alone.
 Keep the estimated price and QA/testing notes OUT of the title and description.

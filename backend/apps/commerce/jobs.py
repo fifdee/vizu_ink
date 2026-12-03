@@ -128,8 +128,7 @@ def send_listing(draft):
             raise EtsyError('Etsy is still processing the video. Wait a moment, then resume sending.')
     for entry in details.get('properties', []):
         checkpoint(draft, 'attributes')
-        values = {k: v for k, v in entry.items() if k != 'property_id'}
-        client.request('PUT', f"{base}/properties/{entry['property_id']}", json=values)
+        client.update_listing_property(base, entry)
     checkpoint(draft, 'verifying')
     final = client.request('GET', f'/listings/{draft.etsy_listing_id}')
     files = client.request('GET', f'{base}/files').get('results', [])

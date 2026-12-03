@@ -138,6 +138,16 @@ class EtsyClient:
             headers['Authorization'] = f'Bearer {self.token()}'
         return request_json(method, f'{API_ROOT}{path}', headers=headers, **kwargs)
 
+    def update_listing_property(self, listing_path, entry):
+        # Etsy expects form fields with comma-separated arrays, not a JSON body.
+        data = {
+            'value_ids': ','.join(str(value) for value in entry.get('value_ids', [])),
+            'values': ','.join(entry.get('values', [])),
+        }
+        if entry.get('scale_id') is not None:
+            data['scale_id'] = entry['scale_id']
+        return self.request('PUT', f"{listing_path}/properties/{entry['property_id']}", data=data)
+
 
 def taxonomy_nodes():
     result = cache.get('etsy:seller-taxonomy:v1')

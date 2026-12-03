@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from decimal import Decimal
 
 from django.conf import settings
@@ -43,7 +44,20 @@ class DetailsSerializer(serializers.Serializer):
     def validate_title(self, value):
         if re.search(r'[\x00-\x1f\x7f]', value):
             raise serializers.ValidationError('Remove control characters from the title.')
+        if any(unicodedata.category(char)[0] not in ('L', 'P')
+               and unicodedata.category(char) not in ('Nd', 'Sm', 'Zs')
+               and char not in '™©®' for char in value):
+            raise serializers.ValidationError('Use letters, numbers, punctuation, mathematical symbols or spaces in the title; remove emoji and unsupported symbols.')
+        if any(value.count(char) > 1 for char in '%:&+'):
+            raise serializers.ValidationError('Use each of %, :, & and + at most once in the title.')
         return value
+
+    def validate_materials(self, values):
+        if any(unicodedata.category(char)[0] != 'L'
+               and unicodedata.category(char) not in ('Nd', 'Zs')
+               for value in values for char in value):
+            raise serializers.ValidationError('Use only letters, numbers and spaces in materials. Enter file formats separately, for example PNG, JPG.')
+        return values
 
 
 def validate_properties(taxonomy_id, selected, *, require_all=True):
