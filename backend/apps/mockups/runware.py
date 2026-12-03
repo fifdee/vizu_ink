@@ -9,8 +9,8 @@ import requests
 logger = logging.getLogger(__name__)
 API_URL = 'https://api.runware.ai/v1'
 # GPT Image 1.5 (openai:4@1) was retired on 2026-12-01.
-# https://runware.ai/docs/models/openai-gpt-image-2-6-sunburst
-TEMPLATE_MODEL = 'openai:gpt-image@2.6-sunburst'
+# https://runware.ai/docs/models/openai-gpt-image-2-6-flare
+TEMPLATE_MODEL = 'openai:gpt-image@2.6-flare'
 MASK_MODEL = 'prunaai:2@1'
 GENERATION_TIMEOUT = 300
 

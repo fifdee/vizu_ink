@@ -19,7 +19,7 @@ class RunwareTests(unittest.TestCase):
         result = runware.generate_template_image('white shirt on table', api_key='test-key')
         self.assertEqual(result['imageURL'], 'https://images.test/base.jpg')
         task = post.call_args.kwargs['json'][0]
-        self.assertEqual(task['model'], 'openai:gpt-image@2.6-sunburst')
+        self.assertEqual(task['model'], 'openai:gpt-image@2.6-flare')
         self.assertEqual(task['outputType'], 'URL')
         self.assertEqual(task['outputFormat'], 'JPG')
         self.assertEqual((task['width'], task['height']), (1024, 1024))
@@ -49,7 +49,7 @@ class RunwareTests(unittest.TestCase):
             with self.assertRaises(runware.RunwareError) as caught:
                 runware.generate_template_image('private prompt', api_key='secret-key')
         message = str(caught.exception)
-        for expected in ('base image', 'openai:gpt-image@2.6-sunburst', 'HTTP 400', 'invalidModel', 'parameter=model'):
+        for expected in ('base image', 'openai:gpt-image@2.6-flare', 'HTTP 400', 'invalidModel', 'parameter=model'):
             self.assertIn(expected, message)
         self.assertIn(post.call_args.kwargs['json'][0]['taskUUID'], message)
         self.assertNotIn('secret-key', str(logs.output))

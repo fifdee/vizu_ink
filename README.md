@@ -57,7 +57,7 @@ Run `python manage.py generate_template` from the `backend` directory to generat
 
 [generator_script/main.py](generator_script/main.py) provides an entry point for scheduled execution, including Railway cron jobs. It delegates to the shared Django command, defaults to five templates, and accepts `--count` and `--dry-run` options. Deploy it with the sibling `backend` directory available.
 
-Interactive and scheduled generation share the Runware requests in [runware.py](backend/apps/mockups/runware.py). Base images use GPT-Image-2.6 Sunburst (`openai:gpt-image@2.6-sunburst`); mask preparation uses P-Image-Edit (`prunaai:2@1`) with turbo enabled. Gemini prompt preparation and Fal SeedVR upscaling remain separate steps. These models are selected explicitly, with no automatic model substitution.
+Interactive and scheduled generation share the Runware requests in [runware.py](backend/apps/mockups/runware.py). Base images use GPT-Image-2.6 Flare (`openai:gpt-image@2.6-flare`); mask preparation uses P-Image-Edit (`prunaai:2@1`) with turbo enabled. Gemini prompt preparation and Fal SeedVR upscaling remain separate steps. These models are selected explicitly, with no automatic model substitution.
 
 GPT Image 1.5 (`openai:4@1`) was [retired by Runware on December 1, 2026](https://runware.ai/docs/changelog). Runware failures now identify the step, model, HTTP status when available, and task UUID. Slow requests are polled using the same task UUID rather than starting another paid generation.
 

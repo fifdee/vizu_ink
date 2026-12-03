@@ -100,7 +100,7 @@ class GenerationTaskTests(TestCase):
         self.assertEqual(task.image_url, 'https://images.example.test/shirt.webp')
         self.assertIs(post.call_args.kwargs['json'][0]['includeCost'], True)
         self.assertEqual(post.call_args.kwargs['json'][0]['positivePrompt'], task.refactored_prompt)
-        self.assertEqual(post.call_args.kwargs['json'][0]['model'], 'openai:gpt-image@2.6-sunburst')
+        self.assertEqual(post.call_args.kwargs['json'][0]['model'], 'openai:gpt-image@2.6-flare')
 
     @patch('apps.mockups.views.requests.post')
     def test_provider_error_is_saved_for_frontend_with_model_and_stage(self, post):
@@ -114,5 +114,5 @@ class GenerationTaskTests(TestCase):
         process_generation_task(task.id, task.prompt, 'test-token', '127.0.0.1', skip_enhancement=True)
         task.refresh_from_db()
         self.assertEqual(task.status, 'FAILED')
-        for expected in ('Invalid model', 'base image', 'openai:gpt-image@2.6-sunburst', 'HTTP 400'):
+        for expected in ('Invalid model', 'base image', 'openai:gpt-image@2.6-flare', 'HTTP 400'):
             self.assertIn(expected, task.error_message)
