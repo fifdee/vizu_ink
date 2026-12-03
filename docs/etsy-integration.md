@@ -172,6 +172,14 @@ Validation (2026-09-11): real browser MP4 recording and playback succeeded in Sa
 
 References: [Etsy listing video requirements](https://help.etsy.com/hc/en-us/articles/360053206073-How-to-Add-Listing-Videos), [Etsy Open API reference](https://developers.etsy.com/documentation/reference/).
 
+### Diagnosing Etsy rejections
+
+After deploying the backend, retry the failed draft to capture fresh diagnostics. The saved error now names the failed step and includes Etsy's structured rejection message, HTTP status, request method/path and a `ref` identifier. Existing saved errors are not changed until the next attempt.
+
+Search the backend/commerce-worker logs for that `ref`. `Etsy request failed` records the request encoding, submitted field names and sanitized provider reason. `Etsy submission failed` links the same reference to the Vizu draft, Etsy shop/listing IDs and checkpoint, including when a rejected creation clears its checkpoint afterward. If Etsy sends no structured error, the message explicitly says so.
+
+Diagnostics exclude request bodies, file bytes, URL query strings and authorization response bodies. Known credentials and echoed title, description, alt text and filename are redacted; provider messages are bounded to 800 characters and stripped of control characters. No automatic mutation retries are added.
+
 ### Temporary PostgreSQL outages
 
 The continuous commerce worker discards failed connections and retries polling after 1, 2, 4, 8, 16 and then at most 30 seconds for Django `OperationalError`/`InterfaceError`. Successful polling resets the delay. SIGTERM/SIGINT interrupts the wait. `--once` still exits with an error so scripts cannot mistake failure for success. Unexpected programming exceptions still propagate.

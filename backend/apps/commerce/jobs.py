@@ -178,6 +178,18 @@ def process_next_job():
     except APIException as error:
         draft.status = 'uncertain' if getattr(error, 'uncertain', False) and not draft.etsy_listing_id else 'attention'
         draft.error = str(error.detail)
+        if isinstance(error, EtsyError):
+            step = {
+                'creating': 'Creating Etsy draft', 'checking': 'Checking Etsy draft',
+                'updating': 'Updating listing details', 'upload': 'Uploading a listing file or photo',
+                'video': 'Uploading listing video', 'attributes': 'Saving category attributes',
+                'verifying': 'Verifying Etsy draft',
+            }.get(draft.checkpoint.split(':')[0], 'Preparing listing for Etsy')
+            draft.error = f'{step} failed. {draft.error}'
+            # Log before clearing checkpoints for a rejected creation request.
+            logger.warning('Etsy submission failed; draft=%s; shop=%s; listing=%s; checkpoint=%s; status=%s; ref=%s',
+                           draft.pk, draft.etsy_shop_id, draft.etsy_listing_id, draft.checkpoint,
+                           error.http_status, error.diagnostic_id)
         if draft.status != 'uncertain' and not draft.etsy_listing_id:
             draft.checkpoint = ''
     except Exception as error:

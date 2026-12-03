@@ -1,8 +1,11 @@
 """Server-only Etsy Open API v3 client. No automatic retries of mutations."""
 import base64
 import hashlib
+import logging
+import re
 from datetime import timedelta
-from urllib.parse import urlencode, urlparse
+from urllib.parse import quote, quote_plus, urlencode, urlparse
+from uuid import uuid4
 
 import requests
 from cryptography.fernet import Fernet, InvalidToken
@@ -17,15 +20,82 @@ from .models import EtsyConnection
 API_ROOT = 'https://api.etsy.com/v3/application'
 TOKEN_URL = 'https://api.etsy.com/v3/public/oauth/token'
 SCOPES = 'shops_r listings_r listings_w'
+logger = logging.getLogger(__name__)
 
 
 class EtsyError(APIException):
     status_code = 502
 
-    def __init__(self, detail, *, uncertain=False, http_status=None):
+    def __init__(self, detail, *, uncertain=False, http_status=None, diagnostic_id=None):
         super().__init__(detail)
         self.uncertain = uncertain
         self.http_status = http_status
+        self.diagnostic_id = diagnostic_id
+
+
+def rejection_reason(response):
+    """Read error messages only, never dump a response or an echoed request."""
+    try:
+        body = response.json()
+    except ValueError:
+        return ''
+    if not isinstance(body, dict):
+        return ''
+    parts = []
+
+    def collect(value, depth=0):
+        if depth > 3 or len(parts) >= 8:
+            return
+        if isinstance(value, str):
+            parts.append(value)
+        elif isinstance(value, list):
+            for item in value[:8]:
+                collect(item, depth + 1)
+        elif isinstance(value, dict):
+            for key in ('field', 'code', 'error', 'error_description', 'message', 'errors', 'detail'):
+                if key in value:
+                    collect(value[key], depth + 1)
+
+    collect(body)
+    return '; '.join(dict.fromkeys(parts))
+
+
+def safe_diagnostic_text(value, request):
+    # Providers sometimes echo submitted credentials or private listing text in errors.
+    secrets = [getattr(settings, key, '') for key in ('ETSY_API_KEY', 'ETSY_SHARED_SECRET', 'ETSY_TOKEN_ENCRYPTION_KEY')]
+    for key, header in request.get('headers', {}).items():
+        if key.lower() in ('authorization', 'x-api-key') and isinstance(header, str):
+            secrets.extend([header, header.removeprefix('Bearer ')])
+    for container in ('data', 'json'):
+        data = request.get(container)
+        if isinstance(data, dict):
+            secrets.extend(data.get(key, '') for key in (
+                'access_token', 'refresh_token', 'client_secret', 'client_id', 'code', 'code_verifier',
+                'title', 'description', 'alt_text', 'name',
+            ))
+    for secret in sorted({s for s in secrets if isinstance(s, str) and s}, key=len, reverse=True):
+        for encoded in (secret, quote(secret, safe=''), quote_plus(secret)):
+            value = value.replace(encoded, '[redacted]')
+    value = re.sub(r'(?i)\bBearer\s+[^\s,;]+', 'Bearer [redacted]', value)
+    value = re.sub(r'(?i)\b(access_token|refresh_token|client_secret|code_verifier|authorization|x-api-key)\b[\s\"\x27:=]+[^\s,;]+', r'\1=[redacted]', value)
+    # One bounded log line, also safe for the seller-facing error text.
+    return re.sub(r'[\x00-\x1f\x7f-\x9f]', ' ', value).strip()[:800]
+
+
+def request_failure(method, url, request, detail, *, reason='', http_status=None, uncertain=False):
+    reference = uuid4().hex[:12]
+    path = urlparse(url).path  # Never include query strings (OAuth codes, etc.).
+    reason = safe_diagnostic_text(reason, request) or 'No structured Etsy error message.'
+    fields = request.get('json', request.get('data', {}))
+    # Keys describe the request shape without recording submitted values or file bytes.
+    field_names = sorted(str(key) for key in fields) if isinstance(fields, dict) else []
+    file_fields = sorted(request.get('files', {}))
+    encoding = 'multipart' if file_fields else 'json' if 'json' in request else 'form' if 'data' in request else 'none'
+    logger.warning('Etsy request failed; ref=%s; method=%s; path=%s; status=%s; encoding=%s; fields=%s; file_fields=%s; reason=%s',
+                   reference, method.upper(), path, http_status, encoding, field_names, file_fields, reason)
+    status = f'HTTP {http_status}' if http_status is not None else 'no HTTP response'
+    detail = f'{detail} Etsy reason: {reason} [{status}; {method.upper()} {path}; ref {reference}]'
+    return EtsyError(detail, uncertain=uncertain, http_status=http_status, diagnostic_id=reference)
 
 
 def cipher():
@@ -79,7 +149,8 @@ def request_json(method, url, **kwargs):
     try:
         response = requests.request(method, url, timeout=(10, 60), allow_redirects=False, **kwargs)
     except requests.RequestException:
-        raise EtsyError('Etsy did not confirm the request. Check the listing before trying again.', uncertain=mutation) from None
+        raise request_failure(method, url, kwargs, 'Etsy did not confirm the request. Check the listing before trying again.',
+                              reason='Connection failed or timed out.', uncertain=mutation) from None
     if not 200 <= response.status_code < 300:
         messages = {
             400: 'Etsy rejected the listing data. Review the category, attributes, title and files.',
@@ -89,14 +160,18 @@ def request_json(method, url, **kwargs):
             409: 'Etsy reported a conflict. Check the draft in your shop.',
             429: 'Etsy rate limit reached. Please try again later.',
         }
-        raise EtsyError(messages.get(response.status_code, 'Etsy is temporarily unavailable. Please try again later.'),
-                        uncertain=mutation and response.status_code >= 500, http_status=response.status_code)
+        # Authorization responses may contain newly issued credentials. Keep their bodies private.
+        reason = rejection_reason(response) if url != TOKEN_URL and response.status_code not in (401, 403) else ''
+        raise request_failure(method, url, kwargs,
+                              messages.get(response.status_code, 'Etsy is temporarily unavailable. Please try again later.'),
+                              reason=reason, uncertain=mutation and response.status_code >= 500, http_status=response.status_code)
     if response.status_code == 204:
         return {}
     try:
         return response.json()
     except ValueError:
-        raise EtsyError('Etsy returned an unreadable response.', uncertain=mutation) from None
+        raise request_failure(method, url, kwargs, 'Etsy returned an unreadable response.',
+                              reason='The response was not valid JSON.', http_status=response.status_code, uncertain=mutation) from None
 
 
 def exchange_token(**data):
