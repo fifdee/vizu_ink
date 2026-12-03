@@ -328,7 +328,7 @@ Return ONLY valid JSON (no markdown, no code blocks):
         full_prompt = f"{system_instruction}\n\nEnhance and validate this mockup prompt: {base_prompt}"
         
         response = client.models.generate_content(
-            model="gemini-3-flash",
+            model="gemini-3.5-flash-lite",
             contents=full_prompt,
         )
         
@@ -465,7 +465,7 @@ Return ONLY valid JSON (no markdown, no code blocks):
         image_part = types.Part.from_bytes(data=image_bytes, mime_type="image/png")
         
         response = client.models.generate_content(
-            model="gemini-3-flash",
+            model="gemini-3.5-flash-lite",
             contents=[
                 image_part,
                 f"{system_instruction}\n\nAnalyze this product mockup image and generate a prompt to recreate it with a blank white product."
@@ -795,7 +795,7 @@ Ensure the output is valid JSON. Do not include markdown formatting like ```json
     image_part = types.Part.from_bytes(data=image_data, mime_type="image/png")
 
     gemini_response = client.models.generate_content(
-        model="gemini-3-flash",
+        model="gemini-3.5-flash-lite",
         config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema={
             "type": "object", "required": ["products", "tags", "seo_title", "seo_description"],
             "properties": {

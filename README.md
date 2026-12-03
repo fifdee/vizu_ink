@@ -1,58 +1,66 @@
-# Vizu — automatyzacja e-commerce
+# Vizu — E-commerce Automation
 
-Portal do przygotowania cyfrowych produktów i ofert Etsy. Kreator łączy prywatne pliki do pobrania, generowanie mockupów, sugestie AI i utworzenie kompletnego szkicu w połączonym sklepie. Edytor szablonów i samodzielny generator zachowują warstwy, maski, transformacje, eksport i historię obrazów.
+Vizu helps sellers prepare digital products and Etsy listings. The listing wizard combines private download files, mockup generation, AI suggestions, and draft creation in a connected Etsy shop. Sellers review and publish the draft in Etsy.
 
-## Architektura
+The template editor and standalone mockup generator support layers, masks, transformations, image export, and generation history.
 
-- **Frontend:** JavaScript, Vite, Tailwind CSS, Canvas i Three.js. Serwer Express obsługuje build produkcyjny oraz przekazuje żądania API i stron SEO do backendu.
-- **Backend:** Django i Django REST Framework. Aplikacje `authentication`, `mockups`, `generated`, `common`, `subscriptions` i `commerce` odpowiadają za profile, szablony, zapisane generowania, zgłoszenia, subskrypcje oraz projekty ofert i połączenia Etsy.
-- **Logowanie:** `dj-rest-auth`, `django-allauth` i JWT; konfiguracja w `backend/mockup_generator/settings.py`.
-- **Dane:** PostgreSQL lub SQLite lokalnie; obrazy szablonów w Cloudflare R2. Szablony korzystają z podpisanych adresów uploadu; pliki sprzedawane w Etsy mają osobny prywatny storage i dostęp po uwierzytelnieniu.
-- **Integracje:** Gemini, Runware i Fal do przetwarzania obrazów, Stripe do płatności oraz AWS SES do poczty.
+## Architecture
 
-Aktualne wersje zależności znajdują się w [requirements.txt](backend/requirements.txt), [package.json](frontend/package.json) i [package-lock.json](frontend/package-lock.json).
+- **Frontend:** JavaScript, Vite, Tailwind CSS, Canvas, and Three.js. An Express server serves the production build and proxies API and SEO page requests to the backend.
+- **Backend:** Django and Django REST Framework. The `authentication`, `mockups`, `generated`, `common`, `subscriptions`, and `commerce` apps manage profiles, templates, saved generations, reports, subscriptions, listing drafts, and Etsy connections.
+- **Authentication:** `dj-rest-auth`, `django-allauth`, and JWT, configured in [settings.py](backend/mockup_generator/settings.py).
+- **Storage:** PostgreSQL, or SQLite for local development, with template images in Cloudflare R2. Templates use signed upload URLs. Digital product files use separate private storage with authenticated access.
+- **Integrations:** Gemini, Runware, and Fal for image processing; Stripe for payments; AWS SES for email.
 
-## Uruchomienie
+Dependency declarations are maintained in [requirements.txt](backend/requirements.txt) and [package.json](frontend/package.json). Exact frontend dependency versions are recorded in [package-lock.json](frontend/package-lock.json).
 
-- [Instalacja, konfiguracja i testy backendu](backend/README.md)
-- [Konfiguracja Etsy, prywatnego storage i kolejki ofert](docs/etsy-integration.md)
-- [Instalacja, build i testy frontendu](frontend/README.md)
+## Getting Started
 
-Backend działa domyślnie na porcie 8000, a Vite na 5173. Przykładowe zmienne środowiskowe znajdują się w `backend/.env.example` i `frontend/.env.example`; ustawienia integracji odczytuje `backend/mockup_generator/settings.py`.
+- [Backend installation, configuration, and tests](backend/README.md)
+- [Etsy integration, private storage, and the listing queue](docs/etsy-integration.md)
+- [Frontend installation, builds, and tests](frontend/README.md)
 
-Plik `docker-compose.yml` opisuje lokalne usługi PostgreSQL, backendu i frontendu. Pliki Dockerfile, Procfile i konfiguracje Railway/Nixpacks znajdują się w katalogach obu aplikacji.
+The backend runs on port **8000** by default, and Vite runs on **5173**. Start with the environment variable examples in [backend/.env.example](backend/.env.example) and [frontend/.env.example](frontend/.env.example). Backend integration settings are loaded by `backend/mockup_generator/settings.py`.
 
-## Mapa kodu
+[docker-compose.yml](docker-compose.yml) defines local PostgreSQL, backend, and frontend services. Each application directory contains its Dockerfile, Procfile, and Railway/Nixpacks configuration.
 
-| Obszar | Lokalizacja |
+When using Django's development server, run `python manage.py commerce_worker` in a separate terminal from the `backend` directory to process AI and listing submission jobs. In production, `python serve.py` starts the worker alongside HTTP when the required Etsy and private storage configuration is present.
+
+## Code Map
+
+| Area | Location |
 | --- | --- |
-| Routing przeglądarki | `frontend/src/App.js` |
-| Oferty Etsy, połączenie sklepu i kreator | `frontend/src/components/commerce/`, `backend/apps/commerce/` |
-| Generator i eksport | `frontend/src/components/generator/MockupGenerator.js` |
-| Edycja szablonów | `frontend/src/components/admin/` |
-| Edytor masek | `frontend/src/components/editor/MaskEditor/` |
-| Renderowanie i transformacje | `frontend/src/services/mockupRenderer.js`, `transformEngine.js`, `renderingUtils.js` |
-| Wspólna geometria i ładowanie obrazów | `frontend/src/utils/geometry.js`, `images.js` |
-| Klient API, sesja i uploady | `frontend/src/services/api.js`, `auth.js`, `authStorage.js`, `mockupApi.js` |
-| Historia obrazów | `frontend/src/services/GenerationHistoryService.js` |
-| Główny routing API i stron SEO | `backend/mockup_generator/urls.py` |
-| Modele, serializatory i generowanie szablonów | `backend/apps/mockups/` |
-| Obsługa R2 | `backend/apps/common/utils/r2.py` |
+| Browser routing | `frontend/src/App.js` |
+| Etsy listings, shop connections, and the wizard | `frontend/src/components/commerce/`, `backend/apps/commerce/` |
+| Mockup generation and export | `frontend/src/components/generator/MockupGenerator.js` |
+| Template editing | `frontend/src/components/admin/` |
+| Mask editor | `frontend/src/components/editor/MaskEditor/` |
+| Rendering and transformations | `frontend/src/services/`: `mockupRenderer.js`, `transformEngine.js`, `renderingUtils.js` |
+| Shared geometry and image loading | `frontend/src/utils/`: `geometry.js`, `images.js` |
+| API client, sessions, and uploads | `frontend/src/services/`: `api.js`, `auth.js`, `authStorage.js`, `mockupApi.js` |
+| Image history | `frontend/src/services/GenerationHistoryService.js` |
+| API and SEO page routing | `backend/mockup_generator/urls.py` |
+| Template models, serializers, and generation | `backend/apps/mockups/` |
+| R2 utilities | `backend/apps/common/utils/r2.py` |
 
-Konfiguracje masek i transformacji są przechowywane w `MockupLayer.config_json`. Strukturę danych definiują modele i serializatory backendu; nie należy utrzymywać osobnych kopii ich implementacji w dokumentacji.
+Mask and transformation settings are stored in `MockupLayer.config_json`. Backend models and serializers define the data structure; keep documentation aligned with those definitions rather than duplicating their implementation.
 
-## Wdrożenie i pliki generowane
+## Deployment and Generated Files
 
-Backend odtwarza `staticfiles/` poleceniem `python manage.py collectstatic --noinput` podczas budowania obrazu Docker lub fazy build Nixpacks. Railway uruchamia migracje przez preDeployCommand przed startem usługi. Wyników `collectstatic`, `frontend/dist/`, zależności, lokalnych baz danych i plików `.env` nie zapisujemy w repozytorium.
+The backend rebuilds `staticfiles/` with `python manage.py collectstatic --noinput` during the Docker image build or Nixpacks build phase. Railway runs database migrations through `preDeployCommand` before starting the service.
 
-Automatyczne tworzenie szablonów obsługuje polecenie Django `python manage.py generate_template`. Wymaga skonfigurowanych integracji i danych administratora `GENERATOR_ADMIN_EMAIL` oraz `GENERATOR_ADMIN_PASSWORD`; może wykonywać płatne wywołania API.
+Do not commit collected static files, `frontend/dist/`, installed dependencies, local databases, or `.env` files.
 
-Istniejąca usługa cron Railway `generator_script` korzysta z `generator_script/main.py`. Ten punkt startowy przekazuje wykonanie do wspólnego polecenia Django, zachowując domyślną liczbę 5 szablonów oraz opcje `--count` i `--dry-run`.
+## Automated Template Generation
 
-## Licencja
+Run `python manage.py generate_template` from the `backend` directory to generate templates automatically. This requires configured integrations and the `GENERATOR_ADMIN_EMAIL` and `GENERATOR_ADMIN_PASSWORD` credentials. Generation may incur charges from external APIs.
+
+[generator_script/main.py](generator_script/main.py) provides an entry point for scheduled execution, including Railway cron jobs. It delegates to the shared Django command, defaults to five templates, and accepts `--count` and `--dry-run` options. Deploy it with the sibling `backend` directory available.
+
+## License
 
 MIT License.
 
-## Autor
+## Author
 
 Mockup Generator Team
