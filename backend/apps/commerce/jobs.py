@@ -165,7 +165,7 @@ def process_next_job():
             draft.details = {**draft.details, **draft.ai_suggestions['details']}
             draft.title = draft.details.get('title', '')
             if draft.step != 2:
-                draft.step = 3
+                draft.step = 4
             draft.rights_confirmed = False
             draft.status = 'editing'
             draft.error = ''

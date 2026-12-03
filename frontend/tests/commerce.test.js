@@ -7,7 +7,7 @@ import { rankTemplates, templateQueries } from '../src/components/commerce/desig
 const copy = value => JSON.parse(JSON.stringify(value))
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)) }
 const draftFixture = () => ({
-  id: '12345678-1234-1234-1234-123456789012', step: 3, revision: 1, status: 'editing', title: 'Seller title',
+  id: '12345678-1234-1234-1234-123456789012', step: 4, revision: 1, status: 'editing', title: 'Seller title',
   video_enabled: false, gallery_signature: 'gallery-v1', product_notes: '', language: 'en', currency: 'USD', rights_confirmed: false,
   details: { title: 'Seller title', description: 'Digital product. No physical item.', price: '4.50', quantity: 999,
     taxonomy_id: 7, tags: ['printable'], materials: [], who_made: 'i_did', when_made: '2020_2026',
@@ -106,7 +106,7 @@ test('category changes are persisted and previous attributes are cleared', async
 })
 
 test('review requires explicit confirmation and queues exactly one draft submission', async t => {
-  const data = draftFixture(); data.step = 4
+  const data = draftFixture(); data.step = 5
   const ui = await mount(t, data)
   await ui.click('[data-submit]')
   assert.equal(ui.submissions.length, 0)
@@ -149,7 +149,7 @@ test('listing photo alt text is editable and saved with the gallery', async t =>
 })
 
 test('raw titles, descriptions and filenames are displayed as text', async t => {
-  const data = draftFixture(); data.step = 4
+  const data = draftFixture(); data.step = 5
   data.title = '<img src=x onerror=alert(1)>'
   data.details.description = '<script>document.evil = true</script>'
   data.assets[0].name = '<img src=x>.png'
@@ -306,7 +306,7 @@ test('automatic mockups rotate product images and allow a manual override', asyn
 test('pending previews hide broken image icons until the image loads', async t => {
   let resolve
   const ui = await mount(t, draftFixture(), { asset: () => new Promise(r => { resolve = r }) })
-  await ui.click('[data-step="4"]')
+  await ui.click('[data-step="5"]')
   const image = ui.el.querySelector('[data-asset-image]')
   assert.equal(image.hidden, true)
   assert.match(image.previousElementSibling.textContent, /Loading preview/)
@@ -342,7 +342,7 @@ test('AI modal stays open until saved suggestions arrive and fill the editable f
   const ui = await mount(t, data, {
     suggest: async () => { analyzing = true; return { ...data, status: 'analyzing' } },
     get: async () => !analyzing ? data : !finished ? { ...data, status: 'analyzing' } : {
-      ...data, step: 3, revision: 2, status: 'editing', title: 'Automatic AI title',
+      ...data, step: 4, revision: 2, status: 'editing', title: 'Automatic AI title',
       details: { ...data.details, ...data.ai_suggestions.details, title: 'Automatic AI title' },
     },
   })
@@ -449,31 +449,74 @@ test('ZIP upload keeps the original download and links generated previews to it'
   assert.ok(!ui.el.textContent.includes('Your design for mockups'))
 })
 
-test('video defaults on, is generated before review, and is reused until the gallery changes', async t => {
+test('video has its own step after photos and is reused through details and review', async t => {
  const data = draftFixture(); delete data.video_enabled; data.step = 2
  let calls=0
  const ui=await mount(t,data,{}, { createListingVideo: async()=>{calls++;return new File(['mp4'],'listing-preview.mp4',{type:'video/mp4'})} })
+ assert.equal(ui.el.querySelector('[name="video_enabled"]'),null)
+ assert.equal(calls,0)
+ await ui.click('[data-next]')
+ assert.equal(ui.saved().step,3)
  assert.equal(ui.el.querySelector('[name="video_enabled"]').checked,true)
- await ui.click('[data-step="4"]')
  assert.equal(calls,1)
  assert.equal(ui.saved().assets.find(a=>a.kind==='video').source_path,'gallery-v1')
  assert.ok(ui.el.querySelector('video[controls]'))
- await ui.click('[data-step="2"]'); await ui.click('[data-step="4"]')
+ await ui.click('[data-next]')
+ assert.equal(ui.saved().step,4)
+ assert.ok(ui.el.querySelector('[name="title"]'))
+ await ui.click('[data-next]')
+ assert.equal(ui.saved().step,5)
+ assert.ok(ui.el.querySelector('[data-submit]'))
+ await ui.click('[data-step="2"]'); await ui.click('[data-next]')
  assert.equal(calls,1)
 })
 
-test('video generation failure preserves files and returns to gallery with an opt-out', async t => {
+test('video generation failure stays on the video step with retry and opt-out', async t => {
  const data=draftFixture();data.video_enabled=true;data.step=2
  const ui=await mount(t,data,{}, {createListingVideo: async()=>{throw new Error('MP4 unavailable')}})
- await ui.click('[data-step="4"]')
- assert.equal(ui.saved().step,2)
+ await ui.click('[data-step="5"]')
+ assert.equal(ui.saved().step,3)
  assert.equal(ui.saved().assets.length,2)
  assert.match(ui.el.querySelector('[data-message]').textContent,/MP4 unavailable/)
  const toggle=ui.el.querySelector('[name="video_enabled"]');toggle.checked=false;toggle.dispatchEvent(new ui.dom.window.Event('change'))
- await settle();await ui.click('[data-step="4"]')
+ await settle();await ui.click('[data-step="5"]')
  assert.equal(ui.saved().video_enabled,false)
- assert.equal(ui.saved().step,4)
+ assert.equal(ui.saved().step,5)
  assert.equal(ui.el.querySelector('video'),null)
+})
+
+test('mockup batches do not create videos; completing photos rebuilds only a stale video', async t => {
+ const data = draftFixture(); data.step = 2; data.video_enabled = true
+ data.assets[0].content_type = 'image/png'
+ let calls = 0
+ const ui = await mount(t, data, {}, {
+   getPublicMockups: async () => ({results: [{id: 11, tags: ['shirt']}]}),
+   createListingVideo: async () => { calls++; return new File(['mp4'], 'preview.mp4', {type: 'video/mp4'}) },
+ })
+ await ui.click('[data-template="11"]'); await ui.click('[data-generate]')
+ await ui.click('[data-template="11"]'); await ui.click('[data-generate]')
+ assert.equal(calls, 0)
+ assert.equal(ui.saved().assets.filter(a => a.kind === 'image').length, 3)
+ await ui.click('[data-next]')
+ assert.equal(calls, 1)
+ await ui.click('[data-back]')
+ ui.saved().gallery_signature = 'gallery-v2'
+ await ui.click('[data-template="11"]'); await ui.click('[data-generate]')
+ assert.equal(calls, 1)
+ await ui.click('[data-next]')
+ assert.equal(calls, 2)
+ assert.equal(ui.saved().assets.filter(a => a.kind === 'video').at(-1).source_path, 'gallery-v2')
+})
+
+test('review cannot silently generate a missing video during submission', async t => {
+ const data = draftFixture(); data.step = 5; data.video_enabled = true
+ const ui = await mount(t, data)
+ await ui.click('[name="rights_confirmed"]')
+ await ui.click('[data-submit]')
+ assert.equal(ui.saved().step, 3)
+ assert.equal(ui.submissions.length, 0)
+ assert.ok(ui.el.querySelector('[data-listing-video]'))
+ assert.match(ui.el.querySelector('[data-message]').textContent, /Review your listing video/)
 })
 
 test('favorites filter persists across pagination and uses clean product thumbnails', async t => {
@@ -544,7 +587,7 @@ test('entering mockups automatically analyzes changed inputs but skips used quot
     await ui.click('[data-next]')
     assert.equal(calls.length, expected)
     if (expected) assert.equal(calls[0].automatic, true)
-    assert.match(ui.el.textContent, /Step 2 of 4/)
+    assert.match(ui.el.textContent, /Step 2 of 5/)
   }
 })
 
@@ -561,7 +604,7 @@ test('multi-valued attributes toggle by click and persist all checked values', a
 })
 
 test('entering details defaults maker and creation period', async t => {
-  const data = draftFixture(); data.step = 2; data.details.who_made = 'someone_else'; data.details.when_made = '2010_2019'
+  const data = draftFixture(); data.step = 3; data.details.who_made = 'someone_else'; data.details.when_made = '2010_2019'
   const ui = await mount(t, data)
   await ui.click('[data-next]')
   assert.equal(ui.el.querySelector('[name="who_made"]').value, 'i_did')
@@ -576,20 +619,20 @@ test('Google Drive delivery is saved and explained before submitting', async t =
   assert.match(ui.el.textContent, /thank-you PDF/)
   assert.match(ui.el.textContent, /Anyone with a product link/)
   assert.match(ui.el.textContent, /seller@example.com/)
-  await ui.click('[data-step="4"]')
+  await ui.click('[data-step="5"]')
   assert.match(ui.el.textContent, /send Etsy a PDF with download links/)
   assert.equal(ui.el.querySelector('[data-submit]').disabled, false)
 })
 
 test('Google Drive delivery cannot submit until an account is connected', async t => {
-  const data = draftFixture(); data.step = 4; data.delivery_method = 'google_drive'
+  const data = draftFixture(); data.step = 5; data.delivery_method = 'google_drive'
   const ui = await mount(t, data)
   assert.equal(ui.el.querySelector('[data-submit]').disabled, true)
   assert.match(ui.el.textContent, /Connect Google Drive for file delivery/)
 })
 
 test('switching an existing Etsy-file draft to Drive preserves files and persists after reopening', async t => {
-  const data = draftFixture(); data.step = 3; data.delivery_method = 'etsy'
+  const data = draftFixture(); data.step = 4; data.delivery_method = 'etsy'
   data.assets.push({id: 'zip', kind: 'digital', name: 'original-svg.zip', size: 500, rank: 2}, {id: 'preview', kind: 'reference', name: 'original.png', source: 'zip', size: 200, rank: 1})
   const ui = await mount(t, data)
   ui.set('description', 'My edited description')

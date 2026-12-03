@@ -38,7 +38,7 @@ class DraftSerializer(serializers.ModelSerializer):
     language = serializers.ChoiceField(choices=['en', 'pl', 'de', 'fr', 'es', 'it', 'nl', 'pt'], required=False)
     product_notes = serializers.CharField(max_length=5000, allow_blank=True, required=False)
     product_keywords = serializers.ListField(child=serializers.CharField(max_length=40), max_length=20, required=False)
-    step = serializers.IntegerField(min_value=1, max_value=4, required=False)
+    step = serializers.IntegerField(min_value=1, max_value=5, required=False)
     currency = serializers.CharField(read_only=True)
 
     class Meta:

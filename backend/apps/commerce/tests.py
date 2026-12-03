@@ -362,7 +362,7 @@ class CommerceTests(TestCase):
         self.assertEqual(self.draft.details['who_made'], DETAILS['who_made'])
         self.assertEqual(self.draft.details['when_made'], DETAILS['when_made'])
         self.assertFalse(self.draft.rights_confirmed)
-        self.assertEqual(self.draft.step, 3)
+        self.assertEqual(self.draft.step, 4)
         self.assertEqual(self.draft.ai_suggestions['details']['title'], 'AI suggestion')
 
     def test_mockup_tagging_prioritizes_canonical_products_and_normalizes_tags(self):
@@ -461,6 +461,37 @@ class CommerceTests(TestCase):
         self.assertEqual(result.status_code, 400)
         self.assertEqual(self.draft.assets.filter(kind='image').count(), 20)
 
+    def test_five_step_wizard_accepts_review_and_rejects_out_of_range_steps(self):
+        for step in (3, 4, 5):
+            self.draft.refresh_from_db()
+            response = self.client.patch(self.url, {'revision': self.draft.revision, 'step': step}, format='json')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.data['step'], step)
+        self.draft.refresh_from_db()
+        response = self.client.patch(self.url, {'revision': self.draft.revision, 'step': 6}, format='json')
+        self.assertEqual(response.status_code, 400)
+
+    def test_video_step_migration_preserves_existing_draft_pages(self):
+        from importlib import import_module
+        from types import SimpleNamespace
+        from django.apps import apps
+        from django.db import connection
+
+        migration = import_module('apps.commerce.migrations.0009_listing_video_step')
+        drafts = [ListingDraft.objects.create(user=self.user, step=step) for step in (1, 2, 3, 4)]
+        editor = SimpleNamespace(connection=connection)
+        migration.add_video_step(apps, editor)
+        for draft, expected in zip(drafts, (1, 2, 4, 5)):
+            draft.refresh_from_db()
+            self.assertEqual(draft.step, expected)
+        video_draft = ListingDraft.objects.create(user=self.user, step=3)
+        migration.remove_video_step(apps, editor)
+        for draft, expected in zip(drafts, (1, 2, 3, 4)):
+            draft.refresh_from_db()
+            self.assertEqual(draft.step, expected)
+        video_draft.refresh_from_db()
+        self.assertEqual(video_draft.step, 2)
+
     def test_disconnect_clears_credentials_but_keeps_shop_and_drafts(self):
         self.assertEqual(self.client.delete('/api/commerce/etsy/').status_code, 204)
         self.connection.refresh_from_db()
@@ -474,8 +505,10 @@ class CommerceTests(TestCase):
         self.draft.save()
         result = self.client.post(f'{self.url}edit/', {'revision': 1}, format='json')
         self.assertEqual(result.status_code, 200)
-        self.assertEqual(result.data['step'], 3)
+        self.assertEqual(result.data['step'], 4)
         self.assertFalse(result.data['rights_confirmed'])
+        blocked = self.client.patch(self.url, {'revision': result.data['revision'], 'step': 3}, format='json')
+        self.assertEqual(blocked.status_code, 409)
         saved = self.client.patch(self.url, {'revision': 2, 'details': {'title': 'Corrected title'}}, format='json')
         self.assertEqual(saved.status_code, 200)
         self.assertEqual(self.client.post(f'{self.url}assets/', {'kind': 'digital', 'file': image_upload()}, format='multipart').status_code, 409)
