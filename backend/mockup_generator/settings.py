@@ -301,12 +301,9 @@ DEFAULT_FROM_EMAIL = 'noreply@vizu.ink'
 # AllAuth / dj-rest-auth Configuration
 SITE_ID = 1
 
-# --- KONFIGURACJA DLA ALLAUTH 0.59.0 ---
-
-# 1. Sposób logowania: Email
-ACCOUNT_AUTHENTICATION_METHOD = 'email'
-ACCOUNT_EMAIL_REQUIRED = True
-ACCOUNT_USERNAME_REQUIRED = False
+# Email-only login and registration; usernames are generated internally.
+ACCOUNT_LOGIN_METHODS = {'email'}
+ACCOUNT_SIGNUP_FIELDS = ['email*', 'password1*', 'password2*']
 ACCOUNT_UNIQUE_EMAIL = True
 
 # 2. Weryfikacja emaila
@@ -333,6 +330,7 @@ REST_AUTH = {
     'JWT_AUTH_COOKIE': 'jwt-auth',
     'JWT_AUTH_REFRESH_COOKIE': 'jwt-refresh-auth',
     'USER_DETAILS_SERIALIZER': 'apps.authentication.serializers.UserSerializer',
+    'REGISTER_SERIALIZER': 'apps.authentication.serializers.EmailRegisterSerializer',
 }
 
 # Ważne dla JWT:

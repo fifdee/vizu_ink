@@ -216,19 +216,19 @@ export const Register = () => {
   const emailGroup = document.createElement('div')
   emailGroup.innerHTML = `
     <label class="block text-sm font-medium text-slate-700 mb-1">Email</label>
-    <input type="email" id="email" required class="input-field" placeholder="you@example.com" />
+    <input type="email" id="email" name="email" autocomplete="email" required class="input-field" placeholder="you@example.com" />
   `
 
   const passwordGroup = document.createElement('div')
   passwordGroup.innerHTML = `
     <label class="block text-sm font-medium text-slate-700 mb-1">Password</label>
-    <input type="password" id="password" required class="input-field" placeholder="••••••••" />
+    <input type="password" id="password" name="password1" autocomplete="new-password" required class="input-field" placeholder="••••••••" />
   `
 
   const passwordConfirmGroup = document.createElement('div')
   passwordConfirmGroup.innerHTML = `
     <label class="block text-sm font-medium text-slate-700 mb-1">Confirm password</label>
-    <input type="password" id="password_confirm" required class="input-field" placeholder="••••••••" />
+    <input type="password" id="password_confirm" name="password2" autocomplete="new-password" required class="input-field" placeholder="••••••••" />
   `
 
   const submitBtn = document.createElement('button')
@@ -248,11 +248,12 @@ export const Register = () => {
   form.onsubmit = async (e) => {
     e.preventDefault()
     const userData = {
-      email: form.querySelector('#email').value,
+      email: form.querySelector('#email').value.trim(),
       password1: form.querySelector('#password').value,
       password2: form.querySelector('#password_confirm').value, // password2 for dj-rest-auth default
     }
 
+    messageDiv.textContent = ''
     submitBtn.disabled = true
     submitBtn.innerHTML = '<span class="animate-spin inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full mr-2"></span> Creating account...'
 
@@ -273,14 +274,11 @@ export const Register = () => {
       messageDiv.className = 'text-center text-sm text-red-600 mt-2'
       if (error.response && error.response.data) {
         const data = error.response.data
-        let errorMsg = ''
-
-        if (data.non_field_errors) {
-          errorMsg = data.non_field_errors.join(' ')
-        } else {
-          errorMsg = Object.entries(data).map(([key, val]) => `${val}`).join(' ')
-        }
-        messageDiv.textContent = errorMsg
+        const labels = { email: 'Email', password1: 'Password', password2: 'Confirm password', username: 'Username' }
+        messageDiv.textContent = typeof data === 'string' ? data : Object.entries(data).map(([key, val]) => {
+          const message = Array.isArray(val) ? val.join(' ') : String(val)
+          return ['non_field_errors', 'detail'].includes(key) ? message : `${labels[key] || key}: ${message}`
+        }).join(' ')
       } else {
         messageDiv.textContent = 'Error during registration. Please try again.'
       }
