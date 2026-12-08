@@ -177,7 +177,7 @@ class CreateCheckoutSessionView(APIView):
             # NEW SUBSCRIPTION (from free): Create checkout session
             checkout_session = stripe.checkout.Session.create(
                 customer=profile.stripe_customer_id,
-                payment_method_types=['card'],
+                allowed_payment_method_types=['card'],
                 line_items=[{
                     'price': plan['stripe_price_id'],
                     'quantity': 1,
