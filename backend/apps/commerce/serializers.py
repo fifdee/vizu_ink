@@ -13,10 +13,15 @@ class AssetSerializer(serializers.ModelSerializer):
 
 class DraftSummarySerializer(serializers.ModelSerializer):
     asset_count = serializers.IntegerField(source='assets.count', read_only=True)
+    thumbnail_asset_id = serializers.SerializerMethodField()
+
+    def get_thumbnail_asset_id(self, draft):
+        # Use the prefetched assets in their saved gallery order, excluding downloads.
+        return next((str(asset.id) for asset in draft.assets.all() if asset.kind == 'image'), None)
 
     class Meta:
         model = ListingDraft
-        fields = ['id', 'title', 'status', 'etsy_listing_id', 'asset_count', 'updated_at']
+        fields = ['id', 'title', 'status', 'etsy_listing_id', 'asset_count', 'thumbnail_asset_id', 'updated_at']
 
 
 class DraftSerializer(serializers.ModelSerializer):

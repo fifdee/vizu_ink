@@ -70,6 +70,31 @@ class CommerceTests(TestCase):
         self.photo = add_asset(self.draft, image_upload('photo.png'), 'image')
         self.reference = add_asset(self.draft, image_upload('reference.png'), 'reference')
 
+    def test_listing_thumbnail_follows_gallery_order_and_excludes_product_files(self):
+        self.product_assets()
+        second = add_asset(self.draft, image_upload('second-photo.png', color='blue'), 'image')
+        empty = ListingDraft.objects.create(user=self.user)
+        ListingDraft.objects.create(user=self.other)
+        response = self.client.get('/api/commerce/listings/')
+        self.assertEqual(response.status_code, 200)
+        summaries = {row['id']: row for row in response.data}
+        self.assertEqual(len(summaries), 2)
+        self.assertEqual(summaries[str(self.draft.id)]['thumbnail_asset_id'], str(self.photo.id))
+        self.assertIsNone(summaries[str(empty.id)]['thumbnail_asset_id'])
+        reordered = self.client.patch(self.url, {'revision': self.draft.revision,
+            'image_order': [str(second.id), str(self.photo.id)]}, format='json')
+        self.assertEqual(reordered.status_code, 200, reordered.data)
+        summaries = {row['id']: row for row in self.client.get('/api/commerce/listings/').data}
+        self.assertEqual(summaries[str(self.draft.id)]['thumbnail_asset_id'], str(second.id))
+
+    def test_listing_thumbnail_uses_prefetched_assets(self):
+        from .serializers import DraftSummarySerializer
+        self.product_assets()
+        drafts = list(ListingDraft.objects.filter(user=self.user).prefetch_related('assets'))
+        with self.assertNumQueries(0):
+            data = DraftSummarySerializer(drafts, many=True).data
+        self.assertEqual(data[0]['thumbnail_asset_id'], str(self.photo.id))
+
     def test_connection_response_never_exposes_tokens(self):
         response = self.client.get('/api/commerce/etsy/')
         self.assertEqual(response.data['shop']['shop_id'], 100)

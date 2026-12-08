@@ -6,6 +6,68 @@ import { rankTemplates, templateQueries } from '../src/components/commerce/desig
 
 const copy = value => JSON.parse(JSON.stringify(value))
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)) }
+
+async function mountListings(t, asset) {
+  const dom = new JSDOM('<body></body>', { url: 'https://vizu.ink/#listings' })
+  const revoked = [], created = [], requested = [], images = []
+  const createElement = dom.window.document.createElement.bind(dom.window.document)
+  dom.window.document.createElement = (...args) => {
+    const element = createElement(...args)
+    if (args[0] === 'img') images.push(element)
+    return element
+  }
+  const { Listings } = await loadModule(new URL('../src/components/commerce/Listings.js', import.meta.url), {
+    window: dom.window, document: dom.window.document,
+    URL: { createObjectURL: blob => { created.push(blob); return 'blob:thumbnail' }, revokeObjectURL: url => revoked.push(url) },
+  }, {
+    '../../services/commerceApi.js': { commerceError: error => error.message, commerceApi: {
+      status: async () => ({}),
+      list: async () => [
+        { id: 'one', title: 'First listing', status: 'complete', asset_count: 3, updated_at: '2026-12-08', thumbnail_asset_id: 'photo-one' },
+        { id: 'two', title: 'Empty listing', status: 'editing', asset_count: 0, updated_at: '2026-12-08', thumbnail_asset_id: null },
+      ],
+      asset: async (...args) => { requested.push(args); return asset() },
+    } },
+    './commerce.css': {},
+  })
+  const el = Listings()
+  dom.window.document.body.append(el)
+  t.after(() => { el.dispose(); dom.window.close() })
+  await settle()
+  return { el, dom, requested, created, revoked, images }
+}
+
+test('listing cards load the selected thumbnail and preserve empty placeholders', async t => {
+  const ui = await mountListings(t, async () => new Blob(['photo']))
+  assert.deepEqual(ui.requested, [['one', 'photo-one']])
+  // jsdom does not decode images; simulate a successful browser image load.
+  ui.images[0].onload()
+  assert.equal(ui.el.querySelector('.commerce-list-thumbnail img').src, 'blob:thumbnail')
+  assert.equal(ui.el.querySelectorAll('.commerce-list-thumbnail svg').length, 1)
+  assert.equal(ui.el.querySelectorAll('.commerce-list-thumbnail').length, 2)
+  assert.equal(ui.el.querySelector('[data-thumbnail]').dataset.thumbnail, 'photo-one')
+  assert.equal(ui.el.querySelector('.commerce-list-link').getAttribute('href'), '#listings/one')
+  assert.equal(ui.created.length, 1)
+  ui.el.dispose()
+  assert.deepEqual(ui.revoked, ['blob:thumbnail'])
+})
+
+test('a failed listing thumbnail does not prevent listing links or placeholders', async t => {
+  const ui = await mountListings(t, async () => { throw new Error('Photo unavailable') })
+  assert.equal(ui.el.querySelectorAll('.commerce-list-link').length, 2)
+  assert.equal(ui.el.querySelectorAll('.commerce-list-thumbnail svg').length, 2)
+  assert.equal(ui.created.length, 0)
+})
+
+test('leaving the listing page before a photo arrives does not leak an object URL', async t => {
+  let resolve
+  const pending = new Promise(done => { resolve = done })
+  const ui = await mountListings(t, () => pending)
+  ui.el.dispose()
+  resolve(new Blob(['late photo']))
+  await settle()
+  assert.equal(ui.created.length, 0)
+})
 const draftFixture = () => ({
   id: '12345678-1234-1234-1234-123456789012', step: 4, revision: 1, status: 'editing', title: 'Seller title',
   video_enabled: false, gallery_signature: 'gallery-v1', product_notes: '', language: 'en', currency: 'USD', rights_confirmed: false,
